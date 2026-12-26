@@ -376,7 +376,7 @@ pub fn decode_block_entity_replacing(
             true
         }
         _ => crate::block_entity_types::valid(block, &saved_id)
-            .unwrap_or_else(|| decoded.1.fits(block)),
+            .unwrap_or_else(|| decoded.1.fits(block, block)),
     };
     valid.then_some(decoded)
 }

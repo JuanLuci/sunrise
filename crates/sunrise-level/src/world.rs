@@ -1029,10 +1029,9 @@ impl World {
         old: BlockStateId,
         new: BlockStateId,
     ) -> bool {
+        let table = &behaviours.table;
         behaviours.keeps_block_entity(old, new)
-            && self
-                .block_entities
-                .fits_at(&pos, behaviours.table.name(new))
+            && (self.block_entities).fits_at(&pos, table.name(old), table.name(new))
     }
 
     /// A committed replacement (including a fresh block entity of the same state)

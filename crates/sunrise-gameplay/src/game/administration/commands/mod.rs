@@ -1416,12 +1416,8 @@ impl crate::game::ServerGame<'_> {
         let needs_entity = !lp.common.lv.world.block_entities.stateful_entity(landed.0)
             && old != new
             // The write itself gave a block that keeps the old one's block entity its own.
-            && !lp.common.lv.world.keeps_block_entity_at(
-                self.common.res.behaviours(),
-                key,
-                previous,
-                landed,
-            );
+            && !(self.common.res.behaviours().keeps_block_entity(previous, landed)
+                && lp.common.lv.world.block_entities.fits_at(&key, &new, &new));
         if needs_entity
             && self.common.res.facts().get(landed).name == new
             && !self.sculk_place_entity(lp, landed)

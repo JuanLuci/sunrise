@@ -341,7 +341,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<u64> {
         if !lp.common.lv.world.loaded(pos.0, pos.2)
             || self.dispenser_block_name(lp, pos).as_ref() != "minecraft:dispenser"
-            || !matches!(lp.common.lv.world.block_entities.get(&pos), Some(holder @ BlockEntity::Chest(_)) if holder.fits("minecraft:dispenser"))
+            || !matches!(lp.common.lv.world.block_entities.get(&pos), Some(holder @ BlockEntity::Chest(_)) if holder.fits("minecraft:dispenser", "minecraft:dispenser"))
         {
             return None;
         }
