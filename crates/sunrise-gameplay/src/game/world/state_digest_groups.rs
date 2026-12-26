@@ -28,7 +28,7 @@ use sunrise_sim::{
     lan::GuestRead,
     mobs::{MobRead, leash::Holder},
     motion::PlayerMotion,
-    nether_portal::PortalState,
+    nether_portal::{PortalBlock, PortalState},
     pose::SizeAnswer,
     projectiles::{Projectile, ProjectileKind},
     store::{
@@ -307,13 +307,11 @@ shared_parts!(ExperienceOrb, Orb, |e, _game, base| Shared {
     air: Some(e.air),
     ..Shared::default()
 });
-shared_parts!(Projectile, Projectile, |e, game, base| Shared {
+shared_parts!(Projectile, Projectile, |e, _game, base| Shared {
     uuid: Some(base.uuid),
     fire: Some(e.arrow.as_ref().map_or(e.fire_ticks, |a| a.fire_ticks)),
     air: Some(e.air_supply),
     visual_fire: Some(e.has_visual_fire),
-    portal: matches!(e.kind, ProjectileKind::EnderPearl)
-        .then(|| game.pearl_portal_cooldown(base.id.get())),
     ..Shared::default()
 });
 shared_parts!(Rocket, Rocket, |e, _game, _base| Shared {
@@ -480,13 +478,13 @@ fn hash_support(
         .hash(h);
 }
 
-fn process_values(
-    p: sunrise_sim::nether_portal::Process,
-) -> (sunrise_core::position::BlockPos, i32, bool) {
-    (p.entry, p.time, p.inside)
+type ProcessValues = (PortalBlock, sunrise_core::position::BlockPos, i32, bool);
+
+fn process_values(p: sunrise_sim::nether_portal::Process) -> ProcessValues {
+    (p.portal, p.entry, p.time, p.inside)
 }
 
-fn portal_values(p: PortalState) -> (i32, Option<(sunrise_core::position::BlockPos, i32, bool)>) {
+fn portal_values(p: PortalState) -> (i32, Option<ProcessValues>) {
     (p.cooldown, p.process.map(process_values))
 }
 
