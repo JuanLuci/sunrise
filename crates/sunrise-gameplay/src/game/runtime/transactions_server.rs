@@ -116,7 +116,11 @@ struct LevelRun {
     key: LevelKey,
     blocks: indexmap::IndexMap<Pos, KeptBlock, FxBuild>, // ORDER: first-write replay order (no vanilla field)
     now: FxHashMap<Pos, BlockStateId>,                   // LOOKUP
+    /// The state whose block the block entity left at each position was made for or kept by.
+    entity_state: FxHashMap<Pos, BlockStateId>, // LOOKUP
     absent: FxHashSet<Pos>,                              // LOOKUP
+    /// Positions whose block entity a write ended and whose landed block gets a new one.
+    renewed: FxHashSet<Pos>, // LOOKUP
     detached: FxHashMap<Pos, RemovedRow>,                // LOOKUP
     clean_groups: Vec<(Pos, ConnectionCell)>,
     cells: FxHashSet<Pos>,                                // LOOKUP
@@ -132,7 +136,9 @@ impl LevelRun {
             key,
             blocks: Default::default(),
             now: Default::default(),
+            entity_state: Default::default(),
             absent: Default::default(),
+            renewed: Default::default(),
             detached: Default::default(),
             clean_groups: Vec::new(),
             cells: FxHashSet::default(),
@@ -397,14 +403,6 @@ fn restore_energy_only(world: &mut World, entries: &mut FxHashMap<Pos, KeptEnerg
             }
         }
     }
-}
-
-fn reinstate(world: &mut World, pos: Pos, row: BlockEntity, generation: u64) {
-    let entities = &mut world.block_entities;
-    entities.remove(&pos);
-    entities.insert(pos, row);
-    entities.restore_generation(pos, generation);
-    entities.reattach_retired(pos, generation);
 }
 
 fn block_entity_replaced(journal: &LevelJournal, world: &World, pos: Pos) -> bool {
@@ -2092,8 +2090,9 @@ impl crate::game::ServerGame<'_> {
             let now = world.block(pos.0, pos.1, pos.2);
             run.now.insert(pos, now);
             world.modified.insert((pos.0 >> 4, pos.2 >> 4));
-            // A hopper's cooldown is the hopper's: a replacement that is no hopper does not inherit it.
-            if is_hopper(kept.state) && !is_hopper(now) {
+            // A hopper's cooldown is the hopper's: a replacement does not inherit it.
+            let replaced = (kept.replay).is_some_and(|replay| replay.clear_connection_group);
+            if is_hopper(kept.state) && (replaced || !is_hopper(now)) {
                 server.hoppers.remove(&pos);
             }
             let removed = journal.removed_block_entities.remove(&pos);
@@ -2109,21 +2108,18 @@ impl crate::game::ServerGame<'_> {
             {
                 run.absent.insert(pos);
             }
-            let same = b.block(now) == b.block(was);
-            let restores = (same || (replay.replay_removal && b.keeps_block_entity(was, now)))
-                && removed
-                    .as_ref()
-                    .is_none_or(|removed| removed.row.fits(&facts.get(now).name));
+            if replay.clear_connection_group
+                && removed.is_some()
+                && b.keeps_block_entity(was, now)
+                && world.block_entities.get(&pos).is_none()
+                && !journal.no_creation.contains(&pos)
+            {
+                run.renewed.insert(pos);
+            }
             let mut retired_watch: Option<WatchedWrite> = None;
             let watches = |id: u32| watched.get(id as usize).copied().unwrap_or(false);
-            if restores {
-                if let Some(RemovedRow {
-                    row, generation, ..
-                }) = removed
-                {
-                    reinstate(world, pos, *row, generation);
-                }
-            } else {
+            // Set by any write that did not keep the block entity; no later write brings it back.
+            if replay.clear_connection_group || b.block(now) != b.block(was) {
                 if now != was && (watches(was.0) || watches(now.0)) {
                     if let Some(removed) = removed.as_ref() {
                         retired_watch = Some(WatchedWrite::from_retiring(
@@ -2151,12 +2147,13 @@ impl crate::game::ServerGame<'_> {
                     run.detached.insert(pos, removed);
                 }
             }
+            let entity_old = if block_entity_replaced(journal, world, pos) {
+                now
+            } else {
+                was
+            };
+            run.entity_state.insert(pos, entity_old);
             if now != was {
-                let entity_old = if block_entity_replaced(journal, world, pos) {
-                    now
-                } else {
-                    was
-                };
                 if let Some(write) = retired_watch {
                     let loaded = world.chunks.contains_key(&(pos.0 >> 4, pos.2 >> 4));
                     world.record_stored_write_with_entity_old(
@@ -2338,13 +2335,16 @@ impl crate::game::ServerGame<'_> {
         };
         let detached = run.detached.remove(&pos);
         let absent = run.absent.contains(&pos);
+        let at = BlockPos::new(pos.0, pos.1, pos.2);
         if clear_connection_group {
             self.publish_cell_once(lp, run, pos);
+            (lp.common.lv.block_ticks.comparator_outputs).remove(&at);
         }
-        if now == was && detached.is_none() {
+        let renewed = run.renewed.remove(&pos);
+        if now == was && detached.is_none() && !renewed {
             return;
         }
-        let at = BlockPos::new(pos.0, pos.1, pos.2);
+        let entity_state = run.entity_state.get(&pos).copied().unwrap_or(was);
         let removal_runs =
             flags & sunrise_world::level::flags::UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS == 0;
         let mut removal_updates = None;
@@ -2364,6 +2364,17 @@ impl crate::game::ServerGame<'_> {
             removal_updates = Some(updates);
             self.publish_removal_spawns(lp, spawns, orbs);
         }
+        if renewed {
+            self.ensure_stateful_entity_table(lp);
+            self.with_level_access(lp, false, |_, level, _| {
+                if level.world.block(pos.0, pos.1, pos.2) == now
+                    && level.world.block_entities.get(&pos).is_none()
+                    && let Some(entity) = level.new_block_entity_for_state(now)
+                {
+                    level.world.block_entities.insert(pos, entity);
+                }
+            });
+        }
         self.with_level(lp, |b, level, ticks| {
             let changed = b.publish_committed_block(
                 level,
@@ -2373,9 +2384,9 @@ impl crate::game::ServerGame<'_> {
                 now,
                 flags,
                 removal_updates.unwrap_or(0),
-                |level, at, old, state| {
+                |level, at, _, state| {
                     if !absent {
-                        level.ensure_block_entity(at, old, state);
+                        level.ensure_block_entity(at, entity_state, state);
                     }
                 },
             );

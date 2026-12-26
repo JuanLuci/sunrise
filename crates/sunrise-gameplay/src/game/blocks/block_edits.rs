@@ -288,7 +288,7 @@ fn replace_block_entities(
             world.block_entities.state_changed(pos, old, new);
         }
         let (was, now) = (name(old), name(new));
-        let kept = keeps_block_entity(old, new) && world.block_entities.fits_at(&pos, &now);
+        let kept = keeps_block_entity(old, new) && world.block_entities.fits_at(&pos, &was, &now);
         if was != now && !kept {
             replaced.push([x, y, z]);
         }
@@ -898,10 +898,10 @@ mod tests {
     fn a_kept_block_entity_must_fit_its_block() {
         let sculk = BlockEntity::for_block("minecraft:sculk_sensor").expect("a sensor's");
         let chest = BlockEntity::for_block("minecraft:chest").expect("a chest's");
-        assert!(!sculk.fits("minecraft:stone"));
-        assert!(chest.fits("minecraft:chest"));
+        assert!(!sculk.fits("minecraft:sculk_sensor", "minecraft:stone"));
+        assert!(chest.fits("minecraft:chest", "minecraft:chest"));
         // a 27-slot container never fits a hopper's five
-        assert!(!chest.fits("minecraft:hopper"));
+        assert!(!chest.fits("minecraft:chest", "minecraft:hopper"));
 
         let mut w = world();
         w.set(1, 5, 1, BlockStateId(2)).unwrap();

@@ -304,9 +304,10 @@ impl GameLevel<'_> {
     ) {
         let landed = self.world.block(pos[0], pos[1], pos[2]);
         let key = (pos[0], pos[1], pos[2]);
-        if self
-            .world
-            .keeps_block_entity_at(self.behaviours, key, previous, landed)
+        let name = &self.facts.get(landed).name;
+        // The write has settled: a block entity still here is the landed block's.
+        if self.behaviours.keeps_block_entity(previous, landed)
+            && self.world.block_entities.fits_at(&key, name, name)
         {
             return;
         }
@@ -314,7 +315,7 @@ impl GameLevel<'_> {
             && block_entity_to_create(self.facts, changed, previous, state, landed).is_some()
             && let Some(entity) = self.new_block_entity_for_state(landed)
         {
-            put_block_entity(self.world, pos, &self.facts.get(landed).name, entity);
+            put_block_entity(self.world, pos, name, entity);
         }
     }
     /// `Level.removeBlock`: replace a block with its fluid's legacy block.
@@ -618,7 +619,7 @@ fn put_block_entity(
 ) {
     let key = (pos[0], pos[1], pos[2]);
     if let Some(existing) = world.block_entities.get(&key) {
-        if existing.fits(name) {
+        if existing.fits(name, name) {
             return;
         }
         // During a spill join the old row can still be in place. Retire its saved tag

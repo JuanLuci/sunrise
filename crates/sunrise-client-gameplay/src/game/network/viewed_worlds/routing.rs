@@ -20,7 +20,7 @@ use sunrise_protocol::{
 };
 #[cfg(feature = "client")]
 use sunrise_protocol::{buf::Reader, item::Names};
-use sunrise_sim::{save::block_entity_id, viewed_levels_net::MAX_LEVELS};
+use sunrise_sim::viewed_levels_net::MAX_LEVELS;
 use sunrise_world::{
     dimension_type::{CardinalLight, DimensionFacts},
     level::Behaviours,
@@ -172,19 +172,15 @@ fn keeps_block_entity<'a>(
     if behaviours.block(old) == behaviours.block(new) || !block_entity_block(facts, new) {
         return true;
     }
-    let name = &facts.get(new).name;
+    let (own, name) = (&facts.get(old).name, &facts.get(new).name);
     let pos = (x, y, z);
     if viewed.world.block_entities.contains_key(&pos) {
-        return viewed.world.block_entities.fits_at(&pos, name);
+        return viewed.world.block_entities.fits_at(&pos, own, name);
     }
     // One placed since, with no data sent, is made for the block the travel finds.
-    viewed.block_entity_kind([x, y, z]).is_some_and(|kind| {
-        kind_name(kind).is_none_or(|id| {
-            BlockEntity::type_fits(id, name)
-                || BlockEntity::for_block(name)
-                    .is_some_and(|entity| block_entity_id(&entity, name) == id)
-        })
-    })
+    viewed
+        .block_entity_kind([x, y, z])
+        .is_some_and(|kind| kind_name(kind).is_none_or(|id| BlockEntity::type_fits(id, name)))
 }
 
 /// Where a block update leaves another block entity than `viewed` holds, and the new state: the

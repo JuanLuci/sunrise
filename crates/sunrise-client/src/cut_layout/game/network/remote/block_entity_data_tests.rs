@@ -371,6 +371,16 @@ fn sync_block_entity_keeps_mod_entity_when_behaviours_keep_it() {
                     ]),
                 );
                 let registry = &game.pack.assets.registry;
+                let containers = [
+                    ("minecraft:chest", "minecraft:barrel"),
+                    ("minecraft:barrel", "minecraft:chest"),
+                    ("minecraft:chest", "minecraft:trapped_chest"),
+                    ("minecraft:trapped_chest", "minecraft:chest"),
+                ]
+                .map(|(old, new)| {
+                    let state = |name| registry.default_state(name).unwrap();
+                    (state(old), state(new))
+                });
                 let copper = registry.default_state("minecraft:copper_chest").unwrap();
                 let exposed = registry
                     .default_state("minecraft:exposed_copper_chest")
@@ -439,6 +449,19 @@ fn sync_block_entity_keeps_mod_entity_when_behaviours_keep_it() {
                 lp.common.lv.world.set(1, 64, 1, copper).unwrap();
                 game.sync_block_entity(lp, pos, Some(weathered), copper);
                 assert_eq!(id(lp).as_deref(), Some("notice:counter"));
+
+                // Vanilla's 27-slot containers keep nothing of each other either.
+                for (from, to) in containers {
+                    lp.common.lv.world.block_entities.remove(&pos);
+                    lp.common.lv.world.set(1, 64, 1, from).unwrap();
+                    game.sync_block_entity(lp, pos, None, from);
+                    let first = lp.common.lv.world.block_entities.generation(&pos);
+                    assert!(first.is_some(), "{from:?}");
+                    lp.common.lv.world.set(1, 64, 1, to).unwrap();
+                    game.sync_block_entity(lp, pos, Some(from), to);
+                    let second = lp.common.lv.world.block_entities.generation(&pos);
+                    assert!(second.is_some() && second != first, "{from:?} to {to:?}");
+                }
             });
         });
     });

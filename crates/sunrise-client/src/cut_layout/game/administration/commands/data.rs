@@ -838,8 +838,8 @@ pub(crate) mod bell_command_identity_tests {
                     .get(&(4, 200, 4))
                     .expect("actual placed bell stored in collection");
                 assert_eq!(entity.id(), "minecraft:bell");
-                assert!(entity.fits("minecraft:bell"));
-                assert!(!entity.fits("minecraft:chest"));
+                assert!(entity.fits("minecraft:bell", "minecraft:bell"));
+                assert!(!entity.fits("minecraft:bell", "minecraft:chest"));
                 for _ in 0..2 {
                     let tag = game.block_entity_nbt(lp, [4, 200, 4]).unwrap();
                     for (key, value) in [
