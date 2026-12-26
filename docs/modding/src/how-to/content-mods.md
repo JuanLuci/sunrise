@@ -344,7 +344,10 @@ blocks: list them all where a code mod declares the type, or add them to a vanil
 [`block_entity_type_add_blocks`](world/block-entities.md#extending-block-entity-validity). A block entity the new block
 is not valid for is removed without its removal side effects (**nothing in it drops**), and the new block gets a fresh
 one, as it does when the replaced block had none. Without the key, another block's block entity never stays, even one of
-the same type. In code, `Block::keep_block_entity_from` takes the tag without the `#`.
+the same type. Every write counts by itself, inside a transaction too: a block entity ends at the first block that does
+not keep it, and a later write to one that would have kept it does not bring it back. A tag that neither the game nor an
+installed mod has is a warning in the log, not an error: the block then keeps nothing. In code,
+`Block::keep_block_entity_from` takes the tag without the `#`.
 
 `push_reaction` sets vanilla's `BlockBehaviour.Properties.pushReaction` to `"PUSH_PULL"`, `"PUSH"`, `"POPPED"`, `"IMMOVEABLE"`, or `"IGNORE_ENTITY"`.
 

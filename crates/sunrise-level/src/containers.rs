@@ -11,6 +11,7 @@ pub use crate::chunk::block_entity::{
 };
 use crate::items::ItemStack;
 use std::collections::HashMap;
+use sunrise_world::block_entity_types::block_entity_type_of;
 
 /// Apply a mod container's typed insertion rule to the engine's item-stack representation.
 pub fn mod_container_insert_allowed(
@@ -744,8 +745,22 @@ impl BlockEntity {
             _ => {}
         }
     }
-    /// [`Self::fits`] by type ID alone, for an entity that is not at hand: whether a block entity
-    /// whose [`Self::id`] is `id` belongs under `name`'s block.
+    /// The type of a chest-backed container with [`Self::id`] `id`, which only its block tells.
+    pub fn container_type_in<'a>(id: &'a str, block: &str) -> &'a str {
+        let factory = crate::block_entity_types::factory_block(block);
+        if Self::builtin_item_container_type(factory) != Some(id) {
+            return id;
+        }
+        block_entity_type_of(factory).unwrap_or(id)
+    }
+    /// The type of this block entity, which sits in `block`.
+    pub fn type_in(&self, block: &str) -> &str {
+        match self {
+            Self::Chest(_) => Self::container_type_in(self.id(), block),
+            _ => self.id(),
+        }
+    }
+    /// `BlockEntityType.isValid`: whether block entity type `id` belongs under block `name`.
     pub fn type_fits(id: &str, name: &str) -> bool {
         if crate::block_entity_types::additional_valid(name, id)
             || (!name.starts_with("minecraft:")
@@ -755,75 +770,12 @@ impl BlockEntity {
         }
         match crate::block_entity_types::type_for(name) {
             Some(kind) => kind == id,
-            None => Self::for_block(name).is_some_and(|entity| entity.id() == id),
+            None => stock_factory(name).and_then(block_entity_type_of) == Some(id),
         }
     }
-    /// `BlockEntity.isValidBlockState`: whether this kind of entity belongs
-    /// under `name`'s block — vanilla keeps a set block's existing entity
-    /// only when its type is in the block's set, and drops it for the
-    /// block's own otherwise. Each kind fits the blocks `for_block` maps to
-    /// it (a furnace is its kind's, a sign only its standing or hanging
-    /// kind); native types use the accepted declaration's valid blocks.
-    pub fn fits(&self, name: &str) -> bool {
-        if crate::block_entity_types::additional_valid(name, self.id())
-            || (!name.starts_with("minecraft:")
-                && crate::block_entity_types::valid(name, self.id()) == Some(true))
-        {
-            return true;
-        }
-        let factory = crate::block_entity_types::factory_block(name);
-        if factory != name {
-            return crate::block_entity_types::factory_valid(name) == Some(true)
-                && self.fits(factory);
-        }
-        if vanilla_factory(name).is_none() {
-            return false;
-        }
-        match self {
-            Self::Chest(items) => container_size(name) == Some(items.len()),
-            Self::Furnace(f) => FurnaceKind::from_block(name) == Some(f.kind),
-            Self::Sign(s) => crate::signs_data::sign_kind(name) == Some(s.hanging),
-            Self::Sculk(s) => {
-                crate::sculk::SculkEntity::for_block(name).is_some_and(|n| n.id() == s.id())
-            }
-            Self::CommandBlock(_) => crate::command_block::Mode::of_block(name).is_some(),
-            Self::Skull(_) => is_skull(name),
-            Self::Banner(_) => name.ends_with("_banner"),
-            Self::CopperGolemStatue(_) => name.ends_with("copper_golem_statue"),
-            Self::Shelf(_) => name == "minecraft:shelf" || name.ends_with("_shelf"),
-            Self::Mod(m) => crate::block_entity_types::type_for(name) == Some(m.id()),
-            Self::Beehive(_) => matches!(name, "minecraft:beehive" | "minecraft:bee_nest"),
-            Self::Campfire(_) => {
-                matches!(name, "minecraft:campfire" | "minecraft:soul_campfire")
-            }
-            Self::Brushable(_) => matches!(
-                name,
-                "minecraft:suspicious_sand"
-                    | "minecraft:suspicious_gravel"
-                    | "minecraft:brushable_block"
-            ),
-            Self::Brewing(_) => name == "minecraft:brewing_stand",
-            Self::Beacon(_) => name == "minecraft:beacon",
-            Self::Jukebox(_) => name == "minecraft:jukebox",
-            Self::Lectern(_) => name == "minecraft:lectern",
-            Self::CreakingHeart(_) => name == "minecraft:creaking_heart",
-            Self::Spawner(_) => name == "minecraft:spawner",
-            Self::TrialSpawner(_) => name == "minecraft:trial_spawner",
-            Self::Vault(_) => name == "minecraft:vault",
-            Self::Crafter(_) => name == "minecraft:crafter",
-            Self::EndGateway(_) => name == "minecraft:end_gateway",
-            Self::DaylightDetector => name == "minecraft:daylight_detector",
-            Self::Bell => name == "minecraft:bell",
-            Self::Conduit(_) => name == "minecraft:conduit",
-            Self::EndPortal => name == "minecraft:end_portal",
-            Self::EnchantingTable => name == "minecraft:enchanting_table",
-            Self::StructureBlock(_) => name == "minecraft:structure_block",
-            Self::TestBlock(_) => name == "minecraft:test_block",
-            Self::TestInstanceBlock(_) => name == "minecraft:test_instance_block",
-            Self::JigsawBlock(_) => name == "minecraft:jigsaw",
-            Self::PotentSulfur(_) => name == "minecraft:potent_sulfur",
-            Self::ChiseledBookshelf(_) => name == "minecraft:chiseled_bookshelf",
-        }
+    /// `BlockEntity.isValidBlockState`: whether this one, which sits in `own`, belongs under `name`.
+    pub fn fits(&self, own: &str, name: &str) -> bool {
+        Self::type_fits(self.type_in(own), name)
     }
     pub fn id(&self) -> &str {
         match self {
@@ -1283,13 +1235,13 @@ mod tests {
             let name = format!("minecraft:{path}");
             let entity = BlockEntity::for_block(&name).unwrap();
             assert!(matches!(entity, BlockEntity::Skull(_)), "{name}");
-            assert!(entity.fits(&name), "{name}");
-            assert!(!entity.fits(&format!("namespace_guard:{path}")));
+            assert!(entity.fits(&name, &name), "{name}");
+            assert!(!entity.fits(&name, &format!("namespace_guard:{path}")));
         }
         for name in ["minecraft:red_shulker_box", "minecraft:copper_chest"] {
             let entity = BlockEntity::for_block(name).unwrap();
             assert_eq!(entity.slots().len(), 27);
-            assert!(entity.fits(name));
+            assert!(entity.fits(name, name));
         }
         // PistonHeadBlock is not a SkullBlock despite the suffix.
         assert!(BlockEntity::for_block("minecraft:piston_head").is_none());
@@ -1371,7 +1323,7 @@ mod tests {
         assert!(entity.slots()[0].is_none());
         assert!(matches!(entity, BlockEntity::Chest(_)));
         // `fits`: an ender chest entity fits an ender chest block.
-        assert!(entity.fits("minecraft:ender_chest"));
+        assert!(entity.fits("minecraft:ender_chest", "minecraft:ender_chest"));
         // A stone block is not an ender chest.
         assert!(BlockEntity::for_block("minecraft:stone").is_none());
     }
@@ -1385,7 +1337,7 @@ mod tests {
         assert_eq!(entity.slots().len(), 0);
         assert!(matches!(entity, BlockEntity::EndPortal));
         // `fits`: an end portal entity fits an end portal block.
-        assert!(entity.fits("minecraft:end_portal"));
+        assert!(entity.fits("minecraft:end_portal", "minecraft:end_portal"));
         // A stone block is not an end portal.
         assert!(BlockEntity::for_block("minecraft:stone").is_none());
     }
@@ -1589,7 +1541,7 @@ mod template_scope_tests {
         let entity = BlockEntity::for_block("mymod:crate").expect("a chest entity");
         assert_eq!(entity.id(), "minecraft:chest");
         assert_eq!(entity.slots().len(), 27);
-        assert!(entity.fits("mymod:crate"));
+        assert!(entity.fits("mymod:crate", "mymod:crate"));
 
         assert_eq!(stock_factory("mymod:shell"), Some("minecraft:shulker_box"));
         assert_eq!(
@@ -1624,20 +1576,66 @@ mod template_scope_tests {
             ("minecraft:chest", "minecraft:stone", false),
             // The mod never accepted the barrel's block entity type for it.
             ("minecraft:barrel", "mymod:refused", false),
+            ("minecraft:chest", "minecraft:barrel", false),
+            ("minecraft:barrel", "minecraft:chest", false),
+            ("minecraft:chest", "minecraft:trapped_chest", false),
+            ("minecraft:trapped_chest", "minecraft:chest", false),
+            ("minecraft:barrel", "minecraft:barrel", true),
+            ("minecraft:barrel", "mymod:crate", false),
+            ("mymod:shell", "mymod:crate", false),
+            ("mymod:shell", "minecraft:red_shulker_box", true),
+            ("minecraft:dispenser", "minecraft:dropper", false),
             ("minecraft:oak_sign", "minecraft:birch_sign", true),
             ("minecraft:oak_sign", "minecraft:oak_hanging_sign", false),
         ] {
             let mut entities = BlockEntities::default();
-            assert!(!entities.fits_at(&pos, name), "none there");
+            assert!(!entities.fits_at(&pos, own, name), "none there");
             entities.insert(pos, BlockEntity::for_block(own).unwrap());
-            assert_eq!(entities.fits_at(&pos, name), fits, "{own} under {name}");
+            assert_eq!(
+                entities.fits_at(&pos, own, name),
+                fits,
+                "{own} under {name}"
+            );
             let _taken = entities.take(&pos).unwrap();
             assert_eq!(
-                entities.fits_at(&pos, name),
+                entities.fits_at(&pos, own, name),
                 fits,
                 "{own} taken from {name}"
             );
         }
+    }
+
+    /// A vanilla block entity is valid for exactly the blocks the game gives its type.
+    #[test]
+    fn a_vanilla_block_entity_fits_only_the_blocks_of_its_own_type() {
+        use sunrise_world::block_entity_types::BLOCK_ENTITY_TYPE_OF;
+        let mut checked = 0;
+        for (own, kind) in BLOCK_ENTITY_TYPE_OF {
+            let Some(entity) = BlockEntity::for_block(own) else {
+                continue;
+            };
+            assert_eq!(entity.type_in(own), kind, "{own}");
+            for (name, other) in BLOCK_ENTITY_TYPE_OF {
+                assert_eq!(entity.fits(own, name), kind == other, "{own} under {name}");
+                assert_eq!(BlockEntity::type_fits(kind, name), kind == other);
+            }
+            checked += 1;
+        }
+        assert!(checked > 150, "{checked}");
+    }
+
+    /// A type a mod accepted for a block beyond its factory's is valid there, and only that type.
+    #[test]
+    fn an_accepted_container_type_fits_beside_the_factorys_own() {
+        let mut types = declared_templates();
+        types.add_valid("mymod:crate", "minecraft:barrel").unwrap();
+        let _scoped = scope(types);
+        let entity = |block| BlockEntity::for_block(block).unwrap();
+        let (chest, barrel) = (entity("minecraft:chest"), entity("minecraft:barrel"));
+        assert!(chest.fits("minecraft:chest", "mymod:crate"));
+        assert!(barrel.fits("minecraft:barrel", "mymod:crate"));
+        assert!(!entity("minecraft:trapped_chest").fits("minecraft:trapped_chest", "mymod:crate"));
+        assert!(!entity("mymod:shell").fits("mymod:shell", "mymod:crate"));
     }
 
     #[test]

@@ -92,6 +92,22 @@ fn keep_be_root(dir: &Path) -> std::path::PathBuf {
             "data/keepbe/tags/block/comparators.json",
             br#"{"values":["keepbe:comparator_a"]}"#,
         ),
+        (
+            "data/keepbe/sunrise/block/chest_crate.json",
+            br##"{"template":"minecraft:chest","keep_block_entity_from":"#keepbe:storage"}"##,
+        ),
+        (
+            "data/keepbe/sunrise/block/trapped_crate.json",
+            br##"{"template":"minecraft:trapped_chest","keep_block_entity_from":"#keepbe:storage"}"##,
+        ),
+        (
+            "data/keepbe/sunrise/block/barrel_crate.json",
+            br##"{"template":"minecraft:barrel","keep_block_entity_from":"#keepbe:storage"}"##,
+        ),
+        (
+            "data/keepbe/tags/block/storage.json",
+            br#"{"values":["minecraft:chest","minecraft:trapped_chest","minecraft:barrel"]}"#,
+        ),
     ];
     fs::write(&path, Package::write_files(manifest, files).unwrap()).unwrap();
     let package = Package::read(&path).unwrap();
@@ -111,34 +127,39 @@ fn keep_be_root(dir: &Path) -> std::path::PathBuf {
 /// Runs `test` in a level of the [`keep_be_root`] blocks: stone at y 63, air above, the origin's
 /// chunk ticking. The type table it installs is the process's, so each test runs in its own.
 fn with_keep_be_game(label: &str, test: impl FnOnce(&mut ServerGame<'_>, &mut ServerTurn)) {
-    sunrise_game_data::block_entity_types::install(
-        sunrise_game_data::block_entity_types::BlockEntityTypes::new(
-            [
-                ("keepbe:copper_box".into(), "keepbe:box_be".into()),
-                ("keepbe:exposed_box".into(), "keepbe:box_be".into()),
-                ("keepbe:waxed_box".into(), "keepbe:box_be".into()),
-                ("keepbe:hopper_a".into(), "keepbe:hopper_be".into()),
-                ("keepbe:hopper_b".into(), "keepbe:hopper_be".into()),
-                ("keepbe:plain_a".into(), "keepbe:plain_be".into()),
-                ("keepbe:plain_b".into(), "keepbe:plain_be".into()),
-                ("keepbe:vault".into(), "keepbe:vault_be".into()),
-            ]
-            .into(),
-            vec![
-                "keepbe:box_be".into(),
-                "keepbe:hopper_be".into(),
-                "keepbe:plain_be".into(),
-                "keepbe:vault_be".into(),
-            ],
-            [
-                "keepbe:box_be".into(),
-                "keepbe:hopper_be".into(),
-                "keepbe:plain_be".into(),
-                "keepbe:vault_be".into(),
-            ],
-        ),
-    )
-    .unwrap();
+    let mut types = sunrise_game_data::block_entity_types::BlockEntityTypes::new(
+        [
+            ("keepbe:copper_box".into(), "keepbe:box_be".into()),
+            ("keepbe:exposed_box".into(), "keepbe:box_be".into()),
+            ("keepbe:waxed_box".into(), "keepbe:box_be".into()),
+            ("keepbe:hopper_a".into(), "keepbe:hopper_be".into()),
+            ("keepbe:hopper_b".into(), "keepbe:hopper_be".into()),
+            ("keepbe:plain_a".into(), "keepbe:plain_be".into()),
+            ("keepbe:plain_b".into(), "keepbe:plain_be".into()),
+            ("keepbe:vault".into(), "keepbe:vault_be".into()),
+        ]
+        .into(),
+        vec![
+            "keepbe:box_be".into(),
+            "keepbe:hopper_be".into(),
+            "keepbe:plain_be".into(),
+            "keepbe:vault_be".into(),
+            "minecraft:chest".into(),
+            "minecraft:trapped_chest".into(),
+            "minecraft:barrel".into(),
+        ],
+        [
+            "keepbe:box_be".into(),
+            "keepbe:hopper_be".into(),
+            "keepbe:plain_be".into(),
+            "keepbe:vault_be".into(),
+        ],
+    );
+    for (block, kind) in CRATES {
+        types.template(block.into(), kind.into(), kind.into());
+        types.add_valid(block, kind).unwrap();
+    }
+    sunrise_game_data::block_entity_types::install(types).unwrap();
     let dir = std::env::temp_dir().join(format!(
         "sunrise-keep-be-{label}-{}-{:?}",
         std::process::id(),
@@ -180,13 +201,18 @@ fn with_keep_be_game(label: &str, test: impl FnOnce(&mut ServerGame<'_>, &mut Se
 
 const AT: [i32; 3] = [4, 64, 4];
 const KEY: (i32, i32, i32) = (4, 64, 4);
+/// The blocks on a 27-slot vanilla container's template, each with its block entity type.
+const CRATES: [(&str, &str); 3] = [
+    ("keepbe:chest_crate", "minecraft:chest"),
+    ("keepbe:trapped_crate", "minecraft:trapped_chest"),
+    ("keepbe:barrel_crate", "minecraft:barrel"),
+];
 
 fn state(game: &ServerGame<'_>, name: &str) -> BlockStateId {
     game.pack.assets.registry.default_state(name).unwrap()
 }
 
-/// Puts `name` at [`AT`] with a block entity holding 7 diamonds: a mod's of type `kind`, or a
-/// chest's for `minecraft:chest`. No `kind` leaves the block without one.
+/// Puts `name` at [`AT`] with a block entity holding 7 diamonds: a mod's of `kind`, or vanilla's.
 fn seed(game: &ServerGame<'_>, lp: &mut ServerTurn, name: &str, kind: Option<&str>) {
     let world = &mut lp.common.lv.world;
     world.block_entities.remove(&KEY);
@@ -195,7 +221,7 @@ fn seed(game: &ServerGame<'_>, lp: &mut ServerTurn, name: &str, kind: Option<&st
     items[0] = Some(ItemStack::new("minecraft:diamond", 7));
     let entity = match kind {
         None => return,
-        Some("minecraft:chest") => BlockEntity::Chest(items),
+        Some(kind) if kind.starts_with("minecraft:") => BlockEntity::Chest(items),
         Some(kind) => BlockEntity::Mod(Box::new(ModBlockEntity::new(
             kind.to_owned(),
             ModBlockEntityFields {
@@ -665,5 +691,220 @@ fn a_transactional_write_keeps_replaces_or_makes_the_block_entity_at_once() {
         });
         assert_eq!(done, Ok(()));
         assert_eq!(dropped(lp), 1);
+    });
+}
+
+/// Each write of a transaction ends the block entity its block does not keep; an abort restores it.
+#[test]
+#[ignore = "daily"]
+fn a_transaction_keeps_a_block_entity_only_through_writes_that_each_keep_it() {
+    if run_fresh_cases(
+        "game::server_side::keep_block_entity_tests::a_transaction_keeps_a_block_entity_only_through_writes_that_each_keep_it",
+        "SUNRISE_KEEP_BE_CHAIN_CHILD",
+        &["chain"],
+    ) {
+        return;
+    }
+    with_keep_be_game("chain", |game, lp| {
+        let chest = "minecraft:chest";
+        for (old, kind, writes, kept) in [
+            (
+                "keepbe:copper_box",
+                "keepbe:box_be",
+                &["keepbe:exposed_box"][..],
+                true,
+            ),
+            (
+                "keepbe:copper_box",
+                "keepbe:box_be",
+                &["keepbe:exposed_box", "keepbe:waxed_box"],
+                true,
+            ),
+            (
+                "keepbe:copper_box",
+                "keepbe:box_be",
+                &["minecraft:stone", "keepbe:exposed_box"],
+                false,
+            ),
+            (
+                "keepbe:copper_box",
+                "keepbe:box_be",
+                &["keepbe:exposed_box", "minecraft:stone", "keepbe:waxed_box"],
+                false,
+            ),
+            (
+                "keepbe:copper_box",
+                "keepbe:box_be",
+                &["keepbe:plain_a", "keepbe:exposed_box"],
+                false,
+            ),
+            (
+                "minecraft:copper_chest",
+                chest,
+                &["minecraft:stone", "minecraft:exposed_copper_chest"],
+                false,
+            ),
+            (
+                chest,
+                chest,
+                &["minecraft:stone", "keepbe:chest_crate"],
+                false,
+            ),
+            (chest, chest, &["minecraft:stone", chest], false),
+            (chest, chest, &["keepbe:chest_crate"], true),
+        ] {
+            let expected = |lp: &ServerTurn, case: &str| {
+                let id = if kind == "keepbe:box_be" { kind } else { chest };
+                let count = if kept { 7 } else { 0 };
+                assert_eq!(entity(lp), Some((id.to_owned(), count)), "{case}");
+            };
+            // The same writes with no transaction say what the commit must leave and drop.
+            seed(game, lp, old, Some(kind));
+            let (first, before) = (generation(lp), dropped(lp));
+            for name in writes {
+                mod_set_block(game, lp, name);
+            }
+            let drops = dropped(lp) - before;
+            let case = format!("{old} to {writes:?}");
+            expected(lp, &case);
+            assert_eq!(generation(lp) == first, kept, "{case}");
+            assert_eq!(drops > 0, !kept && kind == chest, "{case}: {drops}");
+
+            for (nested, commit) in [(false, true), (true, true), (false, false), (true, false)] {
+                let case = format!("{case}, nested {nested}, commit {commit}");
+                seed(game, lp, old, Some(kind));
+                let (first, before) = (generation(lp), dropped(lp));
+                let done = game.storage_transaction(lp, |game, lp, _| {
+                    for name in writes {
+                        if nested {
+                            let written = game.storage_transaction(lp, |game, lp, _| {
+                                mod_set_block(game, lp, name);
+                                Ok::<_, ()>(())
+                            });
+                            assert_eq!(written, Ok(()));
+                        } else {
+                            mod_set_block(game, lp, name);
+                        }
+                    }
+                    expected(lp, &format!("{case}: in the transaction"));
+                    if commit { Ok(()) } else { Err(()) }
+                });
+                assert_eq!(done.is_ok(), commit);
+                let landed = if commit {
+                    writes[writes.len() - 1]
+                } else {
+                    old
+                };
+                assert_eq!(
+                    lp.common.lv.world.block(4, 64, 4),
+                    state(game, landed),
+                    "{case}"
+                );
+                if commit {
+                    expected(lp, &case);
+                    assert_eq!(generation(lp) == first, kept, "{case}");
+                    assert_eq!(dropped(lp) - before, drops, "{case}");
+                } else {
+                    assert_eq!(entity(lp).map(|(_, count)| count), Some(7), "{case}");
+                    assert_eq!(generation(lp), first, "{case}");
+                    assert_eq!(dropped(lp), before, "{case}");
+                }
+            }
+        }
+
+        // The engine's own writes stage no block entity: the commit makes the new one.
+        for commit in [false, true] {
+            seed(game, lp, chest, Some(chest));
+            let (first, before) = (generation(lp), dropped(lp));
+            let done = game.storage_transaction(lp, |game, lp, _| {
+                game.journal_remove_block_entity(lp, KEY);
+                for name in ["minecraft:stone", chest] {
+                    let state = state(game, name);
+                    assert!(game.journal_set_block(lp, AT, state));
+                }
+                if commit { Ok(()) } else { Err(()) }
+            });
+            assert_eq!(done.is_ok(), commit);
+            let count = if commit { 0 } else { 7 };
+            assert_eq!(entity(lp), Some((chest.to_owned(), count)), "{commit}");
+            assert_eq!(generation(lp) == first, !commit, "{commit}");
+            assert_eq!(dropped(lp), before, "{commit}");
+        }
+
+        // The comparator between them took its output with it.
+        let at = BlockPos::new(4, 64, 4);
+        seed(game, lp, "keepbe:comparator_a", None);
+        (lp.common.lv.block_ticks.comparator_outputs).insert(at, 9);
+        let done = game.storage_transaction(lp, |game, lp, _| {
+            mod_set_block(game, lp, "minecraft:stone");
+            mod_set_block(game, lp, "keepbe:comparator_b");
+            Ok::<_, ()>(())
+        });
+        assert_eq!(done, Ok(()));
+        assert_eq!(lp.common.lv.block_ticks.comparator_outputs.get(&at), None);
+    });
+}
+
+/// `BlockEntityType.isValid`: a kept container stays only under a block of its own type.
+#[test]
+#[ignore = "daily"]
+fn a_container_keeps_only_a_block_entity_of_its_own_type() {
+    if run_fresh_cases(
+        "game::server_side::keep_block_entity_tests::a_container_keeps_only_a_block_entity_of_its_own_type",
+        "SUNRISE_KEEP_BE_CONTAINER_CHILD",
+        &["container"],
+    ) {
+        return;
+    }
+    with_keep_be_game("container", |game, lp| {
+        type Write = fn(&mut ServerGame<'_>, &mut ServerTurn, &str);
+        let writes: [(&str, Write); 5] = [
+            ("level_set", |game, lp, name| {
+                let state = state(game, name);
+                game.level_set(lp, AT, state).unwrap();
+            }),
+            ("Level::set_block", mod_set_block),
+            ("a transaction", |game, lp, name| {
+                let done = game.storage_transaction(lp, |game, lp, _| {
+                    mod_set_block(game, lp, name);
+                    Ok::<_, ()>(())
+                });
+                assert_eq!(done, Ok(()));
+            }),
+            ("/setblock", |game, lp, name| {
+                assert!(game.run_command(lp, &format!("setblock 4 64 4 {name}")));
+            }),
+            ("/fill", |game, lp, name| {
+                assert!(game.run_command(lp, &format!("fill 4 64 4 4 64 4 {name}")));
+            }),
+        ];
+        for (path, write) in writes {
+            for old in [
+                "minecraft:chest",
+                "minecraft:trapped_chest",
+                "minecraft:barrel",
+            ] {
+                for (new, kind) in CRATES {
+                    let case = format!("{path}: {old} to {new}");
+                    seed(game, lp, old, Some(old));
+                    let (first, before) = (generation(lp), dropped(lp));
+                    write(game, lp, new);
+                    let kept = kind == old;
+                    let count = entity(lp).map(|(_, count)| count);
+                    assert_eq!(count, Some(if kept { 7 } else { 0 }), "{case}");
+                    assert_eq!(generation(lp) == first, kept, "{case}");
+                    assert_eq!(dropped(lp), before, "{case} drops nothing");
+                }
+                // Vanilla's own keep nothing of each other.
+                for (_, new) in CRATES {
+                    if new != old {
+                        seed(game, lp, old, Some(old));
+                        write(game, lp, new);
+                        let count = entity(lp).map(|(_, count)| count);
+                        assert_ne!(count, Some(7), "{path}: {old} to {new}");
+                    }
+                }
+            }
+        }
     });
 }
