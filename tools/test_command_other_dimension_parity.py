@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""A command run in the Overworld acts on the entities `@e` finds in the Nether and the End.
+
+`EntitySelector.findEntities` goes through every level when the selector has no position, distance or box, and the
+command then acts on the entity itself, in its own level. Each command runs in vanilla and in Sunrise on entities of
+the Nether, the End and the Overworld; `execute in` reads the result where the entity is.
+"""
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tools import test_command_exec_parity as driver
+
+KINDS = {
+    'mob': ('pig', '{NoAI:1b,NoGravity:1b%s}'),
+    'zombie': ('zombie', '{NoAI:1b,NoGravity:1b,PersistenceRequired:1b%s}'),
+    'item': ('item', '{Item:{id:"minecraft:stone",count:3},NoGravity:1b,Age:-32768s%s}'),
+    'cart': ('chest_minecart', '{NoGravity:1b%s}'),
+    'boat': ('oak_boat', '{NoGravity:1b%s}'),
+    'stand': ('armor_stand', '{NoGravity:1b%s}'),
+    'orb': ('experience_orb', '{Value:3s,NoGravity:1b,Age:-32768s%s}'),
+    'marker': ('marker', '{%s}'),
+    'display': ('text_display', '{%s}'),
+}
+LEVELS = {'nether': 'the_nether', 'end': 'the_end', 'here': 'overworld'}
+COMMANDS = [
+    'tag {s} add seen', 'data get entity {s} Pos',
+    'data merge entity {s} {{CustomName:"m"}}', 'data modify entity {s} Tags append value "more"',
+    'execute as {s} run data get entity @s Pos', 'execute at {s} run summon marker ~ ~1 ~ {{Tags:["at"]}}',
+    'execute as {s} at @s run summon marker ~ ~2 ~ {{Tags:["asat"]}}', 'execute if entity {s}',
+    'execute positioned as {s} run summon marker ~ ~3 ~ {{Tags:["posas"]}}',
+    'effect give {s} glowing 30 1', 'effect clear {s}', 'attribute {s} max_health base get',
+    'attribute {s} max_health base set 30', 'damage {s} 1 generic', 'enchant {s} sharpness',
+    'item replace entity {s} contents with dirt 2', 'item replace entity {s} weapon.mainhand with stick',
+    'execute if items entity {s} contents *', 'rotate {s} 90 10', 'team add t', 'team join t {s}',
+    'scoreboard objectives add o dummy', 'scoreboard players set {s} o 4', 'scoreboard players get {s} o',
+    'ride {s} mount @e[tag=seat,limit=1]', 'ride {s} dismount', 'tp {s} ~ ~5 ~', 'data get entity {s} Pos',
+]
+AFTER = ['Tags', 'Pos', 'CustomName', 'Rotation', 'Health', 'Item', 'Items', 'equipment']
+
+
+def program(level):
+    ops = []
+    where = LEVELS[level]
+
+    def cmd(text, label):
+        ops.append({'op': 'cmd', 'cmd': '/' + text, 'label': label})
+
+    cmd('gamerule spawn_mobs false', 'no spawns')
+    for name in {where, 'overworld'}:
+        cmd(f'execute in {name} run forceload add 0 0', 'force')
+    ops.append({'op': 'settle', 'required_chunks': [[0, 0]]})
+    ops.append({'op': 'tick', 'n': 40})
+    cmd(f'execute in {where} run fill 0 100 0 15 110 15 air', 'room')
+    cmd(f'execute in {where} run fill 0 99 0 15 99 15 stone', 'floor')
+    cmd(f'execute in {where} run summon oak_boat 12.5 104 12.5 {{NoGravity:1b,Tags:["seat"]}}', 'seat')
+    for kind, (entity, nbt) in KINDS.items():
+        nbt = nbt % (',Tags:["x"]' if nbt != '{%s}' else 'Tags:["x"]')
+        for form in COMMANDS:
+            text = form.format(s='@e[tag=x,limit=1]')
+            label = f'{level}, {kind}: {text}'
+            cmd(f'execute in {where} run summon {entity} 4.5 102 4.5 {nbt}', label + ' (summon)')
+            cmd(text, label)
+            for path in AFTER:
+                cmd(f'execute in {where} run data get entity @e[tag=x,limit=1] {path}', f'{label}: {path}')
+            if 'summon' in text:
+                cmd(f'execute in {where} positioned 4.5 102 4.5 if entity @e[type=marker,tag=!x,distance=..20]', label)
+            cmd(f'execute in {where} run kill @e[tag=x]', label + ' (clear)')
+            cmd('kill @e[type=marker]', label + ' (markers)')
+            cmd('kill @e[tag=x]', label + ' (rest)')
+        cmd(f'execute in {where} run summon {entity} 4.5 102 4.5 {nbt}', f'{level}, {kind}: kill (summon)')
+        cmd('kill @e[tag=x]', f'{level}, {kind}: kill')
+        cmd(f'execute in {where} if entity @e[tag=x,x=0,dx=15]', f'{level}, {kind}: left after kill')
+        ops.append({'op': 'tick', 'n': 1})
+    return ops
+
+
+def main():
+    if '--work-dir' not in sys.argv:
+        sys.argv += ['--work-dir', str(driver.lab.LOCAL / 'command-other-dimension')]
+    driver.corpus_module.groups = lambda: [(f'command on an entity in {k}', program(k)) for k in LEVELS]
+    return driver.main()
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
