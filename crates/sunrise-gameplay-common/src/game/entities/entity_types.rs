@@ -629,6 +629,10 @@ impl Entity for ExperienceOrb {
         self.ground.on_ground = false;
         self.ground.clear_support();
     }
+    /// `tick_orb_body` presses the plates and tripwires itself.
+    fn sweeps_blocks_inside(&self) -> bool {
+        false
+    }
 }
 
 impl Entity for Boat {
@@ -668,6 +672,10 @@ impl Entity for Boat {
     }
     fn bounds_at(&self, pos: Vec3) -> Aabb {
         Boat::bounds_at(self, pos)
+    }
+    /// `boat_fire_passes` presses the plates and tripwires itself.
+    fn sweeps_blocks_inside(&self) -> bool {
+        false
     }
     fn is_pickable(&self) -> bool {
         true
@@ -985,9 +993,9 @@ impl Entity for Projectile {
     fn bounds_at(&self, pos: Vec3) -> Aabb {
         Projectile::bounds_at(self, pos)
     }
-    /// `tick_projectile_body` sweeps an arrow itself.
+    /// `tick_projectile_body` presses the plates and tripwires itself.
     fn sweeps_blocks_inside(&self) -> bool {
-        self.arrow.is_none()
+        false
     }
     /// An arrow's `AbstractArrow.noPhysics`; a shulker bullet's lives in `BaseFlags::NO_PHYSICS`.
     fn no_physics(&self) -> bool {

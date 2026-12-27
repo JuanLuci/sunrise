@@ -381,6 +381,59 @@ fn items_arrows_and_tridents_press_blocks_in_their_own_tick() {
     });
 }
 
+/// The same for the thrown projectiles, orbs and boats: a snowball presses the plate over the block it breaks on, and llama spit, which applies no block effects, never does.
+#[test]
+#[ignore = "daily"]
+fn projectiles_orbs_and_boats_press_blocks_in_their_own_tick() {
+    const PLATE: &str = "oak_pressure_plate";
+    const STILL: &str = "{NoGravity:1b}";
+    let rows = [
+        (PLATE, "snowball", 200.6, "{}", Some(5)),
+        (PLATE, "snowball", 203.0, "{}", Some(14)),
+        (PLATE, "snowball", 200.1, STILL, Some(1)),
+        (PLATE, "shulker_bullet", 200.1, STILL, Some(1)),
+        (PLATE, "small_fireball", 200.1, STILL, Some(1)),
+        (PLATE, "llama_spit", 200.1, STILL, None),
+        (PLATE, "experience_orb", 200.6, "{Value:1s}", Some(5)),
+        (PLATE, "oak_boat", 200.6, "{}", Some(4)),
+        (PLATE, "oak_boat", 203.0, "{}", Some(12)),
+        ("tripwire", "snowball", 200.6, "{}", Some(3)),
+        ("tripwire", "experience_orb", 200.6, "{Value:1s}", Some(3)),
+        ("tripwire", "oak_boat", 200.6, "{}", Some(2)),
+    ];
+    // Four blocks apart, in one chunk: a boat is 1.375 wide.
+    let spot = |row: usize| (1 + 4 * (row as i32 % 4), 1 + 4 * (row as i32 / 4));
+    let mut commands = vec!["fill 0 199 0 15 199 15 stone".to_owned()];
+    for (row, (block, ..)) in rows.iter().enumerate() {
+        let (x, z) = spot(row);
+        commands.push(format!("setblock {x} 200 {z} {block}"));
+    }
+    let commands: Vec<&str> = commands.iter().map(String::as_str).collect();
+    with_level(Dim::Overworld, &commands, |game, lp| {
+        let at = |lp: &ServerTurn, row: usize| {
+            let (x, z) = spot(row);
+            lp.common.lv.world.block(x, 200, z)
+        };
+        let idle: Vec<_> = (0..rows.len()).map(|row| at(lp, row)).collect();
+        for (row, (_, kind, y, nbt, _)) in rows.iter().enumerate() {
+            let (x, z) = spot(row);
+            let at = [f64::from(x) + 0.5, *y, f64::from(z) + 0.5];
+            game.summon_with_nbt(lp, &format!("minecraft:{kind}"), at, nbt)
+                .unwrap();
+        }
+        let mut pressed = [None; 12];
+        for n in 1..=16 {
+            tick(game, lp);
+            for (row, pressed) in pressed.iter_mut().enumerate() {
+                if at(lp, row) != idle[row] {
+                    pressed.get_or_insert(n);
+                }
+            }
+        }
+        assert_eq!(pressed, rows.map(|row| row.4));
+    });
+}
+
 /// `Entity.moveTowardsClosestSpace` asks for the live shape: a pulled stone that has arrived is a full block, so the item leaves upwards.
 #[test]
 #[ignore = "daily"]

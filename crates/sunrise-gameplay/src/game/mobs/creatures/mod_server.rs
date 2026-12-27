@@ -9166,6 +9166,10 @@ impl crate::game::ServerGame<'_> {
         let mut swept = false;
         // ShulkerBullet.tick applies block effects before hitTargetOrDeflectSelf.
         if hit != Hit::None && before.is_some() && p.arrow.is_none() {
+            let Some(pressed) = self.press_projectile_blocks(lp, key, p, pos)? else {
+                return Ok(());
+            };
+            p = pressed;
             self.sweep_projectile_inside(
                 lp,
                 &mut p,
@@ -9317,6 +9321,10 @@ impl crate::game::ServerGame<'_> {
             return self.apply_projectile_hit(lp, key, &p, ceiling);
         }
         if (keep || hit != Hit::None && p.arrow.is_none()) && !swept {
+            let Some(pressed) = self.press_projectile_blocks(lp, key, p, pos)? else {
+                return Ok(());
+            };
+            p = pressed;
             self.sweep_projectile_inside(
                 lp,
                 &mut p,
@@ -9395,6 +9403,31 @@ impl crate::game::ServerGame<'_> {
             self.projectile_shoot_event(lp, p.owner, p.guest, pos.components());
         }
         result
+    }
+
+    /// The plates, tripwires and rails in the way of the turn's move, pressed before its block effects and its hit. The body is in its column meanwhile, where the blocks count it; None when a hook took it out.
+    fn press_projectile_blocks(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        p: Projectile,
+        pos: Vec3,
+    ) -> Result<Option<Projectile>> {
+        if !p.applies_block_effects() {
+            return Ok(Some(p));
+        }
+        let movement = sunrise_sim::entities::Movement {
+            from: p.previous,
+            to: pos,
+            wanted: None,
+        };
+        let cells = self.awaiting_blocks_along(lp, &[movement], |at| p.bounds_at(at));
+        if cells.is_empty() {
+            return Ok(Some(p));
+        }
+        lp.common.lv.bodies.projectiles.insert(key, p);
+        self.press_blocks_inside(lp, cells)?;
+        Ok(lp.common.lv.bodies.projectiles.remove(key))
     }
 
     /// Writes a projectile turn's flight back to the store: position, motion and the body's `(yaw, pitch)`.

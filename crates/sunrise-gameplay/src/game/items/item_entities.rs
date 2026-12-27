@@ -862,6 +862,21 @@ impl crate::game::ServerGame<'_> {
         self.commit_body_state(lp, key, &state);
         if server {
             self.sync_orb_fire(lp, key);
+            if !tick.burnt_out {
+                let movement = sunrise_sim::entities::Movement {
+                    from: previous,
+                    to: state.pos,
+                    wanted: Some(tick.movement.wanted),
+                };
+                let cells = match lp.common.lv.bodies.orbs.get(key) {
+                    Some(orb) => {
+                        self.awaiting_blocks_along(lp, &[movement], |at| orb.bounds_at(at))
+                    }
+                    None => Vec::new(),
+                };
+                self.press_blocks_inside(lp, cells)
+                    .map_err(|e| std::io::Error::other(e.to_string()))?;
+            }
         }
         for top in bubble_tops {
             self.bubble_column_particles(lp, top);
