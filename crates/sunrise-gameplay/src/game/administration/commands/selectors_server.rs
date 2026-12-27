@@ -18,7 +18,6 @@ impl crate::game::ServerGame<'_> {
         let id = crate::game::server_side::levels::LevelId::loaded(lp, self, dim)?;
         self.run_in_level(lp, id, f).ok()
     }
-<<<<<<< command-other-dimension
     /// The entity with `uuid` in the first level that holds it (`MinecraftServer.getAllLevels`).
     pub(in crate::game) fn target_in_any_level(
         &mut self,
@@ -31,8 +30,6 @@ impl crate::game::ServerGame<'_> {
                 .find_map(|dim| self.in_open_level(lp, dim, |g, lp| g.target_by_uuid(lp, uuid))?)
         })
     }
-    /// EntitySelector.findEntities.
-=======
     /// What `target` is in the store of the level in place; none when it is in another level.
     fn stored_occupant(
         &self,
@@ -88,7 +85,6 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// EntitySelector.findEntities, and findPlayers for a selector of players only.
->>>>>>> refs/tmp/8600
     pub fn select(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -134,31 +130,22 @@ impl crate::game::ServerGame<'_> {
         if s.kind != 's' {
             players.extend(self.player_candidates(lp, s, alive_only));
         }
-<<<<<<< command-other-dimension
-        // `@s` is tested where the entity is, whichever level the command runs in.
-        let own_dim = match source_candidates.first() {
-            Some(&t) if s.kind == 's' && !t.is_player() => self.resident_target_dimension(lp, t),
-            _ => None,
-        };
-        let source_dim = own_dim.unwrap_or_else(|| lp.common.lv.dim());
-        // A selector with a spatial constraint reaches the level the command
-        // runs in only; an unbounded one reaches every loaded level
-        // (EntitySelector.findEntities).
-        let dims = if own_dim.is_some() || s.world_limited() {
-            vec![source_dim]
-        } else {
-            self.loaded_level_order(lp)
-        };
-=======
         let source_dim = lp.common.lv.dim();
         // EntitySelectorParser.getSelector: dx, dy, dz or a distance maximum give the search box
         // `EntitySelector.addEntities` walks the entity sections with.
         let boxed =
             s.delta.iter().any(Option::is_some) || s.distance.is_some_and(|(_, hi)| hi.is_some());
->>>>>>> refs/tmp/8600
         let mut out: Vec<(Target, f64)> = Vec::new();
         if s.kind == 's' {
-            out = self.native_selector_kept(lp, s, players, origin);
+            // `@s` is tested where the entity is, whichever level the command runs in.
+            let own_dim = match players.first() {
+                Some(&t) if !t.is_player() => self.resident_target_dimension(lp, t),
+                _ => None,
+            };
+            let kept = self.in_open_level(lp, own_dim.unwrap_or(source_dim), |g, lp| {
+                g.native_selector_kept(lp, s, players, origin)
+            });
+            out = kept.unwrap_or_default();
         } else if !s.include_entities {
             // EntitySelector.findPlayers: `ServerLevel.players` in the order they joined the
             // level the command runs in, else `PlayerList.players`.
