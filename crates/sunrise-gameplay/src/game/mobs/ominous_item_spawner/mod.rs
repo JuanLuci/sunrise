@@ -3,7 +3,7 @@
 //! 60 to 120 ticks, then falls as an item or is fired straight down as a
 //! projectile (`spawnItem`). Saved with its chunk's entities (persist.rs).
 use crate::game::ServerGame;
-use crate::game::server_side::entity_io::capture_unknown_on_load;
+use crate::game::server_side::entity_io::{capture_unknown_on_load, set_constructed_no_physics};
 use crate::game::server_side::lan_entities::commit_next_entity_id;
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_gameplay_common::game::ominous_item_spawner_common::OminousItemSpawner;
@@ -11,6 +11,7 @@ use sunrise_items::items::ItemStack;
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase, RemovalReason},
     classes_generated::OminousItemSpawnerC,
+    codec::{BaseCodec as _, EntityBaseCodec},
     cold::ColdBase,
     key::EntityKey,
     synced::family_slots::FamilySynced,
@@ -49,6 +50,17 @@ pub(in crate::game::server_side) fn projectile(item: &str) -> Option<(f32, f32, 
 
 pub(in crate::game::server_side) fn block(p: [f64; 3]) -> [i32; 3] {
     p.map(|v| v.floor() as i32)
+}
+
+/// A new spawner's base at `at`.
+fn spawner_base((id, uuid): (u32, [i32; 4]), at: Vec3) -> Option<EntityBase> {
+    Some(EntityBase::new(
+        mod_api::EntityId::new(id)?,
+        mod_api::__private::entity_types::OMINOUS_ITEM_SPAWNER,
+        uuid,
+        at,
+        DEFAULT_MAX_AIR,
+    ))
 }
 
 /// `OminousItemSpawner`'s 0.25 x 0.25 box at `at`.
@@ -102,9 +114,18 @@ impl ServerGame<'_> {
         if let sunrise_core::nbt::Tag::Compound(map) = &mut tag {
             map.insert("Rotation".into(), sunrise_sim::save::floats(&rotation));
         }
-        let fire_ticks = sunrise_sim::entity_nbt::fire_ticks_from_nbt(&tag);
-        let has_visual_fire = sunrise_sim::entity_nbt::flag(&tag, "HasVisualFire");
-        let mut cold = ColdBase::new();
+        let Some(base) = spawner_base((id, uuid), at) else {
+            return;
+        };
+        let mut loaded = (base, ColdBase::new());
+        if let sunrise_core::nbt::Tag::Compound(fields) = &tag
+            && EntityBaseCodec.read_base(fields, &mut loaded).is_err()
+        {
+            return;
+        }
+        let (mut base, mut cold) = loaded;
+        base.uuid = uuid;
+        [base.yaw, base.pitch] = rotation;
         capture_unknown_on_load(&tag, OMINOUS_SPAWNER_KEYS, &mut cold);
         let body = OminousItemSpawner {
             attachment_lifetime: Default::default(),
@@ -114,20 +135,7 @@ impl ServerGame<'_> {
             uuid,
             raw: Some(Box::new(tag)),
         };
-        let Some(key) =
-            self.spawn_ominous_spawner_with_cold(lp, (id, uuid), [at.x, at.y, at.z], body, cold)
-        else {
-            return;
-        };
-        let mut edit = self.edit_server(lp);
-        if let Some((mut actor, _)) = edit.turn_view(key) {
-            actor.set_rotation(rotation[0], rotation[1]);
-            actor.set_fire_ticks(fire_ticks);
-            actor.flags_mut().set(
-                sunrise_sim::store::base::BaseFlags::HAS_VISUAL_FIRE,
-                has_visual_fire,
-            );
-        }
+        self.spawn_ominous_spawner_with_base(lp, base, cold, body);
     }
     /// Files `body` in the store and the spawner column as entity `id` at `at`.
     fn spawn_ominous_spawner(
@@ -137,29 +145,21 @@ impl ServerGame<'_> {
         at: [f64; 3],
         body: OminousItemSpawner,
     ) -> Option<EntityKey> {
-        let key = self.spawn_ominous_spawner_with_cold(lp, entity, at, body, ColdBase::new())?;
+        let base = spawner_base(entity, Vec3::new(at[0], at[1], at[2]))?;
+        let key = self.spawn_ominous_spawner_with_base(lp, base, ColdBase::new(), body)?;
         self.lan_add_joined(lp, key);
         Some(key)
     }
-    /// `spawn_ominous_spawner` keeping the unknown saved keys a loaded spawner carried in `cold`.
-    fn spawn_ominous_spawner_with_cold(
+    /// `spawn_ominous_spawner` with the common fields and the unknown saved keys a loaded spawner carried.
+    fn spawn_ominous_spawner_with_base(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        (id, uuid): (u32, [i32; 4]),
-        at: [f64; 3],
-        body: OminousItemSpawner,
+        mut base: EntityBase,
         cold: ColdBase,
+        body: OminousItemSpawner,
     ) -> Option<EntityKey> {
-        let entity_id = mod_api::EntityId::new(id)?;
-        let position = Vec3::new(at[0], at[1], at[2]);
-        let mut base = EntityBase::new(
-            entity_id,
-            mod_api::__private::entity_types::OMINOUS_ITEM_SPAWNER,
-            uuid,
-            position,
-            DEFAULT_MAX_AIR,
-        );
-        crate::game::server_side::entity_io::set_constructed_no_physics(&mut base);
+        set_constructed_no_physics(&mut base);
+        let position = base.position();
         let mut edit = self.edit_server_tx(lp);
         let key = edit
             .spawn(base, cold, spawner_bounds(position), true)
