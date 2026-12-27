@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        branch: [entity-press-own-tick]
+        branch: [chested-items-empty]
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
@@ -32,10 +32,10 @@ jobs:
           git checkout -q -B "${{ matrix.branch }}"
           if [ "${{ matrix.branch }}" = main ]; then git reset -q --hard upstream/main; echo "// probe" >> crates/sunrise-sim/src/lib.rs; echo "// probe" >> crates/sunrise-world/src/lib.rs; echo "// probe" >> crates/sunrise-gameplay/src/lib.rs; fi
           df -h /
-      - run: python3 tools/pr_ready.py --base upstream/main --quick | tee ready.md
+      - run: python3 tools/pr_ready.py --base upstream/main --quick | tee "$RUNNER_TEMP/ready.md"
         shell: bash
       - if: ${{ always() }}
-        run: cat ready.md >> "$GITHUB_STEP_SUMMARY"; df -h /
+        run: cat "$RUNNER_TEMP/ready.md" >> "$GITHUB_STEP_SUMMARY"; df -h /
       - if: ${{ always() }}
         uses: actions/upload-artifact@v4
-        with: { name: "ready-${{ matrix.branch }}", path: ready.md, retention-days: 5 }
+        with: { name: "ready-${{ matrix.branch }}", path: "${{ runner.temp }}/ready.md", retention-days: 5 }
