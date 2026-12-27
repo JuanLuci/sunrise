@@ -891,23 +891,7 @@ impl crate::game::ServerGame<'_> {
         from: Vec3,
         to: Vec3,
     ) {
-        let shrink = f64::from(1.0e-5f32);
-        let bounds = c.bounds_at(to).deflate(Vec3::new(shrink, shrink, shrink));
-        let mut hits = Vec::new();
-        let behaviours = self.common.res.behaviours();
-        let world = &lp.common.lv.world;
-        let _ = sunrise_core::geometry::sweep_intersected_blocks(
-            from,
-            to,
-            bounds,
-            1_000_000,
-            |p, _| {
-                if behaviours.senses_entities(world.block(p.x, p.y, p.z)) {
-                    hits.push(p);
-                }
-                true
-            },
-        );
+        let hits = self.awaiting_blocks(lp, from, to, c.bounds_at(to), i32::MAX);
         if hits.is_empty() {
             return;
         }
