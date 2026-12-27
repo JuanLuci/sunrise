@@ -53,10 +53,10 @@ use sunrise_sim::{
     store::{
         base::{BaseFlags, DEFAULT_MAX_AIR, EntityBase},
         classes_generated::kind_spec,
-        codec::{BaseCodec, Decoded, EntityBaseCodec, FamilyCodec, TopEncode},
+        codec::{BaseCodec, Decoded, EntityBaseCodec, FamilyCodec, TopEncode, UnknownNbtView},
         cold::ColdBase,
         column::SlotColumn,
-        entity_store::{FamilyBody, RuntimeBits},
+        entity_store::{EntityStore, FamilyBody, RuntimeBits},
         family::Family,
         key::EntityKey,
         occupant::ServerOccupant,
@@ -201,6 +201,31 @@ pub(in crate::game) fn write_live_pose(base: &EntityBase, tag: &mut Tag) {
         let on_ground = base.flags.contains(BaseFlags::ON_GROUND);
         fields.insert("OnGround".into(), Tag::Byte(i8::from(on_ground)));
     }
+}
+/// The common saved fields from the live entity, over those `tag` took from the loaded compound.
+pub(in crate::game) fn write_live_base(
+    store: &EntityStore<ServerOccupant>,
+    key: EntityKey,
+    tag: &mut Tag,
+) {
+    let (Some(base), Some(cold), Tag::Compound(fields)) = (store.base(key), store.cold(key), tag)
+    else {
+        return;
+    };
+    // Saved only while they hold.
+    for name in [
+        "CustomName",
+        "CustomNameVisible",
+        "Silent",
+        "NoGravity",
+        "Glowing",
+        "TicksFrozen",
+        "HasVisualFire",
+        "Tags",
+    ] {
+        fields.remove_str(name);
+    }
+    EntityBaseCodec.write_base_with_unknown(base, cold, UnknownNbtView::Filtered(&[]), &[], fields);
 }
 /// The orb saves ticked Fire, stored Air, and live NoGravity over the loaded compound.
 pub const ORB_LIVE: &[&str] = &["Fire", "Air", "NoGravity"];
@@ -2712,8 +2737,16 @@ impl crate::game::ServerGame<'_> {
                 self.common.res.items(),
             ),
             Family::Painting => entity_nbt::painting_to_nbt(bodies.paintings.get(key)?, uuid, raw),
-            Family::Cushion => entity_nbt::cushion_to_nbt(bodies.cushions.get(key)?, base, raw),
-            Family::Crystal => self.crystal_nbt(lp, bodies.crystals.get(key)?),
+            Family::Cushion => {
+                let mut tag = entity_nbt::cushion_to_nbt(bodies.cushions.get(key)?, base, raw);
+                write_live_base(&lp.common.lv.store, key, &mut tag);
+                tag
+            }
+            Family::Crystal => {
+                let mut tag = self.crystal_nbt(lp, bodies.crystals.get(key)?);
+                write_live_base(&lp.common.lv.store, key, &mut tag);
+                tag
+            }
             Family::Fangs => self.fangs_to_nbt(lp, key, uuid)?,
             Family::OminousSpawner => {
                 let s = bodies.ominous_spawners.get(key)?;
@@ -2726,7 +2759,7 @@ impl crate::game::ServerGame<'_> {
                     s.raw.as_deref(),
                     self.common.res.items(),
                 );
-                write_live_pose(base, &mut tag);
+                write_live_base(&lp.common.lv.store, key, &mut tag);
                 tag
             }
             // A dragon's own breath carries no potion and is not written.
@@ -2738,13 +2771,15 @@ impl crate::game::ServerGame<'_> {
             }
             Family::Dragon => {
                 let anon = anon_raw(&lp.common.lv.persist, "minecraft:ender_dragon", at);
-                with_raw(
+                let mut tag = with_raw(
                     bodies
                         .dragons
                         .get(key)?
                         .to_nbt(uuid, anon.as_ref(), self.common.res.items()),
                     raw,
-                )
+                );
+                write_live_base(&lp.common.lv.store, key, &mut tag);
+                tag
             }
             Family::Other => self.other_tag(lp, bodies.others.get(key)?, uuid, with_id),
             Family::EyeOfEnder => self.eye_to_nbt(lp, key, with_id)?,

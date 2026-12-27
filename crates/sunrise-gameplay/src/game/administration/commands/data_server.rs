@@ -25,6 +25,9 @@ use sunrise_sim::{
     },
 };
 
+#[path = "data_resting_server.rs"]
+mod resting;
+
 fn key_is(key: &JavaString, name: &str) -> bool {
     key.0.iter().copied().eq(name.encode_utf16())
 }
@@ -1071,6 +1074,9 @@ impl crate::game::ServerGame<'_> {
                 self.join_saved_team(lp, id, &tag);
                 set_key(&mut tag, "UUID", Tag::IntArray(uuid.to_vec()));
             }
+            Target::Crystal(_) | Target::Dragon(_) | Target::Cushion(_) | Target::Spawner(_) => {
+                tag = self.load_resting_entity(lp, t, &tag)?;
+            }
             _ => return Err(stale()),
         }
         let nbt_tags: Vec<JavaString> = match tag.get("Tags") {
@@ -1110,6 +1116,8 @@ impl crate::game::ServerGame<'_> {
         | Target::Tnt(id)
         | Target::Orb(id)
         | Target::Cushion(id)
+        | Target::Crystal(id)
+        | Target::Dragon(id)
         | Target::Trident(id)
         | Target::Rocket(id)
         | Target::Other(id)
@@ -1138,7 +1146,7 @@ impl crate::game::ServerGame<'_> {
             if let (Some(from), Some(to)) = (before, self.target_position(lp, t)) {
                 self.entity_section_moved(lp, id, Some(from), to);
             }
-        } else if let Target::Falling(id) = t
+        } else if let Target::Falling(id) | Target::Spawner(id) = t
             && let (Some(from), Some(to)) = (before, self.target_position(lp, t))
         {
             self.entity_section_moved(lp, id, Some(from), to);
@@ -1344,8 +1352,11 @@ impl crate::game::ServerGame<'_> {
                     .or_else(|| entity_nbt::spit_or_bullet_to_nbt(p, base, owner, target, raw))?
             }
             Target::Crystal(id) => {
-                let c = lp.common.lv.bodies.crystals.get(entity_key(lp, id)?)?;
-                self.crystal_nbt(lp, c)
+                let key = entity_key(lp, id)?;
+                let c = lp.common.lv.bodies.crystals.get(key)?;
+                let mut tag = self.crystal_nbt(lp, c);
+                crate::game::persist::write_live_base(&lp.common.lv.store, key, &mut tag);
+                tag
             }
             Target::Dragon(id) => {
                 let key = entity_key(lp, id)?;
@@ -1357,7 +1368,9 @@ impl crate::game::ServerGame<'_> {
                     raw,
                     self.common.res.items(),
                 );
-                crate::game::persist::with_raw(tag, lp.common.lv.store.raw(key))
+                let mut tag = crate::game::persist::with_raw(tag, lp.common.lv.store.raw(key));
+                crate::game::persist::write_live_base(&lp.common.lv.store, key, &mut tag);
+                tag
             }
             Target::Tnt(id) => {
                 let key =
@@ -1367,11 +1380,10 @@ impl crate::game::ServerGame<'_> {
             Target::Cushion(id) => {
                 let key = entity_key(lp, id)?;
                 let c = lp.common.lv.bodies.cushions.get(key)?;
-                entity_nbt::cushion_to_nbt(
-                    c,
-                    lp.common.lv.store.base(key)?,
-                    lp.common.lv.store.raw(key),
-                )
+                let store = &lp.common.lv.store;
+                let mut tag = entity_nbt::cushion_to_nbt(c, store.base(key)?, store.raw(key));
+                crate::game::persist::write_live_base(store, key, &mut tag);
+                tag
             }
             Target::Falling(id) => {
                 let key = entity_key(lp, id)?;
@@ -1468,7 +1480,7 @@ impl crate::game::ServerGame<'_> {
                     s.raw.as_deref(),
                     self.common.res.items(),
                 );
-                crate::game::persist::write_live_pose(base, &mut tag);
+                crate::game::persist::write_live_base(&lp.common.lv.store, key, &mut tag);
                 tag
             }
             Target::Bolt(id) => {

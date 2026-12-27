@@ -218,3 +218,73 @@ fn rotate_and_tp_turn_every_entity() {
         });
     });
 }
+
+/// `EntityDataAccessor.setData`: `Entity.load` runs on the live entity, for the kinds that rest too.
+#[test]
+#[ignore = "daily"]
+fn data_merge_loads_resting_entities() {
+    let root = crate::prepared_test_root::prepared_root(&[WORLDGEN_INPUTS, SERVER_INPUTS]);
+    let kinds = [
+        ("end_crystal", "", "beam_target", "[I;1,2,3]"),
+        ("ender_dragon", "NoAI:1b,", "Health", "20f"),
+        ("cushion", "", "color", "\"red\""),
+        (
+            "ominous_item_spawner",
+            r#"item:{id:"minecraft:stone"},"#,
+            "spawn_item_after_ticks",
+            "300L",
+        ),
+    ];
+    let base = [
+        ("Motion", "[0.1d,0.2d,0.3d]"),
+        ("Rotation", "[30f,12f]"),
+        ("Glowing", "1b"),
+        ("TicksFrozen", "12"),
+        ("fall_distance", "2.5d"),
+        ("PortalCooldown", "44"),
+        ("Pos", "[5.5d,201.0d,6.5d]"),
+        ("Tags", "[\"merged\"]"),
+    ];
+    with_game_at(root, |game| {
+        game.options.dedicated = Some(Vec::new());
+        game.with_turn(|game, lp| {
+            game.build_registries();
+            for (kind, own, field, value) in kinds {
+                let t = game
+                    .summon_with_nbt(
+                        lp,
+                        &format!("minecraft:{kind}"),
+                        [4.5, 200.0, 4.5],
+                        &format!("{{{own}Air:77s}}"),
+                    )
+                    .unwrap()
+                    .expect("it is live");
+                let fields: Vec<_> = base
+                    .into_iter()
+                    .chain([(field, value)])
+                    .map(|(name, value)| (name, format!("{name}:{value}")))
+                    .collect();
+                let list = fields.iter().map(|f| f.1.as_str()).collect::<Vec<_>>();
+                let command = format!(
+                    "data merge entity @e[type={kind},limit=1] {{{},bogus:1b}}",
+                    list.join(",")
+                );
+                assert!(
+                    game.as_console(lp, |g, lp| g.run_command(lp, &command)),
+                    "{command}"
+                );
+                let (shown, saved) = shown_and_saved(game, lp, t);
+                let want = sunrise_core::nbt::parse_snbt(&format!("{{{}}}", list.join(",")))
+                    .unwrap()
+                    .0;
+                for tag in [Some(shown), saved].into_iter().flatten() {
+                    for (name, _) in &fields {
+                        assert_eq!(tag.get(name), want.get(name), "{kind}: {name}");
+                    }
+                    assert_eq!(tag.get("Air"), Some(&Tag::Short(77)), "{kind}");
+                    assert_eq!(tag.get("bogus"), None, "{kind}");
+                }
+            }
+        });
+    });
+}

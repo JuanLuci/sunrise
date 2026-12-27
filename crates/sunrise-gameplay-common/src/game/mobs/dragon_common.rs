@@ -961,6 +961,23 @@ impl Dragon {
         Some(d)
     }
 
+    /// Loads `tag` into the live dragon at `at` (`/data merge`); its angles are the caller's.
+    pub fn load_live(&mut self, tag: &Tag, at: Vec3, velocity: Vec3) {
+        (self.position, self.previous, self.velocity) = (at, at, velocity);
+        // What a compound without the key leaves (`getFloatOr`, `getIntOr`, `EntityEquipment.setAll`).
+        (self.health, self.death_time) = (MAX_HEALTH, 0);
+        self.equipment = Default::default();
+        let held = std::mem::replace(&mut self.phase, Phase::Hover { target: None });
+        self.apply_saved_fields(tag);
+        self.phase = held;
+        // The phase manager's `setPhase` keeps the phase it holds.
+        if let Some(phase) = saved_dragon_phase(tag.get("DragonPhase"))
+            && phase.id() != self.phase.id()
+        {
+            self.set_phase(phase);
+        }
+    }
+
     fn apply_saved_fields(&mut self, tag: &Tag) {
         // Vanilla getFloatOr/getIntOr accept any numeric tag type.
         self.health = nbt_value::float(tag.get("Health")).map_or(self.health, |h| h as f32);
