@@ -2708,7 +2708,10 @@ impl crate::game::ServerGame<'_> {
                 world: &mut live,
             },
             phase,
-            &lp.common.lv.world.chunks,
+            sunrise_sim::ticket_levels::FullColumns {
+                chunks: &lp.common.lv.world.chunks,
+                levels: Some(&lp.lv.chunk_ticking.tickets.levels()),
+            },
             Some(&*self.common.entity_attachments),
             &mut players,
         );

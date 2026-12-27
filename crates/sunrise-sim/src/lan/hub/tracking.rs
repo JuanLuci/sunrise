@@ -368,7 +368,10 @@ impl Hub {
                     level,
                     pass,
                     phase,
-                    &ctx.world.chunks,
+                    crate::ticket_levels::FullColumns {
+                        chunks: &ctx.world.chunks,
+                        levels: ctx.ticking.as_ref(),
+                    },
                     entity_attachments,
                     players,
                 ),

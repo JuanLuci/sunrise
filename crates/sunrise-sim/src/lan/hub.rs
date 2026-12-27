@@ -3555,7 +3555,7 @@ impl Hub {
         lvl: HubLevelId,
         pass: StorePass<'_, '_>,
         phase: TrackPhase,
-        chunks: &sunrise_level::chunk_map::ChunkMap,
+        columns: crate::ticket_levels::FullColumns<'_>,
         entity_attachments: Option<
             &crate::fast_hash::FxHashMap<u32, sunrise_mod_runtime::attachments::Attachments>,
         >,
@@ -3574,7 +3574,7 @@ impl Hub {
             stream,
             rest,
             phase,
-            Some(chunks),
+            Some(columns),
             Some(HubWorld::Store(world)),
             None,
             entity_attachments,
@@ -3747,7 +3747,7 @@ impl Hub {
         stream: &mut Vec<TrackOutput>,
         rest: &LevelAtRest,
         phase: TrackPhase,
-        chunks: Option<&sunrise_level::chunk_map::ChunkMap>,
+        columns: Option<crate::ticket_levels::FullColumns<'_>>,
         mut world: Option<HubWorld<'_, '_>>,
         present_world: Option<&[RowKey]>,
         entity_attachments: Option<
@@ -3905,7 +3905,7 @@ impl Hub {
                 rest,
                 &mut source,
                 phase,
-                chunks,
+                columns,
                 &self.attachment_codec_context,
                 &mut viewers,
                 &viewer_meta,
@@ -7762,9 +7762,8 @@ pub(super) mod tests {
     /// `ChunkMap.prepareTickingChunk` waits for a ticking chunk's 3×3 at FULL: every neighbour of a
     /// chunk at a ticking level is at FULL's level or lower. A forced chunk at (40, -40) leaves its
     /// second ring lit and its third a decorated proto chunk. A player at (39, -40) with view
-    /// distance 2 and simulation distance 1 makes (42, -40), on that ring, tick (level 32), while
-    /// the ticket levels, mapped only to the ticking levels (no ticket hooks recording), stop short
-    /// of (43, -40) on the third, whose level is FULL's: the column waits for it as a lit column.
+    /// distance 2 and simulation distance 1 makes (42, -40), on that ring, tick (level 32), and
+    /// holds (43, -40) on the third at FULL's level: the column waits for it as a lit column.
     /// Without the player's ticket the column isn't ticking, and the proto chunk past FULL's level
     /// stands for its neighbour, as it does for a column an area keeps past the view.
     #[test]
@@ -7815,7 +7814,7 @@ pub(super) mod tests {
         };
         let with_player = levels(vec![(39, -40)]);
         assert!(with_player.loaded_ticking(column.0, column.1));
-        assert!(!with_player.loaded_full(past.0, past.1));
+        assert!(with_player.loaded_full(past.0, past.1));
         assert_eq!(
             readiness(&world, Some(&streaming), Some(&with_player), column),
             Readiness::Held
@@ -9306,7 +9305,11 @@ pub(super) mod tests {
             rest: &rest,
             world: &mut world,
         };
-        hub.track_store_level(level, pass, phase, chunks, None, slab);
+        let columns = crate::ticket_levels::FullColumns {
+            chunks,
+            levels: None,
+        };
+        hub.track_store_level(level, pass, phase, columns, None, slab);
     }
 
     #[test]

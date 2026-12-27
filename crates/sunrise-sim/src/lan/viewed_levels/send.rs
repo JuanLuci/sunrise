@@ -187,7 +187,11 @@ impl Hub {
         self.send_viewed(ctx, &*players);
         match store {
             Some(pass) => {
-                self.track_store_level(ctx.level, pass, phase, &ctx.world.chunks, None, players)
+                let columns = crate::ticket_levels::FullColumns {
+                    chunks: &ctx.world.chunks,
+                    levels: ctx.ticking.as_ref(),
+                };
+                self.track_store_level(ctx.level, pass, phase, columns, None, players)
             }
             None if self.levels[ctx.level].is_store_backed() => {
                 self.missing_store_pass(ctx.level);
