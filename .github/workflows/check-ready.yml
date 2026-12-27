@@ -1,0 +1,38 @@
+# Throwaway: tools/pr_ready.py for the fork's branches. Delete the branch after.
+name: check-ready
+on:
+  push:
+    branches: [ci-ready]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  SUNRISE_TELEMETRY_URL: "off"
+jobs:
+  ready:
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [chested-items-empty, gateway-cooldown-event, end-crystal-motion]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.branch }}", fetch-depth: 0, persist-credentials: false }
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+          rustup default stable
+          git remote add upstream https://github.com/sunrise-org/sunrise.git && git fetch -q upstream main
+          git branch -f "${{ matrix.branch }}" && git checkout -q "${{ matrix.branch }}"
+          df -h /
+      - run: python3 tools/pr_ready.py --base upstream/main --quick | tee ready.md
+        shell: bash
+      - if: ${{ always() }}
+        run: cat ready.md >> "$GITHUB_STEP_SUMMARY"; df -h /
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with: { name: "ready-${{ matrix.branch }}", path: ready.md, retention-days: 5 }
