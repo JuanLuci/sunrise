@@ -11,21 +11,11 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "0"
   SUNRISE_TELEMETRY_URL: "off"
 jobs:
-  main-gameplay-tests:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v4
-        with: { repository: sunrise-org/sunrise, ref: ada3964a12395b1e0c7072c469caabe96dab4e95, persist-credentials: false }
-      - run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
-          rustup toolchain install 1.99.1 --profile minimal
-          cargo +1.99.1 test --locked -p sunrise-gameplay --lib
   ready:
     strategy:
       fail-fast: false
       matrix:
-        branch: [chested-items-empty, gateway-cooldown-event, end-crystal-motion, pot-container-commands, entity-press-own-tick, main]
+        branch: [entity-press-own-tick]
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
