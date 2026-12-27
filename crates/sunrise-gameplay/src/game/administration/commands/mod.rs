@@ -791,6 +791,7 @@ impl crate::game::ServerGame<'_> {
                 {
                     (c.position, c.fall.0) = (v, true); // performTeleport: setOnGround(true)
                     c.previous = v;
+                    self.edit_mob_velocity(lp, key, |v| teleport_velocity(v, relative, false));
                     self.teleport_store_pose(lp, key, v, None);
                 }
             }

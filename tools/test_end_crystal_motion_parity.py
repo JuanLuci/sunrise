@@ -48,6 +48,14 @@ def program():
         read(name + ' after 5 ticks')
         cmd('/tp @n[type=end_crystal] 6.5 205 6.5', name + ': teleport', 1)
         read(name + ' teleported')
+        cmd('/data get entity @n[type=end_crystal] Fire', name + ': Fire')
+        cmd('/kill @e[type=end_crystal]', name + ': kill')
+    motion = 'Motion:[0.02d,0.05d,0.01d]'
+    for name, to in [('all relative', '~1 ~1 ~1'), ('x relative', '~1 205 6.5'), ('y relative', '6.5 ~1 6.5'),
+                     ('z relative', '6.5 205 ~1'), ('no move', '~ ~ ~')]:
+        cmd(f'/summon end_crystal 4.5 200 4.5 {{{motion}}}', name + ': summon', 1)
+        cmd(f'/execute as @n[type=end_crystal] at @s run tp @s {to}', name + ': teleport', 1)
+        read(name)
         cmd('/kill @e[type=end_crystal]', name + ': kill')
     return ops
 
