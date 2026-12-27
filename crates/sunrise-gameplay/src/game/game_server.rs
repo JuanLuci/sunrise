@@ -1869,13 +1869,28 @@ impl crate::game::ServerGame<'_> {
                 } else {
                     map.remove_str("invulnerable_time");
                 }
+                // Entity.saveWithoutId writes TicksFrozen only above 0.
+                if p.ticks_frozen > 0 {
+                    map.insert(
+                        "TicksFrozen".into(),
+                        sunrise_core::nbt::Tag::Int(p.ticks_frozen),
+                    );
+                } else {
+                    map.remove_str("TicksFrozen");
+                }
                 // LivingEntity.addAdditionalSaveData: AttributeMap.pack.
                 map.insert("attributes".into(), p.saved_attributes());
             }
             level.fall_distance = p.fall_distance;
+            level.motion = [p.velocity.x, p.velocity.y, p.velocity.z];
+            level.on_ground = view.on_ground();
+            level.fall_flying = view.fall_flying();
 
+            // FoodData.addAdditionalSaveData
             level.food = view.food();
             level.saturation = view.saturation();
+            level.food_exhaustion = p.health.food.exhaustion;
+            level.food_tick_timer = p.health.food.timer;
             level.flying = p.flying;
         }
         level.inventory = lp
