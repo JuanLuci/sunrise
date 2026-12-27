@@ -614,6 +614,19 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
             self.tripwire_check_pressed(pos);
         }
     }
+    /// `entityInside` for an entity whose move passes through `pos` and that
+    /// doesn't ignore block triggers. `TripWireBlock` takes that entity alone,
+    /// so it is pressed by one that has already left; a plate looks for the
+    /// entities on it.
+    pub(crate) fn entity_passes(&mut self, pos: BlockPos) {
+        let b = self.b;
+        let state = self.state(pos);
+        if !b.data(state).is(Class::TripWire) {
+            self.entity_inside_state(pos, state);
+        } else if b.awaits_entities(state) && !self.ticks.has_block_tick(pos, b.block(state)) {
+            self.tripwire_set_pressed(pos, true);
+        }
+    }
 
     /// `LilyPadBlock.entityInside` for a boat: the lily pad at `pos` is
     /// destroyed with its drops (`Level.destroyBlock(pos, true, entity)`).

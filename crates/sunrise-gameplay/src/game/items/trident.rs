@@ -708,7 +708,12 @@ impl crate::game::ServerGame<'_> {
         if t.no_physics || base.is_removed() {
             return Ok(());
         }
-        let cells = sunrise_sim::entities::arrows::blocks_inside(t.previous, base.position());
+        let movement = sunrise_sim::entities::Movement {
+            from: t.previous,
+            to: base.position(),
+            wanted: None,
+        };
+        let cells = self.awaiting_blocks_along(lp, &[movement], |at| t.bounds_at(at));
         self.press_blocks_inside(lp, cells)
     }
 

@@ -89,6 +89,7 @@ pub fn item_entity_from_nbt(tag: &Tag, position: Vec3, bob_offset: f32) -> Optio
             .and_then(int_value)
             .unwrap_or(ItemEntity::LIFETIME),
         pickup_delay: i32::from(short("PickupDelay", 0)),
+        last_move: None,
         bob_offset,
         sync_delta: SyncBits::EMPTY,
         stuck: Vec3::ZERO,

@@ -83,7 +83,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.with_level(lp, |b, level, ticks| {
             for p in cells {
-                b.entity_inside(level, ticks, p);
+                b.entity_passes(level, ticks, p);
             }
         });
         self.server_process_level_events(lp)
@@ -211,7 +211,7 @@ impl crate::game::ServerGame<'_> {
             for pos in scratch.boat_cells.drain(..) {
                 b.boat_inside(level, ticks, pos);
             }
-            // The mobs and the other entities (orbs, thrown projectiles...) too.
+            // The mobs and the other entities (stands, primed TNT, rockets...) too.
             scratch.touched.clear();
             let mut touch = |bounds: Aabb| {
                 let (lo, hi) = (bounds.min_position(), bounds.max_position());
@@ -231,13 +231,10 @@ impl crate::game::ServerGame<'_> {
                 let entity = sunrise_sim::mobs::MobEntityMut { mob, synced };
                 touch_entity(store, key, &entity, &entity_ticking, &mut touch);
             }
-            touch_triggering(store, &bodies.boats, &entity_ticking, &mut touch);
             touch_triggering(store, &bodies.carts, &entity_ticking, &mut touch);
             touch_triggering(store, &bodies.armor_stands, &entity_ticking, &mut touch);
             touch_triggering(store, &bodies.tnts, &entity_ticking, &mut touch);
             touch_triggering(store, &bodies.falling, &entity_ticking, &mut touch);
-            touch_triggering(store, &bodies.orbs, &entity_ticking, &mut touch);
-            touch_triggering(store, &bodies.projectiles, &entity_ticking, &mut touch);
             touch_triggering(store, &bodies.rockets, &entity_ticking, &mut touch);
             touch_triggering(store, &bodies.general, &entity_ticking, &mut touch);
             for (key, _) in bodies.crystals.iter() {

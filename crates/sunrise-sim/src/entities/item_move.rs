@@ -144,6 +144,11 @@ impl ItemEntity {
             if applied {
                 *pos = Vec3::new(pos.x + moved.x, pos.y + moved.y, pos.z + moved.z);
             }
+            self.last_move = Some(super::Movement {
+                from,
+                to: *pos,
+                wanted: Some(wanted),
+            });
             let physics = !no_physics && !gate.skipped();
             if physics {
                 let authoritative =

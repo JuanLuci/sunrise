@@ -10,3 +10,5 @@ sunrise-gameplay game::server_side::item_block_effects_tests::an_item_without_ph
 sunrise-gameplay game::server_side::item_block_effects_tests::an_item_without_physics_presses_no_weighted_plate lib daily resources
 sunrise-gameplay game::server_side::item_block_effects_tests::an_item_without_physics_trips_no_tripwire lib daily resources
 sunrise-gameplay game::server_side::item_block_effects_tests::items_arrows_and_tridents_press_blocks_in_their_own_tick lib daily resources
+sunrise-gameplay game::server_side::item_block_effects_tests::projectiles_orbs_and_boats_press_blocks_in_their_own_tick lib daily resources
+sunrise-gameplay game::server_side::item_block_effects_tests::resting_items_press_a_new_block_in_the_next_tick lib daily resources

@@ -37,6 +37,7 @@ fn item(at: Vec3) -> ItemEntity {
         stack_revision: 0,
         lifespan: ItemEntity::LIFETIME,
         pickup_delay: 0,
+        last_move: None,
         bob_offset: 0.0,
         sync_delta: Default::default(),
         stuck: Vec3::ZERO,
