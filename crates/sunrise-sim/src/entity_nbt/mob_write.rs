@@ -1057,7 +1057,8 @@ pub fn write_mob(
             if llama || matches!(id, "minecraft:donkey" | "minecraft:mule") {
                 map.insert("ChestedHorse".into(), Tag::Byte(i8::from(chested)));
             }
-            if !camel && chested && !m.extra.items.is_empty() {
+            // AbstractChestedHorse writes the list whenever there is a chest, an empty one too.
+            if !camel && chested {
                 map.insert(
                     "Items".into(),
                     crate::save::encode_items(&m.extra.items, items),
