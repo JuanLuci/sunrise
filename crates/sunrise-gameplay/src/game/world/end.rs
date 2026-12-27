@@ -1484,6 +1484,47 @@ pub(in crate::game) mod tests {
         });
     }
 
+    /// `triggerCooldown` queues a block event that sets the 40 ticks again
+    /// before the next tick's entities: the gateway opens 41 ticks after an
+    /// entry, not 40.
+    #[test]
+    #[ignore = "daily"]
+    fn a_gateway_opens_again_41_ticks_after_an_entry() {
+        use crate::game::native_entity_refs::tests::with_resident_game;
+
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                let gateway = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:end_gateway")
+                    .unwrap();
+                let at = (4, 64, 4);
+                lp.common.lv.world.set(at.0, at.1, at.2, gateway).unwrap();
+                lp.common
+                    .lv
+                    .world
+                    .block_entities
+                    .insert(at, BlockEntity::EndGateway(EndGateway::default()));
+                let pos = [at.0, at.1, at.2];
+                assert!(game.gateway_enter(lp, pos));
+                game.tick_end_gateway(lp, at);
+                let mut ticks = 1;
+                loop {
+                    // ServerLevel.tick: runBlockEvents, the entities, the block entities.
+                    game.tick_block_events(lp).unwrap();
+                    if game.gateway_available(lp, pos) {
+                        break;
+                    }
+                    game.tick_end_gateway(lp, at);
+                    ticks += 1;
+                }
+                assert_eq!(ticks, 41);
+            });
+        });
+    }
+
     #[test]
     fn leaving_the_end_without_a_point_of_its_own_goes_to_the_world_spawn() {
         let world = Some([220, 63, -41]);

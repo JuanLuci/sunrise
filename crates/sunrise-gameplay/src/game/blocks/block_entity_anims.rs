@@ -780,21 +780,30 @@ impl ServerGame<'_> {
         let initial = self.common.gateway_loaded(&lp.common, pos);
         let entered = lp.lv.anims.ensure_gateway(pos, initial).enter();
         if entered {
-            // `TheEndGatewayBlockEntity.triggerCooldown`: event 1 here, and
-            // `Level.blockEvent` so the window's copy starts the beam.
             self.gateway_cooldown_event(lp, pos);
         }
         entered
     }
-    /// `triggerCooldown`'s block event 1, on this level and for the window
-    /// (`ClientboundBlockEventPacket` within 64 blocks).
+    /// `triggerCooldown`'s `Level.blockEvent` 1. The next `runBlockEvents`,
+    /// before the entities tick, starts the 40 ticks again and sends the
+    /// window its copy, so a gateway lets the next entity in 41 ticks later.
     pub(in crate::game::server_side) fn gateway_cooldown_event(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
     ) {
-        self.block_entity_event(lp, pos, 1, 0);
-        self.lan_block_event(lp, pos, 1, 0);
+        let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
+        let block = self.common.res.behaviours().block(state);
+        lp.common
+            .lv
+            .block_ticks
+            .queue_block_event(sunrise_world::level::BlockEventData {
+                pos: BlockPos::new(pos[0], pos[1], pos[2]),
+                block,
+                param_a: 1,
+                param_b: 0,
+                note_override: None,
+            });
     }
 
     /// `BlockEntity.triggerEvent(a, b)` on the block entity at `pos`.
@@ -831,6 +840,10 @@ impl ServerGame<'_> {
                 if rung {
                     self.server_bell_heard(lp, pos, time);
                 }
+            }
+            Some(Ticker::Gateway) => {
+                let initial = self.common.gateway_loaded(&lp.common, pos);
+                lp.lv.anims.ensure_gateway(pos, initial).trigger_event(a, b);
             }
             _ => {}
         }
