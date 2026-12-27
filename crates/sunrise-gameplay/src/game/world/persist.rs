@@ -2262,10 +2262,14 @@ impl crate::game::ServerGame<'_> {
             crystal.id,
         )
         .unwrap_or_default();
-        let raw = object_memory::key_of_id(lp, crystal.id)
+        let key = object_memory::key_of_id(lp, crystal.id);
+        let velocity = key
+            .and_then(|key| lp.common.lv.store.base(key))
+            .map_or(Vec3::ZERO, |base| base.velocity);
+        let raw = key
             .and_then(|key| lp.common.lv.store.raw(key))
             .or_else(|| self.persist_anon(lp, "minecraft:end_crystal", crystal.position));
-        crystal.to_nbt(uuid, raw)
+        crystal.to_nbt(velocity, uuid, raw)
     }
 
     /// Replace the store's raw NBT of the entity with id `id`, for fixtures.
@@ -3587,5 +3591,42 @@ mod raw_image_tests {
             ORB_LIVE,
         );
         assert_eq!(surrogate_entry(&saved, &key), Some(&Tag::Int(42)));
+    }
+}
+
+#[cfg(test)]
+mod crystal_motion_tests {
+    use super::*;
+
+    /// `Entity.load` and `Entity.saveWithoutId`: an end crystal never moves by
+    /// its `Motion`, but keeps it through a save, a coordinate above 10 as zero.
+    #[test]
+    #[ignore = "daily"]
+    fn an_end_crystal_saves_the_motion_it_was_loaded_with() {
+        crate::game::native_entity_refs::tests::with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                for (motion, saved) in [
+                    ([0.02, 0.05, 0.01], [0.02, 0.05, 0.01]),
+                    ([11.0, -10.0, 0.5], [0.0, -10.0, 0.5]),
+                ] {
+                    let tag = Tag::compound([
+                        ("id", Tag::String("minecraft:end_crystal".into())),
+                        ("Pos", sunrise_sim::save::doubles(&[0.5, 100.0, 0.5])),
+                        ("Motion", sunrise_sim::save::doubles(&motion)),
+                    ]);
+                    game.spawn_loaded_entity(lp, (0, 0), tag);
+                    let tags: Vec<Tag> = game
+                        .entity_chunks(lp, &HashSet::from([(0, 0)]), true)
+                        .into_iter()
+                        .flat_map(|(_, tags)| tags)
+                        .collect();
+                    assert_eq!(tags.len(), 1);
+                    assert_eq!(
+                        tags[0].get("Motion"),
+                        Some(&sunrise_sim::save::doubles(&saved))
+                    );
+                }
+            });
+        });
     }
 }
