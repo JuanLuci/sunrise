@@ -1040,7 +1040,7 @@ impl crate::game::ServerGame<'_> {
         let Some(target) = targets.first().copied() else {
             return Ok(0);
         };
-        let name = self.target_name(lp, target);
+        let name = self.target_name_in_own_level(lp, target);
         // A server player other than the one in place (the console's, a function's or another
         // player's /ride): their riding state is their own, so the command runs as them, as
         // `native_mount` does. In vanilla every ServerPlayer rides alike.
@@ -1048,20 +1048,24 @@ impl crate::game::ServerGame<'_> {
             return self.ride_guest(lp, id, ctx, target, name);
         }
         if id == "ride.dismount" {
-            let Some(v) = self.ride_vehicle(lp, target) else {
-                return Err(err("commands.ride.not_riding", &[&name.plain()]));
-            };
-            let vehicle_name = self.target_name(lp, v);
-            match target {
-                Target::Player => self.stop_riding(lp),
-                Target::Mob(rider) => self.dismount_mob(lp, rider),
-                Target::Bolt(rider) => {
-                    if let Some(actor) = self.mint_wire_actor(lp, rider) {
-                        let _ = self.stop_riding_actor(lp, actor, true);
+            let vehicle_name = self
+                .in_target_level(lp, target, |g, lp| {
+                    let vehicle = g.ride_vehicle(lp, target)?;
+                    let vehicle_name = g.target_name(lp, vehicle);
+                    match target {
+                        Target::Player => g.stop_riding(lp),
+                        Target::Mob(rider) => g.dismount_mob(lp, rider),
+                        Target::Bolt(rider) => {
+                            if let Some(actor) = g.mint_wire_actor(lp, rider) {
+                                let _ = g.stop_riding_actor(lp, actor, true);
+                            }
+                        }
+                        _ => {}
                     }
-                }
-                _ => {}
-            }
+                    Some(vehicle_name)
+                })
+                .flatten()
+                .ok_or_else(|| err("commands.ride.not_riding", &[&name.plain()]))?;
             self.feedback(
                 lp,
                 Text::translate("commands.ride.dismount.success", &[name, vehicle_name]),
@@ -1072,7 +1076,7 @@ impl crate::game::ServerGame<'_> {
         let Some(vehicle) = vehicles.first().copied() else {
             return Ok(0);
         };
-        let vehicle_name = self.target_name(lp, vehicle);
+        let vehicle_name = self.target_name_in_own_level(lp, vehicle);
         self.ride_mount(lp, target, vehicle)?;
         self.feedback(
             lp,
@@ -1112,7 +1116,7 @@ impl crate::game::ServerGame<'_> {
         let Some(vehicle) = vehicles.first().copied() else {
             return Ok(0);
         };
-        let vehicle_name = self.target_name(lp, vehicle);
+        let vehicle_name = self.target_name_in_own_level(lp, vehicle);
         self.for_player(lp, target, |g, lp| {
             g.ride_mount(lp, Target::Player, vehicle)
         })
@@ -1138,10 +1142,12 @@ impl crate::game::ServerGame<'_> {
         target: Target,
         vehicle: Target,
     ) -> R<()> {
-        let name = self.target_name(lp, target);
-        let vehicle_name = self.target_name(lp, vehicle);
-        if let Some(current) = self.ride_vehicle(lp, target) {
-            let current = self.target_name(lp, current);
+        let name = self.target_name_in_own_level(lp, target);
+        let vehicle_name = self.target_name_in_own_level(lp, vehicle);
+        let current = self.in_target_level(lp, target, |g, lp| {
+            g.ride_vehicle(lp, target).map(|v| g.target_name(lp, v))
+        });
+        if let Some(current) = current.flatten() {
             return Err(err(
                 "commands.ride.already_riding",
                 &[&name.plain(), &current.plain()],
@@ -1152,14 +1158,27 @@ impl crate::game::ServerGame<'_> {
             return Err(err("commands.ride.mount.failure.cant_ride_players", &[]));
         }
         // getSelfAndPassengers: the vehicle is the target or rides it.
-        let mut up = Some(vehicle);
-        while let Some(v) = up {
-            if v == target {
-                return Err(err("commands.ride.mount.failure.loop", &[]));
+        let looped = self.in_target_level(lp, target, |g, lp| {
+            let mut up = Some(vehicle);
+            while let Some(v) = up {
+                if v == target {
+                    return true;
+                }
+                up = g.ride_vehicle(lp, v);
             }
-            up = self.ride_vehicle(lp, v);
+            false
+        });
+        if looped == Some(true) {
+            return Err(err("commands.ride.mount.failure.loop", &[]));
         }
-        if !self.start_riding_target(lp, target, vehicle, true) {
+        if self.resident_target_dimension(lp, target) != self.resident_target_dimension(lp, vehicle)
+        {
+            return Err(err("commands.ride.mount.failure.wrong_dimension", &[]));
+        }
+        let mounted = self.in_target_level(lp, target, |g, lp| {
+            g.start_riding_target(lp, target, vehicle, true)
+        });
+        if mounted != Some(true) {
             return Err(err(
                 "commands.ride.mount.failure.generic",
                 &[&name.plain(), &vehicle_name.plain()],

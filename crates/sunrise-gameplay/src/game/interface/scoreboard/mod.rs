@@ -232,13 +232,15 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
     ) -> Option<Holder> {
-        let name = self.holder_name(lp, t)?;
-        let shown = feedback_name(self.target_name(lp, t), &name);
-        Some(Holder {
-            display: Some(literal(&shown.plain())),
-            text: shown,
-            name,
-        })
+        self.in_target_level(lp, t, |g, lp| {
+            let name = g.holder_name(lp, t)?;
+            let shown = feedback_name(g.target_name(lp, t), &name);
+            Some(Holder {
+                display: Some(literal(&shown.plain())),
+                text: shown,
+                name,
+            })
+        })?
     }
     /// The entity with the given scoreboard name.
     pub(in crate::game::server_side) fn target_of_holder(
@@ -832,7 +834,7 @@ impl crate::game::ServerGame<'_> {
         let names: Vec<String> = self
             .select(lp, &sel)
             .into_iter()
-            .map(|t| self.target_name(lp, t).plain())
+            .map(|t| self.target_name_in_own_level(lp, t).plain())
             .collect();
         names.join(", ")
     }
@@ -973,7 +975,11 @@ impl Env for GameEnv<'_, '_> {
                 .holder_for(self.lp, Target::Player)
                 .unwrap_or_else(|| Holder::named(name));
         }
-        match self.g.target_of_holder(self.lp, name) {
+        let found = self.g.target_of_holder(self.lp, name).or_else(|| {
+            let uuid = uuid_from_text(name).filter(|_| name.len() == 36)?;
+            self.g.target_in_any_level(self.lp, ints_uuid(uuid))
+        });
+        match found {
             Some(t) => self
                 .g
                 .holder_for(self.lp, t)
