@@ -26,7 +26,13 @@ impl crate::game::ServerGame<'_> {
             return self.player_named(lp, name).into_iter().collect();
         }
         if let Some(uuid) = s.uuid {
-            return self.target_by_uuid(lp, uuid).into_iter().collect();
+            // The first level that holds it (`MinecraftServer.getAllLevels`).
+            let found = self.target_by_uuid(lp, uuid).or_else(|| {
+                self.loaded_level_order(lp).into_iter().find_map(|dim| {
+                    self.in_open_level(lp, dim, |g, lp| g.target_by_uuid(lp, uuid))?
+                })
+            });
+            return found.into_iter().collect();
         }
         let origin = {
             let p = self.source_position(lp);
@@ -62,11 +68,16 @@ impl crate::game::ServerGame<'_> {
         if s.kind != 's' {
             source_candidates.extend(self.player_candidates(lp, s, alive_only));
         }
-        let source_dim = lp.common.lv.dim();
+        // `@s` is tested where the entity is, whichever level the command runs in.
+        let own_dim = match source_candidates.first() {
+            Some(&t) if s.kind == 's' && !t.is_player() => self.resident_target_dimension(lp, t),
+            _ => None,
+        };
+        let source_dim = own_dim.unwrap_or_else(|| lp.common.lv.dim());
         // A selector with a spatial constraint reaches the level the command
         // runs in only; an unbounded one reaches every loaded level
         // (EntitySelector.findEntities).
-        let dims = if s.world_limited() {
+        let dims = if own_dim.is_some() || s.world_limited() {
             vec![source_dim]
         } else {
             self.loaded_level_order(lp)

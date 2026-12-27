@@ -31,11 +31,18 @@ COMMANDS = [
     'execute as {s} at @s run summon marker ~ ~2 ~ {{Tags:["asat"]}}', 'execute if entity {s}',
     'execute positioned as {s} run summon marker ~ ~3 ~ {{Tags:["posas"]}}',
     'effect give {s} glowing 30 1', 'effect clear {s}', 'attribute {s} max_health base get',
-    'attribute {s} max_health base set 30', 'damage {s} 1 generic', 'enchant {s} sharpness',
-    'item replace entity {s} contents with dirt 2', 'item replace entity {s} weapon.mainhand with stick',
-    'execute if items entity {s} contents *', 'rotate {s} 90 10', 'team add t', 'team join t {s}',
+    'attribute {s} max_health base set 30', 'enchant {s} sharpness', 'rotate {s} 90 10', 'team add t', 'team join t {s}',
     'scoreboard objectives add o dummy', 'scoreboard players set {s} o 4', 'scoreboard players get {s} o',
-    'ride {s} mount @e[tag=seat,limit=1]', 'ride {s} dismount', 'tp {s} ~ ~5 ~', 'data get entity {s} Pos',
+    'ride {s} mount @e[tag=seat,limit=1]', 'ride {s} dismount', 'ride {s} mount @e[tag=other,limit=1]',
+    'ride @e[tag=other,limit=1] mount {s}', 'ride @e[tag=rider,limit=1] mount {s}', 'ride @e[tag=rider,limit=1] dismount',
+    'execute as @e[tag=rider,limit=1] on vehicle run tag @s add vehicle', 'tp {s} 1 105 1', 'tag {s} remove x',
+    'tag {s} list', 'execute as {s} run tag @s add self', 'execute as {s} if entity @s[tag=x,distance=..9000]',
+    'execute as {s} if entity @s[distance=..1]', 'execute as {s} run say hi', 'say {s}', 'swing {s}',
+    'rotate {s} facing entity @e[tag=other,limit=1] eyes', 'rotate @e[tag=other,limit=1] facing entity {s} eyes',
+    'execute as {s} anchored eyes run summon marker ^ ^ ^2 {{Tags:["eyes"]}}',
+    'execute rotated as {s} run summon marker 0 100 0 {{Tags:["rot"]}}',
+    'execute facing entity {s} eyes run summon marker 0 100 0 {{Tags:["face"]}}',
+    'data get entity 0-0-0-0-59 Pos', 'tag 0-0-0-0-59 add uuid',
 ]
 AFTER = ['Tags', 'Pos', 'CustomName', 'Rotation', 'Health', 'Item', 'Items', 'equipment']
 
