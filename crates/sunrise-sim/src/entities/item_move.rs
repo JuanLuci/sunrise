@@ -47,8 +47,8 @@ impl ItemEntity {
         }
         if !no_physics {
             self.apply_move_and_vanilla_step(id, *pos, vel, motion, step);
+            self.finish_move_block_effects(*pos, vel, fall, world, facts, step);
         }
-        self.finish_move_block_effects(*pos, vel, fall, world, facts, step);
         step
     }
 
@@ -89,7 +89,7 @@ impl ItemEntity {
         }
         // ItemEntity.tick: out of a block placed on it after gravity, so the escape's 0.75 scales the fallen vertical speed (#12018).
         if let Some(speed) = escape_speed {
-            self.move_towards_closest_space(*pos, vel, world, facts, speed);
+            self.move_towards_closest_space(*pos, vel, world, facts, collision, speed);
         }
         let horizontal = vel.x * vel.x + vel.z * vel.z;
         // ItemEntity.tick skips move 3 of 4 ticks while grounded with no horizontal speed; the idle branch still runs the bubble-column push (#4558).

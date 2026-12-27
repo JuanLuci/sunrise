@@ -752,16 +752,6 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         self.update_neighbors_at(pos, block);
         self.update_neighbors_at(below(pos), block);
     }
-    pub(crate) fn plate_signal_for_state(&self, state: BlockStateId) -> i32 {
-        let b = self.b;
-        if b.instance_of(state, Class::WeightedPressurePlate) {
-            b.table.int(state, b.props.power)
-        } else if b.table.bool(state, b.props.powered) {
-            15
-        } else {
-            0
-        }
-    }
     fn plate_signal_strength(&self, pos: BlockPos, state: BlockStateId) -> i32 {
         use sunrise_core::geometry::{Aabb, Vec3};
         let b = self.b;

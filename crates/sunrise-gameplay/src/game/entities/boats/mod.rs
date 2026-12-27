@@ -605,6 +605,11 @@ impl crate::game::ServerGame<'_> {
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::MOB_GRIEFING);
         for movement in [&recorded[..], std::slice::from_ref(&straight)] {
+            let Some((_, b)) = boat_row(lp, key) else {
+                return true;
+            };
+            let cells = self.awaiting_blocks_along(lp, movement, |p| b.bounds_at(p));
+            let _ = self.press_blocks_inside(lp, cells);
             let Some((base, b)) = boat_row(lp, key) else {
                 return true;
             };

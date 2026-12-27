@@ -701,7 +701,15 @@ impl crate::game::ServerGame<'_> {
         if let Some(frame) = transaction.take() {
             self.close_storage_frame(lp, frame, true);
         }
-        Ok(())
+        let lv = &lp.common.lv;
+        let (Some(t), Some(base)) = (lv.bodies.tridents.get(key), lv.store.base(key)) else {
+            return Ok(());
+        };
+        if t.no_physics || base.is_removed() {
+            return Ok(());
+        }
+        let cells = sunrise_sim::entities::arrows::blocks_inside(t.previous, base.position());
+        self.press_blocks_inside(lp, cells)
     }
 
     fn advance_trident(

@@ -373,7 +373,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
                     self.shelf_after_powering_down(pos, state);
                 }
                 Class::BasePressurePlate => {
-                    if !moved && self.plate_signal_for_state(state) > 0 {
+                    if !moved && b.plate_signal_for_state(state) > 0 {
                         self.plate_update_neighbours(pos, block);
                     }
                 }
@@ -600,27 +600,17 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
     /// `entityInside` for entity-sensing blocks when `state` was already read at `pos`.
     pub(crate) fn entity_inside_state(&mut self, pos: BlockPos, state: BlockStateId) {
         let b = self.b;
+        if !b.awaits_entities(state) {
+            return;
+        }
         let data = b.data(state);
         if data.is(Class::BasePressurePlate) {
-            let signal = self.plate_signal_for_state(state);
-            if signal == 0 {
-                self.plate_check_pressed(pos, state, signal);
-            }
+            self.plate_check_pressed(pos, state, 0);
         } else if data.is(Class::DetectorRail) {
-            if !b.table.bool(state, b.props.powered) {
-                self.detector_rail_check_pressed(pos, state);
-            }
+            self.detector_rail_check_pressed(pos, state);
         } else if data.is(Class::Button) {
-            // ButtonBlock.entityInside: a wooden button an arrow is inside.
-            if data.set_type.as_ref().is_some_and(|s| s.arrows)
-                && !b.table.bool(state, b.props.powered)
-            {
-                self.button_check_pressed(pos, state);
-            }
-        } else if data.is(Class::TripWire)
-            && !b.table.bool(state, b.props.powered)
-            && !self.ticks.has_block_tick(pos, b.block(state))
-        {
+            self.button_check_pressed(pos, state);
+        } else if !self.ticks.has_block_tick(pos, b.block(state)) {
             self.tripwire_check_pressed(pos);
         }
     }
