@@ -123,8 +123,8 @@ impl crate::game::ServerGame<'_> {
         }
     }
     pub(in crate::game::server_side) fn position_arg(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         ctx: &Context,
         name: &str,
     ) -> Option<[f64; 3]> {
@@ -358,6 +358,28 @@ impl crate::game::ServerGame<'_> {
         let dim = self.resident_target_dimension(lp, t)?;
         let id = LevelId::loaded(lp, self, dim)?;
         self.run_in_level(lp, id, f).ok()
+    }
+    /// `target_name` of an entity in any level; a player's needs none in place.
+    pub(in crate::game) fn target_name_in_own_level(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        t: Target,
+    ) -> Text {
+        if t.is_player() {
+            return self.target_name(lp, t);
+        }
+        self.in_target_level(lp, t, |g, lp| g.target_name(lp, t))
+            .unwrap_or_else(|| self.target_name(lp, t))
+    }
+    /// Where an entity stands and looks, in any level.
+    pub(in crate::game) fn target_pose(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        t: Target,
+    ) -> Option<([f64; 3], [f32; 2])> {
+        self.in_target_level(lp, t, |g, lp| {
+            Some((g.target_position(lp, t)?, g.target_rotation(lp, t)))
+        })?
     }
     /// EntityArgument.getEntities / getPlayers / getEntity / getPlayer.
     pub(in crate::game) fn entities(
@@ -2578,7 +2600,7 @@ impl crate::game::ServerGame<'_> {
                         if i > 0 {
                             text.push(", ");
                         }
-                        text.push(self.target_name(lp, *t));
+                        text.push(self.target_name_in_own_level(lp, *t));
                     }
                     rest = &rest[at + reader.cursor..];
                 }
