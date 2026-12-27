@@ -355,8 +355,8 @@ impl crate::game::ServerGame<'_> {
         Some(self.read_entity_base(lp, target)?.base.fire_ticks)
     }
     /// `Entity.getPortalCooldown`: a player's own portal state, the falling
-    /// block's, a pearl's End gateway state, or the level's for the other
-    /// kinds its portal walk carries (zero when it keeps no state for one).
+    /// block's, or the level's for the other kinds its portal walk carries
+    /// (zero when it keeps no state for one).
     pub(in crate::game) fn entity_portal_cooldown(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -378,10 +378,8 @@ impl crate::game::ServerGame<'_> {
             }
             Target::Projectile(id) => {
                 let p = body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.projectiles, id)?;
-                if matches!(p.kind, sunrise_sim::projectiles::ProjectileKind::EnderPearl) {
-                    return Some(self.pearl_portal_cooldown(id));
-                }
-                if !super::nether_portal::is_arrow(p)
+                if !matches!(p.kind, sunrise_sim::projectiles::ProjectileKind::EnderPearl)
+                    && !super::nether_portal::is_arrow(p)
                     && !super::nether_portal::is_portal_projectile(p)
                 {
                     return None;
@@ -414,10 +412,10 @@ impl crate::game::ServerGame<'_> {
     /// client-side write is refused. A positive value blocks portal entry on
     /// the next tick (and is refilled while the entity stands in a portal);
     /// 0 lets it enter at once. The write refuses a player, an acting guest,
-    /// a falling block and an ender pearl: their cooldown lives in a store of
-    /// its own (the player and guest portal states, the falling block's saved
-    /// field, an End gateway traveller) that this write does not own, so it
-    /// needs its own owner decision before it can reach them. False for a kind
+    /// a falling block and an ender pearl: the first three keep their cooldown
+    /// in a store of their own (the player and guest portal states, the falling
+    /// block's saved field) that this write does not own, and only an End
+    /// gateway gives a pearl one. False for a kind
     /// the read refuses or a stale handle.
     pub(in crate::game) fn entity_set_portal_cooldown(
         &mut self,

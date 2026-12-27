@@ -3,6 +3,8 @@
 //! sky. The dragon fight itself lives in game/mobs/dragon.rs: the podium is
 //! inactive until the dragon dies.
 use super::Dim;
+use super::server_travel::TravelCause;
+use crate::game::server_side::levels::LevelId;
 use mod_api::EntityId;
 use sunrise_core::{
     geometry::Vec3,
@@ -11,7 +13,6 @@ use sunrise_core::{
 };
 use sunrise_game_data::Result;
 use sunrise_gameplay_common::game::end_state::{END_SPAWN, EyeOfEnder, GatewayArrival, GatewayJob};
-use sunrise_gameplay_common::game::entity::Entity as _;
 use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_items::items::ItemStack;
 use sunrise_level::containers::BlockEntity;
@@ -36,8 +37,12 @@ fn live_entity(
     Some((key, store_family(base.kind)))
 }
 
-/// `TicketType.PORTAL`'s timeout, in ticks.
-pub(in crate::game) const PORTAL_TICKET: u32 = 300;
+/// The live ender pearl `id` of the level in place.
+fn live_pearl(lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    let (key, _) = live_entity(lp, id)?;
+    let projectile = lp.common.lv.bodies.projectiles.get(key)?;
+    matches!(projectile.kind, ProjectileKind::EnderPearl).then_some(key)
+}
 
 /// EnderDragonFight gateway ring radius and height.
 pub(in crate::game) const GATEWAY_RADIUS: f64 = 96.0;
@@ -324,7 +329,7 @@ impl crate::game::ServerGame<'_> {
                         && hi[1] > f64::from(y) + 0.375
                     {
                         portal = true;
-                    } else if &*name == "minecraft:end_gateway" && lp.common.lv.dim() == Dim::End {
+                    } else if &*name == "minecraft:end_gateway" {
                         gateway = Some([x, y, z]);
                     }
                 }
@@ -746,12 +751,12 @@ impl crate::game::ServerGame<'_> {
 
     /// Where `gateway` leads (TheEndGatewayBlockEntity.getPortalPosition):
     /// its exit, or the search for one, and the spot to load before either
-    /// is resolved ([`Game::resolve_gateway`]).
+    /// is resolved ([`Game::resolve_gateway`]); None when it leads nowhere.
     pub(in crate::game::server_side) fn gateway_job(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         gateway: [i32; 3],
-    ) -> (GatewayJob, Vec3) {
+    ) -> Option<(GatewayJob, Vec3)> {
         let job = GatewayJob::for_gateway(
             gateway,
             lp.common
@@ -759,12 +764,12 @@ impl crate::game::ServerGame<'_> {
                 .world
                 .block_entities
                 .get(&(gateway[0], gateway[1], gateway[2])),
-        );
-        if lp.common.lv.dim() == Dim::End
-            && let Some(c) = job.source_chunk()
-            && !self.common.end.areas.contains(&c)
+            lp.common.lv.dim() == Dim::End,
+        )?;
+        if let Some(c) = job.source_chunk()
+            && !lp.lv.portal_states.gateway_areas.contains(&c)
         {
-            self.common.end.areas.push(c);
+            lp.lv.portal_states.gateway_areas.push(c);
             lp.lv.streaming.extra.push((c, 1));
         }
         let destination = match job {
@@ -780,7 +785,7 @@ impl crate::game::ServerGame<'_> {
                 Vec3::new(d.x, 75.0, d.y)
             }
         };
-        (job, destination)
+        Some((job, destination))
     }
 
     pub(in crate::game::server_side) fn chunk_empty(
@@ -974,101 +979,25 @@ impl crate::game::ServerGame<'_> {
         Ok(())
     }
 
-    // ---- End gateway travel for the entities ----
+    // ---- End gateway travel for the entities, which meet gateways in game/blocks/nether_portal.rs ----
 
-    /// `EndGatewayBlock.entityInside` for the items, mobs and thrown ender
-    /// pearls in the End: the gateway blocks their box swept through. A
-    /// gateway that is cooling down (`TheEndGatewayBlockEntity.triggerCooldown`)
-    /// takes nobody in. `entityInside` comes from the entity's own tick
-    /// (`applyEffectsFromBlocks`), and `ServerLevel.tick` ticks only the
-    /// entities in entity-ticking chunks: one past the simulation distance
-    /// enters none (and costs nothing here, however many lie there).
-    pub fn find_end_gateway_portals(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        if !self.common.is_logical_server() || lp.common.lv.dim() != Dim::End {
-            return;
-        }
-        let is_gateway = |game: &Self, p: BlockPos| {
-            &*game
-                .res
-                .facts()
-                .get(lp.common.lv.world.block(p.x, p.y, p.z))
-                .name
-                == "minecraft:end_gateway"
-        };
-        let ticking = self.entity_ticking_area(lp);
-        let mut inside: Vec<(u32, BlockPos)> = Vec::new();
-        let mut pearls: Vec<(u32, Option<Who>, Option<u32>, BlockPos)> = Vec::new();
-        for (id, key, family, to, [width, height], allowed) in self.gateway_candidates(lp) {
-            if !ticking(to.x.floor() as i32, to.z.floor() as i32) || !allowed {
-                continue;
-            }
-            if family == Family::Projectile {
-                // A pearl's move this tick, from where it started it.
-                let Some(pearl) = lp.common.lv.bodies.projectiles.get(key) else {
-                    continue;
-                };
-                if let Some(pos) = sunrise_sim::end_gateway::swept_gateway(
-                    pearl.previous,
-                    to,
-                    width,
-                    height,
-                    |b| is_gateway(self, b),
-                ) {
-                    pearls.push((id, pearl.owner, pearl.guest, pos));
-                }
-                continue;
-            }
-            if let Some(item) = lp.common.lv.bodies.items.get(key)
-                && let Some(base) = lp.common.lv.store.base(key)
-                && !item.is_affected_by_blocks(base)
-            {
-                continue;
-            }
-            let from = self.server.portals.before.get(&id).copied().unwrap_or(to);
-            let found = sunrise_sim::end_gateway::swept_gateway(from, to, width, height, |p| {
-                is_gateway(self, p)
-            });
-            if let Some(pos) = found {
-                inside.push((id, pos));
-            }
-        }
-        for (id, owner, guest, pos) in pearls {
-            if owner == Some(Who::Player) {
-                self.pearl_owner_in_gateway(lp, guest, pos);
-            }
-            inside.push((id, pos));
-        }
-        for (id, pos) in inside {
-            // One entity at a time: the gateway cools down for 40 ticks.
-            if !self.gateway_enter(lp, [pos.x, pos.y, pos.z]) {
-                continue;
-            }
-            // An entity that just came through any portal stays out of this one.
-            if self.restart_portal_cooldown(lp, id) {
-                continue;
-            }
-            let delay = self.dimension_changing_delay(lp, id);
-            self.common
-                .end
-                .gateways
-                .entry(id)
-                .or_default()
-                .enter_with_delay(pos, delay);
-        }
-        // ThrowableProjectile applies the gateway's block effect before Entity.tick.
-        self.handle_end_gateway_portals_phase(lp, true);
-    }
-
-    /// `ThrownEnderpearl.onInsideBlock` in an End gateway: its owner's
-    /// `ServerPlayer.onInsideBlock`, the enter_block trigger, as if they had
-    /// walked in. A guest's pearl triggers theirs; one whose guest has left
-    /// has no owner.
+    /// `ThrownEnderpearl.onInsideBlock` for entity `id` in an End gateway: a
+    /// pearl's owner takes `ServerPlayer.onInsideBlock`, the enter_block
+    /// trigger, as if they had walked in. A guest's pearl triggers theirs; one
+    /// whose guest has left has no owner.
     pub(in crate::game::server_side) fn pearl_owner_in_gateway(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        guest: Option<u32>,
+        id: u32,
         pos: BlockPos,
     ) {
+        let Some(pearl) = live_pearl(lp, id)
+            .and_then(|key| lp.common.lv.bodies.projectiles.get(key))
+            .filter(|pearl| pearl.owner == Some(Who::Player))
+        else {
+            return;
+        };
+        let guest = pearl.guest;
         let state = lp.common.lv.world.block(pos.x, pos.y, pos.z);
         let Some(conn) = guest else {
             self.trigger_enter_block(lp, state);
@@ -1077,147 +1006,39 @@ impl crate::game::ServerGame<'_> {
         self.as_player(lp, conn, |g, lp| g.trigger_enter_block(lp, state));
     }
 
-    /// `Entity.getPortalCooldown` of an ender pearl: only an End gateway gives
-    /// it one (zero when it has none).
-    pub(in crate::game::server_side) fn pearl_portal_cooldown(&self, id: u32) -> i32 {
-        self.common
-            .end
-            .gateways
-            .get(&id)
-            .map_or(0, |t| t.cooldown())
-    }
-
-    /// `Entity.handlePortal` for the entities in an End gateway: they go
-    /// through to the gateway's exit, where they wait for its chunks.
-    pub fn handle_end_gateway_portals(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        self.handle_end_gateway_portals_phase(lp, false);
-    }
-
-    pub fn handle_end_gateway_portals_phase(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        after_move: bool,
-    ) {
-        // Nobody in a gateway: nothing to look up.
-        if !self.common.is_logical_server()
-            || lp.common.lv.dim() != Dim::End
-            || self.common.end.gateways.is_empty()
-        {
-            return;
-        }
-        // `handlePortal` runs in the entity's tick: one past the simulation distance waits in its gateway.
-        let ticking = self.entity_ticking_area(lp);
-        let ids: Vec<(u32, bool, bool, bool)> = self
-            .gateway_candidates(lp)
-            .into_iter()
-            .map(|(id, _, family, at, _, allowed)| {
-                let ticks = ticking(at.x.floor() as i32, at.z.floor() as i32);
-                (id, allowed, ticks, family == Family::Projectile)
-            })
-            .collect();
-        // LOOKUP
-        let mut present: sunrise_level::fast_hash::FxHashSet<u32> =
-            ids.iter().map(|&(id, ..)| id).collect();
-        // A traveller waiting for its exit keeps its portal cooldown.
-        present.extend(self.common.end.arrivals.iter().map(|a| a.traveller));
-        self.common
-            .end
-            .gateways
-            .retain(|id, _| present.contains(id));
-        let mut leaving: Vec<(u32, BlockPos)> = Vec::new();
-        for (id, allowed, ticking, is_pearl) in ids {
-            // Only an entity in a gateway has a state.
-            if !ticking || !self.common.end.gateways.contains_key(&id) || is_pearl != after_move {
-                continue;
-            }
-            let delay = self.dimension_changing_delay(lp, id);
-            let Some(state) = self.common.end.gateways.get_mut(&id) else {
-                continue;
-            };
-            // The End gateway has no transition time (Portal.getPortalTransitionTime).
-            if let Some(entry) = state.travel_with_delay(allowed, delay) {
-                leaving.push((id, entry));
-            }
-            if state.is_done() {
-                self.common.end.gateways.remove(&id);
-            }
-        }
-        for (id, entry) in leaving {
-            self.send_through_gateway(lp, id, entry);
-        }
-    }
-
-    /// The End's entities a gateway takes, in store order: id, key, family, position, box, and whether it may use a portal now (items, mobs, empty vehicles, ender pearls).
-    fn gateway_candidates(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-    ) -> Vec<(u32, EntityKey, Family, Vec3, [f32; 2], bool)> {
-        let bodies = &lp.common.lv.bodies;
-        let mut out = Vec::new();
-        for (key, base) in lp.common.lv.store.iter_live_bases() {
-            let Some(family) = store_family(base.kind) else {
-                continue;
-            };
-            let (id, at) = (base.id.get(), base.position());
-            let candidate = match family {
-                Family::Item => Some(([0.25, 0.25], true)),
-                Family::Mob => sunrise_sim::mobs::mob_read(&bodies.mobs, &lp.common.lv.store, key)
-                    .map(|m| {
-                        (
-                            [m.mob.width(), m.mob.height()],
-                            self.mob_portal_eligible(lp, m),
-                        )
-                    }),
-                Family::Boat => Some((
-                    [
-                        sunrise_gameplay_common::game::boats_common::WIDTH as f32,
-                        sunrise_gameplay_common::game::boats_common::HEIGHT as f32,
-                    ],
-                    self.vehicle_can_use_portal(lp, id),
-                )),
-                Family::Cart => Some((
-                    [
-                        super::minecarts::WIDTH as f32,
-                        super::minecarts::HEIGHT as f32,
-                    ],
-                    self.vehicle_can_use_portal(lp, id),
-                )),
-                Family::Projectile => bodies
-                    .projectiles
-                    .get(key)
-                    .filter(|p| matches!(p.kind, ProjectileKind::EnderPearl))
-                    .map(|p| {
-                        let size = p.kind.size() as f32;
-                        ([size, size], true)
-                    }),
-                _ => None,
-            };
-            if let Some((size, allowed)) = candidate {
-                out.push((id, key, family, at, size, allowed));
-            }
-        }
-        out
-    }
-
-    /// `Entity.teleportToPortalDestination` for an entity that goes through an End gateway: it stays live in the End while the exit loads.
+    /// `Entity.teleportToPortalDestination` for an entity that goes through an End gateway: at once, or it stays live where it is while the exit loads.
     pub(in crate::game::server_side) fn send_through_gateway(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         gateway: BlockPos,
     ) {
-        if live_entity(lp, id).is_none() {
-            return;
+        if let Some(arrival) = self.gateway_arrival(lp, id, gateway)
+            && let Some(waiting) = self.arrive_through_gateway(lp, arrival)
+        {
+            lp.lv.portal_states.gateway_arrivals.push(waiting);
         }
-        let (job, target) = self.gateway_job(lp, [gateway.x, gateway.y, gateway.z]);
-        let arrival = GatewayArrival {
-            traveller: id,
-            job,
-            target,
-        };
-        if let Some(waiting) = self.arrive_through_gateway(lp, arrival) {
-            self.common.end.arrivals.push(waiting);
+    }
+
+    /// Where entity `id` goes through `gateway`; None when it leads nowhere, a mod cancels the travel, or the entity already waits for an exit.
+    pub(in crate::game::server_side) fn gateway_arrival(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        gateway: BlockPos,
+    ) -> Option<GatewayArrival> {
+        let waiting = &lp.lv.portal_states.gateway_arrivals;
+        if waiting.iter().any(|arrival| arrival.traveller == id) {
+            return None;
         }
+        let (job, target) = self.gateway_job(lp, [gateway.x, gateway.y, gateway.z])?;
+        let dim = lp.common.lv.dim();
+        self.travel_veto(lp, id, dim, TravelCause::EndGateway)
+            .then_some(GatewayArrival {
+                traveller: id,
+                job,
+                target,
+            })
     }
 
     /// The entities that reached a gateway's exit: they land where the
@@ -1225,20 +1046,16 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn resolve_end_gateway_arrivals(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-    ) -> Result<()> {
-        if !self.common.is_logical_server() || lp.common.lv.dim() != Dim::End {
-            return Ok(());
-        }
-        for arrival in std::mem::take(&mut self.common.end.arrivals) {
+    ) {
+        for arrival in std::mem::take(&mut lp.lv.portal_states.gateway_arrivals) {
             if let Some(waiting) = self.arrive_through_gateway(lp, arrival) {
-                self.common.end.arrivals.push(waiting);
+                lp.lv.portal_states.gateway_arrivals.push(waiting);
             }
         }
-        Ok(())
     }
 
     /// `Entity.teleport` of a gateway traveller once its exit's chunk has
-    /// loaded: the ordinary entity moves live and a pearl flies on from there.
+    /// loaded: it keeps its motion and rotation, and a pearl falls from there.
     /// The traveller comes back while it still waits.
     pub(in crate::game::server_side) fn arrive_through_gateway(
         &mut self,
@@ -1269,103 +1086,75 @@ impl crate::game::ServerGame<'_> {
         };
         let key = chunk(at);
         let id = arrival.traveller;
-        match live_entity(lp, id) {
-            Some((pearl, Some(Family::Projectile)))
-                if lp
-                    .common
-                    .lv
-                    .bodies
-                    .projectiles
-                    .get(pearl)
-                    .is_some_and(|p| matches!(p.kind, ProjectileKind::EnderPearl)) =>
+        let entity = self.entity(lp, id)?;
+        if let Some(pearl) = live_pearl(lp, id) {
+            // A `TeleportTransition` with no motion, rotation 0 and nothing relative: it falls from the exit.
+            let mut edit = self.edit_server(lp);
+            let _ = edit.set_position(ServerOccupant::Entity(pearl), at);
+            if let Some((mut actor, _)) = edit.turn_view(pearl) {
+                actor.set_velocity(Vec3::ZERO);
+                actor.set_rotation(0.0, 0.0);
+            }
+            drop(edit);
+            if let Some(p) = lp.common.lv.bodies.projectiles.get_mut(pearl) {
+                p.previous = at;
+                (p.yaw, p.pitch) = (0.0, 0.0);
+                // A server tells its clients of the jump at once.
+                p.request_sync(SyncBits::NEEDS);
+            }
+        } else {
+            let target = self.level_entity(lp, id as i32)?;
+            let on_ground = self.entity_on_ground(lp, entity);
+            self.teleport_to_level(lp, target, lp.common.lv.dim(), [at.x, at.y, at.z], None);
+            // Unlike `/tp`, a portal does not put the entity on the ground.
+            if on_ground == Some(false)
+                && let Err(e) = self.entity_set_on_ground(lp, entity, false)
             {
-                // A `TeleportTransition` with no motion, rotation 0 and nothing relative: it falls from the exit.
-                let mut edit = self.edit_server(lp);
-                let _ = edit.set_position(ServerOccupant::Entity(pearl), at);
-                if let Some((mut actor, _)) = edit.turn_view(pearl) {
-                    actor.set_velocity(Vec3::ZERO);
-                    actor.set_rotation(0.0, 0.0);
-                }
-                drop(edit);
-                if let Some(p) = lp.common.lv.bodies.projectiles.get_mut(pearl) {
-                    p.previous = at;
-                    // A server tells its clients of the jump at once.
-                    p.request_sync(SyncBits::NEEDS);
-                }
-                // ThrownEnderpearl.teleport: placePortalTicket where it came out.
-                self.common.end.tickets.retain(|(c, _)| *c != key);
-                self.common.end.tickets.push((key, PORTAL_TICKET));
+                log::warn!("End gateway traveller {id} kept its ground: {e:?}");
             }
-            Some(_) => {
-                if let Some(target) = self.level_entity(lp, id as i32) {
-                    // Entity.teleportSameDimension keeps the live entity and
-                    // its motion, and moves every passenger in the same operation.
-                    self.teleport_to_in_level(
-                        lp,
-                        target,
-                        [at.x, at.y, at.z],
-                        None,
-                        [false; 3],
-                        false,
-                    );
-                    self.set_portal_cooldown(lp, id);
-                    if let Some(level) = crate::game::server_side::levels::LevelId::loaded(
-                        lp,
-                        self,
-                        lp.common.lv.dim(),
-                    ) {
-                        self.place_portal_ticket(lp, level, key);
-                    }
-                }
-            }
-            None => {}
+        }
+        // The portals between the entrance and the exit were not swept through.
+        if let Some(before) = self.server.portals.before.get_mut(&id) {
+            *before = at;
+        }
+        self.server.ordered.invalidate_all();
+        self.set_portal_cooldown(lp, id);
+        if let Some(level) = LevelId::loaded(lp, self, lp.common.lv.dim()) {
+            self.place_portal_ticket(lp, level, key);
         }
         None
     }
 
-    /// The chunks the entities waiting to arrive need, kept loaded in the End.
+    /// The chunks the travellers waiting to arrive need, kept loaded.
     pub(in crate::game::server_side) fn keep_gateway_destinations(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        if lp.common.lv.dim() != Dim::End {
+        let trips = self.gateway_source_chunks(lp);
+        let portals = &mut lp.lv.portal_states;
+        if portals.gateway_areas.is_empty()
+            && portals.gateway_arrivals.is_empty()
+            && trips.is_empty()
+        {
             return;
         }
-        let areas = &self.common.end.areas;
-        lp.lv
-            .streaming
-            .extra
-            .retain(|&(c, r)| !(r == 1 && areas.contains(&c)));
-        // The pearls' portal tickets hold End chunks and expire on TicketType.PORTAL's timeout.
-        self.common.end.tickets.retain_mut(|(_, ticks)| {
-            *ticks = ticks.saturating_sub(1);
-            *ticks > 0
-        });
-        let mut areas = Vec::new();
-        let arrivals = self.common.end.arrivals.iter().map(|a| {
+        let held = std::mem::take(&mut portals.gateway_areas);
+        let extra = &mut lp.lv.streaming.extra;
+        extra.retain(|&(c, r)| !(r == 1 && held.contains(&c)));
+        let arrivals = &portals.gateway_arrivals;
+        let exits = arrivals.iter().map(|a| {
             (
                 (a.target.x.floor() as i32) >> 4,
                 (a.target.z.floor() as i32) >> 4,
             )
         });
-        let tickets = self.common.end.tickets.iter().map(|&(c, _)| c);
-        let sources = self
-            .common
-            .end
-            .arrivals
-            .iter()
-            .filter_map(|a| a.job.source_chunk());
-        for c in arrivals
-            .chain(tickets)
-            .chain(sources)
-            .chain(self.gateway_source_chunks(lp))
-        {
-            if !areas.contains(&c) {
-                areas.push(c);
-                lp.lv.streaming.extra.push((c, 1));
+        let sources = arrivals.iter().filter_map(|a| a.job.source_chunk());
+        for c in exits.chain(sources).chain(trips) {
+            if !portals.gateway_areas.contains(&c) {
+                portals.gateway_areas.push(c);
+                extra.push((c, 1));
             }
         }
-        self.common.end.areas = areas;
     }
 }
 
@@ -1375,15 +1164,14 @@ use sunrise_gameplay_common::game::tables::WorldTablesExt as _;
 
 use sunrise_gameplay_common::game::GameGameExt1 as _;
 
-use sunrise_gameplay_common::game::block_props::BlockPropsGameExt2 as _;
-
 use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
 
 use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 
 use sunrise_gameplay_common::game::item_use_stacks::ItemUseStacksGameExt1 as _;
 
-#[cfg(test)]
+use sunrise_gameplay_common::game::native_entity_motion_values::NativeEntityMotionValuesGameExt1 as _;
+
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 
 use sunrise_gameplay_common::game::pick_ray::PickRayGameExt1 as _;
@@ -1477,16 +1265,13 @@ pub(in crate::game) mod tests {
                     .get();
                 let pearl = game.entity(lp, id).unwrap();
                 assert_eq!(pearl.portal_cooldown(&game.at_ref(lp)), Some(0));
-                // The write refuses a pearl by name: its cooldown is the End
-                // gateway traveller's, not the level's portal state.
+                // The write refuses a pearl by name: only an End gateway gives it a cooldown.
                 assert!(!pearl.set_portal_cooldown(&mut game.at(lp), 40));
                 assert_eq!(pearl.portal_cooldown(&game.at_ref(lp)), Some(0));
-                let traveller = game.end.gateways.entry(id).or_default();
-                traveller.enter(BlockPos::new(0, 64, 0));
-                assert!(traveller.travel(true).is_some());
-                assert_eq!(pearl.portal_cooldown(&game.at_ref(lp)), Some(300));
+                game.set_portal_cooldown(lp, id);
+                assert_eq!(pearl.portal_cooldown(&game.at_ref(lp)), Some(2));
                 assert!(!pearl.set_portal_cooldown(&mut game.at(lp), 40));
-                assert_eq!(pearl.portal_cooldown(&game.at_ref(lp)), Some(300));
+                assert_eq!(pearl.portal_cooldown(&game.at_ref(lp)), Some(2));
             });
         });
     }
@@ -1553,19 +1338,22 @@ pub(in crate::game) mod tests {
                 exact_teleport: exact,
                 ..Default::default()
             });
-            assert_eq!(
-                GatewayJob::for_gateway(gateway, Some(&entity)),
-                GatewayJob::Known { exit, exact },
-            );
+            for in_end in [true, false] {
+                assert_eq!(
+                    GatewayJob::for_gateway(gateway, Some(&entity), in_end),
+                    Some(GatewayJob::Known { exit, exact }),
+                );
+            }
         }
         let empty = BlockEntity::EndGateway(EndGateway::default());
         for entity in [None, Some(&empty)] {
+            assert_eq!(GatewayJob::for_gateway(gateway, entity, false), None);
             assert_eq!(
-                GatewayJob::for_gateway(gateway, entity),
-                GatewayJob::Known {
+                GatewayJob::for_gateway(gateway, entity, true),
+                Some(GatewayJob::Known {
                     exit: END_SPAWN,
                     exact: true
-                }
+                })
             );
             let nearby = [96, 75, 0];
             let exact = BlockEntity::EndGateway(EndGateway {
@@ -1573,18 +1361,18 @@ pub(in crate::game) mod tests {
                 ..Default::default()
             });
             assert_eq!(
-                GatewayJob::for_gateway(nearby, Some(&exact)),
-                GatewayJob::Find {
+                GatewayJob::for_gateway(nearby, Some(&exact), true),
+                Some(GatewayJob::Find {
                     gateway: nearby,
                     exact: true
-                }
+                })
             );
             assert_eq!(
-                GatewayJob::for_gateway(nearby, entity),
-                GatewayJob::Find {
+                GatewayJob::for_gateway(nearby, entity, true),
+                Some(GatewayJob::Find {
                     gateway: nearby,
                     exact: false
-                }
+                })
             );
         }
     }

@@ -167,10 +167,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     Step::End => {
                         sunrise_level::spans::time("tick_end", || self.tick_end(lp))?;
-                        sunrise_level::spans::time("end_gateways", || {
-                            self.find_end_gateway_portals(lp);
-                            self.resolve_end_gateway_arrivals(lp)
-                        })?;
+                        span("end_gateways", || self.resolve_end_gateway_arrivals(lp));
                         span("end_gateways", || self.keep_gateway_destinations(lp));
                     }
                     Step::MovingPistons => {

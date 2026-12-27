@@ -16,8 +16,9 @@ pub trait EntityLifetimeBackend {
     fn entity_added_to_level(&self, entity: EntityRef) -> bool;
     /// Side: server.
     /// `Entity.getPortalCooldown`: a player's own portal state, the falling
-    /// block's, a pearl's End gateway state, or the level's for the other
-    /// kinds its portal walk carries (zero when it keeps no state for one).
+    /// block's, or the level's for the other kinds its portal walk carries
+    /// (zero when it keeps no state for one); an End gateway alone gives an
+    /// ender pearl one.
     fn entity_portal_cooldown(&self, entity: EntityRef) -> Option<i32>;
     /// Side: both.
     /// Ticks the entity has lived (`Entity.tickCount`). Wraps as vanilla's `int` does.
@@ -118,9 +119,9 @@ pub trait EntityLifetimeBackendMut {
     /// effect on the next tick: a positive value blocks portal entry (and is
     /// refilled while the entity stands in a portal), and 0 lets it enter at
     /// once. Not synced except in the spawn information at login, respawn and
-    /// dimension change. Refused by name for a player, an acting guest, a
-    /// falling block and an ender pearl, whose cooldown lives in a store of
-    /// its own that this write does not own. False for a kind the read
+    /// dimension change. Refused by name for a player, an acting guest and a
+    /// falling block, whose cooldown lives in a store of its own that this
+    /// write does not own, and for an ender pearl. False for a kind the read
     /// refuses, a stale handle, or on a client.
     fn entity_set_portal_cooldown(&mut self, entity: EntityRef, ticks: i32) -> bool;
 }

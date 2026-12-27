@@ -527,6 +527,14 @@ sunrise-client cut_layout::game::client_side::enchant_power_beam_tests::enchant_
 sunrise-gameplay game::server_side::end::tests::a_pearl_reads_its_end_gateway_cooldown_and_refuses_the_write lib daily resources
 sunrise-client cut_layout::game::server_side::end::ticking_tests::a_ticking_gateway_counts_its_age_in_its_block_entity lib daily resources
 sunrise-client cut_layout::game::server_side::end::ticking_tests::items_past_the_simulation_distance_enter_no_end_gateway lib daily resources
+sunrise-client cut_layout::game::server_side::end::travel_tests::a_gateway_outside_the_end_without_an_exit_leads_nowhere lib daily resources
+sunrise-client cut_layout::game::server_side::end::travel_tests::a_traveller_keeps_its_motion_and_rotation_and_a_pearl_loses_both lib daily resources
+sunrise-client cut_layout::game::server_side::end::travel_tests::a_vehicle_takes_its_passenger_through_a_gateway lib daily resources
+sunrise-client cut_layout::game::server_side::end::travel_tests::an_entity_that_arrives_in_another_gateway_waits_out_its_cooldown_there lib daily resources
+sunrise-client cut_layout::game::server_side::end::travel_tests::an_item_in_a_gateway_reaches_the_exit_two_ticks_later lib daily resources
+sunrise-client cut_layout::game::server_side::end::travel_tests::entities_that_may_not_use_a_portal_stay_in_a_gateway lib daily resources
+sunrise-client cut_layout::game::server_side::end::travel_tests::every_kind_leaves_through_a_gateway_in_the_end lib daily resources
+sunrise-client cut_layout::game::server_side::end::travel_tests::every_kind_leaves_through_a_gateway_in_the_overworld lib daily resources
 sunrise-client cut_layout::game::server_side::enderman::occupancy_tests::a_carried_block_is_not_placed_into_an_entity lib daily resources
 sunrise-client cut_layout::game::server_side::enderman_hurt_teleport_tests::a_shulker_bullets_hit_teleports_an_open_shulker_before_it_returns lib daily resources
 sunrise-client cut_layout::game::server_side::enderman_hurt_teleport_tests::a_teleporting_shulker_leaves_its_rider_behind lib daily resources
