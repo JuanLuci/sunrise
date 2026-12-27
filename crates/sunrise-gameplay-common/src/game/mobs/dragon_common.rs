@@ -1022,11 +1022,13 @@ pub fn saved_dragon_death_time(tag: Option<&Tag>) -> Option<i32> {
 }
 
 impl Crystal {
-    pub fn to_nbt(&self, uuid: [i32; 4], raw: Option<&Tag>) -> Tag {
+    /// `velocity` is the store base's `Entity.deltaMovement`: a crystal never
+    /// moves by it, but saves the one it was loaded with.
+    pub fn to_nbt(&self, velocity: Vec3, uuid: [i32; 4], raw: Option<&Tag>) -> Tag {
         let mut tag = sunrise_sim::entity_nbt::vehicle_to_nbt(
             "minecraft:end_crystal",
             self.position,
-            Vec3::ZERO,
+            velocity,
             self.rotation,
             self.fall,
             uuid,
