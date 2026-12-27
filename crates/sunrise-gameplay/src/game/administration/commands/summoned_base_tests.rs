@@ -159,3 +159,62 @@ fn a_portal_cooldown_counts_down_in_every_ticking_entity() {
         });
     });
 }
+
+/// `Entity.forceSetRotation` and `Entity.teleport`: `/rotate` and `/tp` turn every kind, and the turn is saved.
+#[test]
+#[ignore = "daily"]
+fn rotate_and_tp_turn_every_entity() {
+    let root = crate::prepared_test_root::prepared_root(&[WORLDGEN_INPUTS, SERVER_INPUTS]);
+    let kinds = [
+        ("area_effect_cloud", "Duration:600"),
+        (
+            "ominous_item_spawner",
+            r#"spawn_item_after_ticks:500L,item:{id:"minecraft:stone"}"#,
+        ),
+        ("end_crystal", "NoGravity:1b"),
+        ("evoker_fangs", "Warmup:100"),
+        ("ender_dragon", "NoAI:1b"),
+        ("item", r#"Item:{id:"minecraft:stone"}"#),
+        ("experience_orb", "Value:1s"),
+        ("arrow", "NoGravity:1b"),
+        ("trident", "NoGravity:1b"),
+        ("snowball", "NoGravity:1b"),
+        ("firework_rocket", "LifeTime:300"),
+        ("tnt", "fuse:200s"),
+        ("falling_block", "Time:1"),
+        ("eye_of_ender", "NoGravity:1b"),
+        ("lightning_bolt", "NoGravity:1b"),
+    ];
+    with_game_at(root, |game| {
+        game.options.dedicated = Some(Vec::new());
+        game.with_turn(|game, lp| {
+            game.build_registries();
+            for (kind, own) in kinds {
+                let nbt = format!(r#"{{{own},Rotation:[10f,5f],Tags:["turned"]}}"#);
+                let t = game
+                    .summon_with_nbt(lp, &format!("minecraft:{kind}"), [4.5, 200.0, 4.5], &nbt)
+                    .unwrap()
+                    .expect("it is live");
+                for (command, turned) in [
+                    ("rotate @e[tag=turned,limit=1] 70 -10", [70.0, -10.0]),
+                    (
+                        "tp @e[tag=turned,limit=1] 6.5 201 6.5 -30 20",
+                        [-30.0, 20.0],
+                    ),
+                ] {
+                    assert!(
+                        game.as_console(lp, |g, lp| g.run_command(lp, command)),
+                        "{kind}: {command}"
+                    );
+                    let turned = sunrise_sim::save::floats(&turned);
+                    let (shown, saved) = shown_and_saved(game, lp, t);
+                    assert_eq!(shown.get("Rotation"), Some(&turned), "{kind}: {command}");
+                    if let Some(saved) = saved {
+                        assert_eq!(saved.get("Rotation"), Some(&turned), "{kind} saved");
+                    }
+                }
+                assert!(game.as_console(lp, |g, lp| g.run_command(lp, "kill @e[tag=turned]")));
+            }
+        });
+    });
+}

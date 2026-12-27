@@ -50,6 +50,35 @@ fn entity_target_id(t: Target) -> Option<u32> {
     }
 }
 
+/// `Entity.setYRot`, `setXRot` and `setOldRot` on the body of `key`, for the kinds that hold angles beside their base.
+pub(in crate::game) fn turn_body(
+    lp: &mut crate::game::server_side::ServerTurn,
+    key: EntityKey,
+    rotation: [f32; 2],
+) {
+    let [yaw, pitch] = rotation;
+    let bodies = &mut lp.common.lv.bodies;
+    if let Some(row) = bodies.general.get_mut(key) {
+        (row.rotation, row.previous_rotation) = (rotation, rotation);
+    } else if let Some(p) = bodies.projectiles.get_mut(key) {
+        (p.yaw, p.pitch, p.previous_yaw, p.previous_pitch) = (yaw, pitch, yaw, pitch);
+    } else if let Some(t) = bodies.tridents.get_mut(key) {
+        (t.yaw, t.pitch, t.previous_yaw, t.previous_pitch) = (yaw, pitch, yaw, pitch);
+    } else if let Some(r) = bodies.rockets.get_mut(key) {
+        (r.rotation, r.previous_rotation) = (rotation, rotation);
+    } else if let Some(tnt) = bodies.tnts.get_mut(key) {
+        tnt.rotation = rotation;
+    } else if let Some(f) = bodies.falling.get_mut(key) {
+        f.rotation = rotation;
+    } else if let Some(c) = bodies.crystals.get_mut(key) {
+        c.rotation = rotation;
+    } else if let Some(c) = bodies.cushions.get_mut(key) {
+        c.yaw = yaw;
+    } else if let Some(d) = bodies.dragons.get_mut(key) {
+        (d.yaw, d.pitch, d.previous_yaw, d.head_yaw) = (yaw, pitch, yaw, yaw);
+    }
+}
+
 impl ServerGame<'_> {
     /// `AbstractMinecart.getDismountLocationForPassenger` for a standing mob.
     pub(in crate::game::server_side) fn cart_dismount_point(
@@ -680,6 +709,9 @@ impl ServerGame<'_> {
                     if let Some(c) = bodies.crystals.get_mut(key) {
                         c.position = to;
                         c.previous = to;
+                        if let Some(rotation) = angles {
+                            c.rotation = rotation;
+                        }
                     }
                 }
                 Some(Family::Cloud) => {
@@ -956,26 +988,16 @@ impl ServerGame<'_> {
                     self.write_base_rotation(lp, key, yaw, pitch);
                 }
             }
-            Target::Fangs(id) if yaw.is_finite() => {
-                if let Some(key) = entity_key(lp, id)
-                    && lp.common.lv.bodies.fangs.contains(key)
-                    && let Some(base) = lp.common.lv.store.base(key)
-                {
-                    let pitch = base.pitch;
-                    self.write_base_rotation(lp, key, yaw, pitch);
-                }
-            }
-            Target::Bolt(id) => {
-                if let Some(key) = entity_key(lp, id)
-                    && lp.common.lv.bodies.bolts.contains(key)
+            _ => {
+                if let Some(key) = t.entity_id().and_then(|id| entity_key(lp, id))
                     && let Some(base) = lp.common.lv.store.base(key)
                 {
                     let yaw = if yaw.is_finite() { yaw } else { base.yaw };
                     let pitch = pitch.unwrap_or(base.pitch);
+                    turn_body(lp, key, [yaw, pitch]);
                     self.write_base_rotation(lp, key, yaw, pitch);
                 }
             }
-            _ => {}
         }
     }
 

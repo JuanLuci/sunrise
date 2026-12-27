@@ -1438,7 +1438,9 @@ impl crate::game::ServerGame<'_> {
                 let uuid = self.uuid_for(lp, id);
                 let key = entity_key(lp, id)?;
                 let cloud = lp.common.lv.bodies.clouds.get(key)?;
-                area_effect_cloud_to_nbt(cloud, uuid, lp.common.lv.store.raw(key))
+                let mut tag = area_effect_cloud_to_nbt(cloud, uuid, lp.common.lv.store.raw(key));
+                crate::game::persist::write_live_pose(lp.common.lv.store.base(key)?, &mut tag);
+                tag
             }
             Target::Trident(id) => {
                 let uuid = self.uuid_for(lp, id);
@@ -1457,7 +1459,7 @@ impl crate::game::ServerGame<'_> {
                 let key = entity_key(lp, id)?;
                 let s = lp.common.lv.bodies.ominous_spawners.get(key)?;
                 let base = lp.common.lv.store.base(key)?;
-                entity_nbt::ominous_item_spawner_to_nbt(
+                let mut tag = entity_nbt::ominous_item_spawner_to_nbt(
                     &s.item,
                     base.position(),
                     s.spawn_item_after,
@@ -1465,7 +1467,9 @@ impl crate::game::ServerGame<'_> {
                     s.uuid,
                     s.raw.as_deref(),
                     self.common.res.items(),
-                )
+                );
+                crate::game::persist::write_live_pose(base, &mut tag);
+                tag
             }
             Target::Bolt(id) => {
                 let key =

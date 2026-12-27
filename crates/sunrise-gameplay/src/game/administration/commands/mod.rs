@@ -762,9 +762,7 @@ impl crate::game::ServerGame<'_> {
                 if let Some(key) = entity_key_of(&lp.common.lv.store, id)
                     && lp.common.lv.bodies.fangs.contains(key)
                 {
-                    let angles = rotation
-                        .filter(|r| r[0].is_finite())
-                        .and_then(|[yaw, _]| Some([yaw, lp.common.lv.store.base(key)?.pitch]));
+                    let angles = base_angles(lp, key, rotation);
                     self.teleport_store_pose(lp, key, v, angles);
                 }
             }
@@ -791,7 +789,11 @@ impl crate::game::ServerGame<'_> {
                 {
                     (c.position, c.fall.0) = (v, true); // performTeleport: setOnGround(true)
                     c.previous = v;
-                    self.teleport_store_pose(lp, key, v, None);
+                    let angles = rotation.map(|r| {
+                        c.rotation = teleport_angles(c.rotation, r);
+                        c.rotation
+                    });
+                    self.teleport_store_pose(lp, key, v, angles);
                 }
             }
             Target::Dragon(id) => {
@@ -800,7 +802,11 @@ impl crate::game::ServerGame<'_> {
                 {
                     d.position = v;
                     d.previous = v;
-                    self.teleport_store_pose(lp, key, v, None);
+                    let angles = rotation.map(|r| teleport_angles([d.yaw, d.pitch], r));
+                    if let Some(rotation) = angles {
+                        crate::game::server_side::vehicle_teleport::turn_body(lp, key, rotation);
+                    }
+                    self.teleport_store_pose(lp, key, v, angles);
                 }
             }
             Target::Tnt(id) => {
@@ -879,7 +885,8 @@ impl crate::game::ServerGame<'_> {
                 if let Some(key) = entity_key_of(&lp.common.lv.store, id)
                     && lp.common.lv.bodies.ominous_spawners.contains(key)
                 {
-                    self.teleport_store_pose(lp, key, v, None);
+                    let angles = base_angles(lp, key, rotation);
+                    self.teleport_store_pose(lp, key, v, angles);
                 }
             }
             Target::Eye(id) => {
@@ -895,7 +902,8 @@ impl crate::game::ServerGame<'_> {
                     && let Some(c) = lp.common.lv.bodies.clouds.get_mut(key)
                 {
                     c.at = pos;
-                    self.teleport_store_pose(lp, key, v, None);
+                    let angles = base_angles(lp, key, rotation);
+                    self.teleport_store_pose(lp, key, v, angles);
                 }
             }
             Target::Bolt(id) => {

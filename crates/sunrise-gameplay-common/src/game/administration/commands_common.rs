@@ -838,8 +838,10 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
             Target::Fangs(id) => key(id)
                 .filter(|&key| bodies.fangs.contains(key))
                 .and_then(|key| self.side_entity_base(lp, key))
-                .map_or([0.0; 2], |base| [base.yaw, saved_rotation(id)[1]]),
-            Target::Cloud(id) => saved_rotation(id),
+                .map_or([0.0; 2], |base| [base.yaw, base.pitch]),
+            Target::Cloud(id) => key(id)
+                .and_then(|key| self.side_entity_base(lp, key))
+                .map_or([0.0; 2], |base| [base.yaw, base.pitch]),
             Target::Cushion(id) => key(id)
                 .and_then(|key| bodies.cushions.get(key))
                 .map_or([0.0; 2], |a| [a.yaw, saved_rotation(id)[1]]),
