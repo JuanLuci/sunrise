@@ -99,7 +99,7 @@ cargo = [
 harnesses = [
   "redstone*", "piston_*", "block_*", "blockstate_*", "client_redstone_preview", "dispenser", "crafter*", "sculk*",
   "server_player_sculk", "shrieker_local_capture", "vibration_source", "kill_die_vibration", "server_wool_vibration",
-  "pot_hopper", "random_tick*", "simple_block", "fluid*", "liquid_collision", "cauldron", "lava_cauldron_item",
+  "pot_hopper", "pot_container_commands", "random_tick*", "simple_block", "fluid*", "liquid_collision", "cauldron", "lava_cauldron_item",
   "composter", "furnace*", "brewing*", "vault", "jukebox_saved_clock", "cushion_placement", "face_support",
   "ground_support", "dynamic_support", "falling_*", "clone_block_ticks", "wet_fire", "lava_fire", "fire_starter_sound",
   "dripleaf_projectiles", "geyser_*", "sulfur_bucket", "nether_portal", "portal_*", "gateway_*", "level_place",

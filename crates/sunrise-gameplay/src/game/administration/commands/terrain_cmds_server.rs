@@ -19,6 +19,9 @@ use sunrise_world::loot::eval::roll_root;
 #[cfg(test)]
 #[path = "loot_give_tests.rs"]
 mod loot_give_tests;
+#[cfg(test)]
+#[path = "loot_insert_tests.rs"]
+mod loot_insert_tests;
 
 impl crate::game::ServerGame<'_> {
     /// `LootCommand.dropBlockLoot`: copy the actual block entity's components
@@ -275,17 +278,18 @@ impl crate::game::ServerGame<'_> {
                             break;
                         }
                         Some(mut cur)
-                            if cur.item == left.item
-                                && cur.damage == left.damage
-                                && cur.extra == left.extra =>
+                            if cur
+                                .same_item_same_components_with_prototype(&left, self.items()) =>
                         {
-                            let max = self.items().get(&cur.item).map_or(64, |i| i.max_stack);
+                            let max = self.containers(lp).max_stack(&cur);
+                            // `canMergeItems`: a full stack of the same item takes
+                            // nothing but counts as distributed; an overfull one doesn't.
+                            placed |= cur.count <= max;
                             let take = left.count.min(max.saturating_sub(cur.count));
                             if take > 0 {
                                 cur.count += take;
                                 left.count -= take;
                                 self.slot_set(lp, s, Some(cur));
-                                placed = true;
                             }
                             if left.count == 0 {
                                 break;
