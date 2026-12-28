@@ -206,6 +206,8 @@ pub struct TradeEnv<'a> {
     pub trades: &'a Trades,
     pub enchantments: &'a Enchantments,
     pub loot: &'a dyn TradeLoot,
+    /// A trade set's sequence as the level has it now.
+    pub sequences: &'a dyn Fn(&str) -> XoroshiroRandom,
 }
 /// The merchant side of an open trading screen: `AbstractVillager` /
 /// `Villager` / `WanderingTrader` as `MerchantMenu` sees it (offers,
@@ -227,8 +229,7 @@ pub struct Session {
     /// The trading player's reputation and Hero of the Village amplifier.
     pub reputation: i32,
     pub hero: Option<i32>,
-    /// Trade set sequences the session may draw from (the next levels'), lent
-    /// by the world's `RandomSequences` and given back when it closes.
+    /// The trade set sequences a level-up drew from, as it left them; the world takes them with the trade.
     pub sequences: std::collections::BTreeMap<String, XoroshiroRandom>, // LOOKUP
     pub selection_hint: usize,
     pub active: Option<usize>,
@@ -283,13 +284,6 @@ impl Session {
     /// `Merchant.showProgressBar` / `canRestock`.
     pub fn show_progress(&self) -> bool {
         self.villager
-    }
-    /// The trade sets whose sequences a villager of `profession` at `level`
-    /// may draw while trading: those of the levels above it.
-    pub fn sequences_needed(trades: &Trades, profession: &str, level: i32) -> Vec<String> {
-        (level.saturating_add(1)..=5)
-            .filter_map(|l| trades.sequence(&trades.set_for(profession, l)))
-            .collect()
     }
     /// `Villager.updateSpecialPrices` for the trading player.
     pub fn update_special_prices(&mut self) {
@@ -356,8 +350,9 @@ impl Session {
         let Some(sequence) = env.trades.sequence(set) else {
             return Vec::new();
         };
-        let Some(mut random) = self.sequences.remove(&sequence) else {
-            return Vec::new();
+        let mut random = match self.sequences.remove(&sequence) {
+            Some(random) => random,
+            None => (env.sequences)(&sequence),
         };
         let ctx = TradeContext {
             items,

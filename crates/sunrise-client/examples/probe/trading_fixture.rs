@@ -433,6 +433,8 @@ pub fn main() -> sunrise_client::Result<()> {
                     trades: &trades,
                     enchantments: &enchantments,
                     loot: &loot,
+                    // The session brings the ones it may draw.
+                    sequences: &|id| merchant::sequence_random(0, id),
                 };
                 let env = Env {
                     crafting_remainder: None,
@@ -513,7 +515,8 @@ fn trade(
     session.origin = origin;
     session.reputation = gossips.reputation(PLAYER);
     session.hero = hero;
-    for id in Session::sequences_needed(world.trades, &m.profession, m.level) {
+    let above = (m.level + 1..=5).map(|level| world.trades.set_for(&m.profession, level));
+    for id in above.filter_map(|set| world.trades.sequence(&set)) {
         let r = world.sequences.lend(&id, world.seed);
         session.sequences.insert(id, r);
     }

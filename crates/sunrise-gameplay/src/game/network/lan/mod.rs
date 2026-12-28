@@ -6234,9 +6234,7 @@ pub(in crate::game) mod merchant_packet_tests {
     //! the last outbound offer packet. No sockets, server loop or world generation.
 
     use mod_api::HostTransaction;
-    use sunrise_gameplay_common::game::{
-        chat_common::ChatCommonGameExt1 as _, tables::GameItems as _,
-    };
+    use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
 
     pub(in crate::game) struct ReplaceOnTradeVoice {
         buyer: mod_api::PlayerRef,
@@ -6650,16 +6648,6 @@ pub(in crate::game) mod merchant_packet_tests {
                 session.xp = 69;
                 session.level = 2;
                 session.profession = "minecraft:cleric".into();
-                let sequences = Session::sequences_needed(
-                    &game.stations().trades,
-                    &session.profession,
-                    session.level,
-                );
-                assert!(!sequences.is_empty(), "prepared cleric trade sets exist");
-                for id in sequences {
-                    let random = sunrise_sim::merchant::sequence_random(0, &id);
-                    session.sequences.insert(id, random);
-                }
                 let buyer = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                 let record = game.server.players.get_mut(buyer).unwrap();
                 record.common.inventory[0] = Some(ItemStack::new("minecraft:emerald", 8));
