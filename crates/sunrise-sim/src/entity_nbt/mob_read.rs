@@ -403,7 +403,7 @@ fn mob_from_nbt_at(
         if crate::mobs::llama::is_llama(m.species()) {
             crate::mobs::llama::from_nbt(&mut m, tag);
         }
-        let chested = flag(tag, "ChestedHorse");
+        let chested = crate::mobs::equine::is_chested(m.species()) && flag(tag, "ChestedHorse");
         if let Some(species) = synced.species_mut() {
             species.set_chested(chested);
         }
