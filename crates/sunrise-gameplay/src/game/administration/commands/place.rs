@@ -101,7 +101,7 @@ impl crate::game::ServerGame<'_> {
                 if raw.starts_with('{') {
                     let (tag, _) = sunrise_core::nbt::parse_snbt(&raw)
                         .map_err(|_| err("command.failed", &[]))?;
-                    let json = sunrise_game_data::scoreboard::tag_to_json(&tag).to_string();
+                    let json = sunrise_game_data::scoreboard::codec_tag_to_json(&tag).to_string();
                     let at = sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]);
                     let placed = self
                         .with_level(lp, |b, level, ticks| {

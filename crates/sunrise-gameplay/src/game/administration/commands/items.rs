@@ -689,7 +689,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn parse_inline_item_modifier(raw: &str) -> R<serde_json::Value> {
         let (tag, _) =
             sunrise_core::nbt::parse_snbt(raw).map_err(|e| err("argument.nbt.invalid", &[&e]))?;
-        let value = sunrise_game_data::scoreboard::tag_to_json(&tag);
+        let value = sunrise_game_data::scoreboard::codec_tag_to_json(&tag);
         sunrise_world::loot::validate_item_modifier(&value)
             .map_err(|e| err("argument.nbt.invalid", &[&e]))?;
         Ok(value)

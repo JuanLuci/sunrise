@@ -1793,7 +1793,7 @@ impl crate::game::ServerGame<'_> {
         let json = if id.starts_with('{') {
             let (tag, _) = sunrise_core::nbt::parse_snbt(id)
                 .map_err(|e| err("argument.nbt.invalid", &[&e]))?;
-            sunrise_game_data::scoreboard::tag_to_json(&tag)
+            sunrise_game_data::scoreboard::codec_tag_to_json(&tag)
         } else {
             self.server
                 .fns
