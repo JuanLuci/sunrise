@@ -181,6 +181,44 @@ impl mod_api::Hooks for Nested {
     }
 }
 
+/// `Entity.spawnAtLocation` and `LivingEntity.dropExperience` start what a dead mob leaves at its own position.
+#[test]
+#[ignore = "daily"]
+fn death_drops_start_at_the_feet() {
+    use crate::game::native_guest_turn_tests::with_guests;
+    use sunrise_sim::mobs::Damage;
+    with_guests(|game| {
+        game.with_turn(|game, lp| {
+            game.server.next_entity = 1000;
+            let loot = load_loot(game);
+            game.server.server_loot.0.set(Some(Arc::new(loot)));
+            game.build_registries();
+            for (id, kind) in [(80, "minecraft:zombie"), (81, "minecraft:iron_golem")] {
+                let ty = game.res.mob_types().get(kind).unwrap().clone();
+                let mut victim = Mob::new(ty.clone(), 0.0);
+                victim.ai.last_hurt_by_player = 100;
+                victim.last_damage = Some((Damage::player([0.0; 3]), 0));
+                let (victim, base, synced) = admit_stored(game, lp, id, &ty, victim);
+                let key = sunrise_gameplay_common::game::resident_memory::resolve_entity_key(
+                    &lp.common.lv.store,
+                    id,
+                )
+                .unwrap();
+                let credit = sunrise_gameplay_common::game::combat_common::PlayerCredit(12);
+                game.set_living_credit(lp, key, Some(credit));
+                game.mob_die(lp, &victim, &base, synced.read());
+            }
+            let lv = &lp.common.lv;
+            let items: Vec<_> = lv.bodies.items.iter().map(|(key, _)| key).collect();
+            let orbs: Vec<_> = lv.bodies.orbs.iter().map(|(key, _)| key).collect();
+            assert!(!items.is_empty() && !orbs.is_empty());
+            for key in items.into_iter().chain(orbs) {
+                assert_eq!(lv.store.base(key).unwrap().position(), Vec3::ZERO);
+            }
+        })
+    });
+}
+
 #[test]
 #[ignore = "daily"]
 fn death_loot_killer_is_not_the_acting_guest() {

@@ -5275,7 +5275,8 @@ impl crate::game::ServerGame<'_> {
         let slain_by_player = by_player && !killed_by_mob(m);
         self.raider_died(lp, m, base, synced, slain_by_player, killer.flatten());
         self.villager_murdered(lp, m, base, slain_by_player, killer.flatten());
-        let pos = [position.x, position.y + 0.5, position.z];
+        // `Entity.spawnAtLocation` without an offset, for the items and the experience.
+        let pos = [position.x, position.y, position.z];
         let killer_target = killer.map(|conn| match conn {
             Some(conn) if self.server.players.actor_conn() != Some(conn) => {
                 super::commands::Target::Guest(conn)
