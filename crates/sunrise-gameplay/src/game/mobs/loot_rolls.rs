@@ -27,6 +27,7 @@ use sunrise_world::loot::access::{
     LootSession, LootStreams, ParamSet,
 };
 use sunrise_world::loot::bind::LootGeneration;
+use sunrise_world::loot::kinds::EntityTarget;
 use sunrise_world::loot::roll_random::RollRandom;
 use sunrise_world::loot::tree::TableId;
 use sunrise_world::loot::{LootAbilityTool, LootToolAccess, eval};
@@ -111,15 +112,18 @@ pub(in crate::game) struct EntityRoll<'a> {
 
 impl<'a> EntityRoll<'a> {
     /// The entities the roll reads, each as the loot context names it.
-    fn subjects(&self) -> impl Iterator<Item = &'a Subject> {
+    fn subjects(&self) -> impl Iterator<Item = (EntityTarget, &'a Subject)> + Clone {
         [
-            self.this,
-            self.attacker,
-            self.direct_attacker,
-            self.credited.map(|(subject, _)| subject),
+            (EntityTarget::This, self.this),
+            (EntityTarget::Attacker, self.attacker),
+            (EntityTarget::DirectAttacker, self.direct_attacker),
+            (
+                EntityTarget::AttackingPlayer,
+                self.credited.map(|(subject, _)| subject),
+            ),
         ]
         .into_iter()
-        .flatten()
+        .filter_map(|(role, subject)| Some((role, subject?)))
     }
 }
 
@@ -534,8 +538,8 @@ impl ServerGame<'_> {
     ) -> Result<Vec<ItemStack>, RollFailure> {
         let level = level_id_for_loan(self, lp).ok_or(RollFailure::NotLoaded)?;
         let listened = mod_api::__private::listened(mod_api::HookId::EnchantedEntityLoot);
-        let needs = self.table_read_needs(roll.table);
-        let capture = self.capture_roll(lp, needs, roll.subjects());
+        let reads = self.table_reads(roll.table);
+        let capture = self.capture_reads(lp, &reads, roll.subjects());
         if let Some(ask) = roll.ask.as_ref().filter(|_| listened) {
             return self.roll_listened(lp, level, roll, ask, &capture);
         }

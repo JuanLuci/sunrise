@@ -229,15 +229,18 @@ impl<'a> ItemCaps<'a> {
         c.clone().into_item_stack(self.items)
     }
 
-    /// The enchantments a holder set names, or `default` when the function leaves it out.
+    /// The enchantments a holder set names, or all of them when the function leaves it out.
     fn enchantment_pool(
         &self,
         options: Option<&HolderSetNode>,
-        default: impl FnOnce(&crate::enchant::Enchantments) -> Vec<Arc<str>>,
     ) -> Result<Vec<Arc<str>>, LootError> {
         let enchantments = &self.items.enchantments;
         let Some(node) = options else {
-            return Ok(default(enchantments));
+            return Ok(enchantments
+                .list
+                .iter()
+                .map(|e| Arc::clone(&e.id))
+                .collect());
         };
         if node.registry != RegistryKind::Enchantment {
             return Err(LootError::Effect(format!(
@@ -484,7 +487,7 @@ impl<'a> LootItems for ItemCaps<'a> {
         sunrise_game_data::potions::effect(id.as_str()).map(|effect| effect.instant)
     }
 
-    /// `EnchantmentHelper.selectEnchantment` over the options, `#minecraft:in_enchanting_table` by default.
+    /// `EnchantmentHelper.selectEnchantment` over the options, every enchantment by default.
     fn select_enchantments(
         &self,
         c: &LootCandidate,
@@ -493,8 +496,7 @@ impl<'a> LootItems for ItemCaps<'a> {
         random: &mut dyn RollRandom,
     ) -> Result<Vec<(String, i32)>, LootError> {
         let enchantments = &self.items.enchantments;
-        let pool =
-            self.enchantment_pool(options, |e| e.tag("minecraft:in_enchanting_table").to_vec())?;
+        let pool = self.enchantment_pool(options)?;
         let stack = self.resolved(c);
         let Ok(value) = i32::try_from(enchantments.enchantable_of(&stack)) else {
             return Ok(Vec::new());
@@ -529,9 +531,7 @@ impl<'a> LootItems for ItemCaps<'a> {
         only_compatible: bool,
     ) -> Result<Vec<(String, i32, i32)>, LootError> {
         let enchantments = &self.items.enchantments;
-        let pool = self.enchantment_pool(options, |e| {
-            e.list.iter().map(|e| Arc::clone(&e.id)).collect()
-        })?;
+        let pool = self.enchantment_pool(options)?;
         let item = c.item();
         let check_support = only_compatible && item != BOOK;
         let mut out = Vec::with_capacity(pool.len());

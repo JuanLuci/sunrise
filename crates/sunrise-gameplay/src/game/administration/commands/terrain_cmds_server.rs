@@ -12,9 +12,10 @@ use sunrise_items::items::ItemStack;
 use sunrise_level::world::loan::RandomLoan;
 use sunrise_sim::scoreboard_cmd::Tracker;
 use sunrise_world::loot::LootToolAccess;
-use sunrise_world::loot::access::{LootOps, LootStreams};
+use sunrise_world::loot::access::{LootOps, LootParam, LootStreams};
 use sunrise_world::loot::bind::{InlineKind, InlineRoot};
 use sunrise_world::loot::eval::roll_root;
+use sunrise_world::loot::kinds::EntityTarget;
 
 #[cfg(test)]
 #[path = "loot_give_tests.rs"]
@@ -85,18 +86,28 @@ impl crate::game::ServerGame<'_> {
                 };
                 let level = level_id_for_loan(self, lp)
                     .ok_or_else(|| loan_failed("the level is not loaded"))?;
+                let subject = self.command_subject(lp);
+                let reads = self.roll_reads(generation, table_id);
+                let subjects = subject.iter().map(|this| (EntityTarget::This, this));
+                let capture = self.capture_reads(lp, &reads, subjects);
                 let mut scope =
                     LevelLoanScope::<RandomLoan>::open(self, lp, level).map_err(loan_failed)?;
                 let rolled = scope
                     .run(|game, lp, loan| {
                         let mut ops = loot_operands(game, lp)
                             .ok_or_else(|| loot_failed("the world's loot tables are not loaded"))?;
+                        let scope = ops.entity_scope_with(&capture);
+                        let this = subject.as_ref().and_then(|subject| subject.reads(scope));
                         let (reads, mut pool, mut effects, caps) = ops.split();
-                        let facts = command_facts(
+                        let mut facts = command_facts(
                             origin,
                             None,
                             held.as_ref().map(|stack| stack as &dyn LootToolAccess),
                         );
+                        if let Some(this) = &this {
+                            facts.set = facts.set.with(LootParam::ThisEntity);
+                            facts.this = Some(this.facts());
+                        }
                         let root = roll_root(
                             generation,
                             table_id,

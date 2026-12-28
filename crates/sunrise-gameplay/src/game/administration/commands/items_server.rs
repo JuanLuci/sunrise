@@ -5,7 +5,8 @@ pub(in crate::game::server_side) use crate::game::commands::items::Slot;
 use crate::game::commands::items::mob_slot;
 use crate::game::commands::items::*;
 use crate::game::commands::{body_by_id, body_by_id_mut, entity_key_of};
-use crate::game::loot_facts::{level_id_for_loan, loot_operands};
+use crate::game::loot_facts::{RollCapture, RollReads, level_id_for_loan, loot_operands};
+use crate::game::loot_rolls::Subject;
 use crate::game::server_side::ServerTurn;
 use crate::game::server_side::level_loan::LevelLoanScope;
 use sunrise_core::random::LevelRandom;
@@ -14,13 +15,21 @@ use sunrise_items::items::ItemStack;
 use sunrise_level::containers::BlockEntity;
 use sunrise_level::world::loan::RandomLoan;
 use sunrise_sim::{furnace::FurnaceCooking, scoreboard_cmd::Tracker};
-use sunrise_world::loot::access::{LootCx, LootItems, LootOps};
+use sunrise_world::loot::access::{LootCx, LootItems, LootOps, LootParam};
 use sunrise_world::loot::bind::{InlineKind, InlineNode, InlineRoot};
 use sunrise_world::loot::eval::apply_function;
+use sunrise_world::loot::kinds::EntityTarget;
 use sunrise_world::loot::visit::VisitStack;
 
 #[path = "items/slot_sources_server.rs"]
 pub(in crate::game) mod slot_sources;
+
+/// The context an item modifier runs in: where the command runs, and the entity that runs it.
+struct ModifierContext {
+    origin: [f64; 3],
+    this: Option<Subject>,
+    capture: RollCapture,
+}
 
 impl crate::game::ServerGame<'_> {
     /// The command source's position, which an item modifier's ORIGIN is.
@@ -37,6 +46,23 @@ impl crate::game::ServerGame<'_> {
         self.bind_command_loot(lp, InlineKind::Modifier, &modifier, "modifier")
             .map_err(|e| err("argument.nbt.invalid", &[&e]))
     }
+    /// The entity that runs the command and what `modifier` reads of it, taken before the level random is lent.
+    fn modifier_context(&mut self, lp: &mut ServerTurn, modifier: &InlineNode) -> ModifierContext {
+        let this = self.command_subject(lp);
+        let capture = match modifier.root {
+            InlineRoot::Modifier(id) => {
+                let reads = RollReads::of_modifier(&modifier.generation, id);
+                let subjects = this.iter().map(|this| (EntityTarget::This, this));
+                self.capture_reads(lp, &reads, subjects)
+            }
+            _ => RollCapture::default(),
+        };
+        ModifierContext {
+            origin: self.command_origin(lp),
+            this,
+            capture,
+        }
+    }
     /// One bound item modifier on `stack`, drawing from the lent level random; `None` when the stack ends up empty.
     fn modify_stack(
         &mut self,
@@ -44,17 +70,22 @@ impl crate::game::ServerGame<'_> {
         modifier: &InlineNode,
         visit: &mut VisitStack,
         stack: ItemStack,
-        origin: [f64; 3],
+        context: &ModifierContext,
         random: &mut LevelRandom,
     ) -> Result<Option<ItemStack>, String> {
         let InlineRoot::Modifier(id) = modifier.root else {
             return Err("the bound value is not an item modifier".to_owned());
         };
-        let tool = stack.clone();
         let mut ops = loot_operands(self, lp)
             .ok_or_else(|| "the world's loot tables are not loaded".to_owned())?;
+        let scope = ops.entity_scope_with(&context.capture);
+        let this = context.this.as_ref().and_then(|this| this.reads(scope));
         let (reads, _pool, mut effects, caps) = ops.split();
-        let facts = command_facts(origin, None, Some(&tool));
+        let mut facts = command_facts(context.origin, None, None);
+        if let Some(this) = &this {
+            facts.set = facts.set.with(LootParam::ThisEntity);
+            facts.this = Some(this.facts());
+        }
         let mut cx = LootCx {
             ops: LootOps {
                 facts: &facts,
@@ -83,14 +114,14 @@ impl crate::game::ServerGame<'_> {
         modifier: &InlineNode,
         visit: &mut VisitStack,
         stack: ItemStack,
-        origin: [f64; 3],
     ) -> Result<Option<ItemStack>, String> {
+        let context = self.modifier_context(lp, modifier);
         let id = level_id_for_loan(self, lp)
             .ok_or_else(|| "the level is not loaded: its random cannot be lent".to_owned())?;
         let mut scope = LevelLoanScope::<RandomLoan>::open(self, lp, id)
             .map_err(|error| format!("the level random cannot be lent: {error:?}"))?;
         let out = scope.run(|game, lp, loan| {
-            game.modify_stack(lp, modifier, visit, stack, origin, &mut loan.random)
+            game.modify_stack(lp, modifier, visit, stack, &context, &mut loan.random)
         });
         scope
             .finish()
@@ -239,7 +270,7 @@ impl crate::game::ServerGame<'_> {
             // ItemCommands.applyModifier on each source stack.
             if ctx.get("modifier").is_some() {
                 let modifier = self.bind_item_modifier(lp, ctx)?;
-                let origin = self.command_origin(lp);
+                let context = self.modifier_context(lp, &modifier);
                 let mut visit = VisitStack::default();
                 let id = level_id_for_loan(self, lp)
                     .ok_or_else(|| loan_failed("the level is not loaded"))?;
@@ -255,7 +286,7 @@ impl crate::game::ServerGame<'_> {
                                     &modifier,
                                     &mut visit,
                                     stack,
-                                    origin,
+                                    &context,
                                     &mut loan.random,
                                 ),
                                 None => Ok(None),
@@ -416,7 +447,6 @@ impl crate::game::ServerGame<'_> {
             return Ok(0);
         };
         let modifier = self.bind_item_modifier(lp, ctx)?;
-        let origin = self.command_origin(lp);
         let mut visit = VisitStack::default();
         let mut tracker = Tracker::default();
         let mut selected = 0;
@@ -462,7 +492,6 @@ impl crate::game::ServerGame<'_> {
                                         &modifier,
                                         &mut visit,
                                         current.clone(),
-                                        origin,
                                     ) {
                                         Ok(next) => next.map(|mut s| {
                                             s.count = s.count.min(g.stack_max_size(&s));
@@ -487,16 +516,24 @@ impl crate::game::ServerGame<'_> {
                         if !g.select_slot(lp, candidate, &mut selected, true) {
                             return None;
                         }
-                        g.slot_get(lp, slot)
+                        let current = g.slot_get(lp, slot)?;
+                        Some((current, g.modifier_context(lp, &modifier)))
                     })
                     .map_err(loan_failed)?;
-                let Some(current) = current else {
+                let Some((current, context)) = current else {
                     continue;
                 };
                 scope.resume().map_err(loan_failed)?;
                 let new = scope
                     .run(|g, lp, loan| {
-                        g.modify_stack(lp, &modifier, &mut visit, current, origin, &mut loan.random)
+                        g.modify_stack(
+                            lp,
+                            &modifier,
+                            &mut visit,
+                            current,
+                            &context,
+                            &mut loan.random,
+                        )
                     })
                     .map_err(loan_failed)?;
                 scope.park().map_err(loan_failed)?;
