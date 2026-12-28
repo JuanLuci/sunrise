@@ -112,7 +112,7 @@ impl LevelAccess for GameLevel<'_> {
             if self.world.keeps_block_entity_at(b, key, old, state) {
                 return;
             }
-            self.discard_entity(pos, old);
+            self.discard_entity(pos, old, state);
         } else if !self.world.block_entities.stateful_entity(state.0)
             || self.world.block_entities.get(&key).is_some()
         {
