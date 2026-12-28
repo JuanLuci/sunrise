@@ -525,6 +525,14 @@ impl ClientGame<'_> {
             .as_ref()
             .map_or([0.0; 3], |p| [p.position.x, p.position.y, p.position.z]);
         let mut offers = Vec::new();
+        let loot = match merchant::DetachedLoot::new(self.items(), &self.stations().trades, origin)
+        {
+            Ok(loot) => loot,
+            Err(error) => {
+                log::error!("the trades have no preview: {error}");
+                return;
+            }
+        };
         for l in 1..=level {
             let set = self.stations().trades.set_for(&profession, l);
             if let Some(sequence) = self.stations().trades.sequence(&set) {
@@ -533,8 +541,7 @@ impl ClientGame<'_> {
                     items: self.items(),
                     enchantments: &self.stations().enchantments,
                     variant: &variant,
-                    origin,
-                    maps: None,
+                    loot: &loot,
                 };
                 offers.extend(
                     self.stations()

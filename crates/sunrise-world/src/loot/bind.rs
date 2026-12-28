@@ -1039,6 +1039,36 @@ impl LootGeneration {
         self.bind_typed(kind, value, None, sources, path)
     }
 
+    /// Binds item modifiers that something other than a loot table names, on top of this generation.
+    pub fn bind_modifiers<'v>(
+        &self,
+        written: impl IntoIterator<Item = (&'v str, &'v Value)>,
+        sources: &dyn GenerationSources,
+    ) -> Result<(Self, Vec<(&'v str, FunctionId)>), BindError> {
+        let mut binder = Binder::new(
+            sources,
+            None,
+            Some(Arc::clone(&self.names)),
+            self.arenas.derive(),
+        );
+        let bound = written
+            .into_iter()
+            .map(|(name, value)| Ok((name, binder.b_modifier(value, name)?)))
+            .collect::<Result<_, _>>()?;
+        Ok((self.derived(binder.arenas), bound))
+    }
+
+    /// This generation's names over `arenas`, which derive from its own.
+    fn derived(&self, arenas: Arenas) -> Self {
+        Self {
+            arenas,
+            names: Arc::clone(&self.names),
+            table_names: Arc::clone(&self.table_names),
+            effects: Arc::clone(&self.effects),
+            read_needs: Arc::clone(&self.read_needs),
+        }
+    }
+
     /// `bind_inline` of a command argument: `nbt` is the tag `value` was converted from when it was typed in place.
     pub fn bind_typed(
         &self,
@@ -1072,13 +1102,7 @@ impl LootGeneration {
             InlineKind::SlotSource => InlineRoot::SlotSource(binder.b_slot_source(value, path)?),
         };
         Ok(InlineNode {
-            generation: LootGeneration {
-                arenas: binder.arenas,
-                names: Arc::clone(&self.names),
-                table_names: Arc::clone(&self.table_names),
-                effects: Arc::clone(&self.effects),
-                read_needs: Arc::clone(&self.read_needs),
-            },
+            generation: self.derived(binder.arenas),
             root,
         })
     }
