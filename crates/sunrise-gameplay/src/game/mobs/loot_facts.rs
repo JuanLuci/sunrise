@@ -1802,7 +1802,10 @@ impl LootShares {
 }
 
 /// The items a server roll reads: a native mod's set when one is installed, else the world's.
-fn server_items<'a>(common: &'a CommonGame<'_>, tables: &'a WorldTables) -> &'a Arc<Items> {
+pub(in crate::game) fn server_items<'a>(
+    common: &'a CommonGame<'_>,
+    tables: &'a WorldTables,
+) -> &'a Arc<Items> {
     common.server_items.as_ref().unwrap_or(&tables.items)
 }
 

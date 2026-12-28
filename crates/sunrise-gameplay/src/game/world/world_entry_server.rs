@@ -1160,6 +1160,10 @@ impl crate::game::ServerGame<'_> {
         )?;
         loot.set_global_modifiers(modifiers);
         items.set_loot_generation(loot.generation_arc());
+        stations.trades.bind_modifiers(
+            items.loot_generation(),
+            &crate::game::loot_facts::generation_sources(&tag_generation, &items),
+        )?;
         let loot = Arc::new(loot);
         let (test_environments, test_instances) = if let Some(tables) = frozen_tests {
             tables
