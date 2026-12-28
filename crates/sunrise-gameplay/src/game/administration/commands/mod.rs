@@ -2137,6 +2137,10 @@ impl crate::game::ServerGame<'_> {
                             self.stack_component_present(stack, &id)
                                 && self.enchantments_predicate(&v, &levels)
                         }
+                        // A component with no predicate type of its own tests only presence.
+                        (id, Some(_)) if !self.has_component_predicate(id) => {
+                            self.stack_component_present(stack, id)
+                        }
                         (_, Some(v)) => present.is_some_and(|have| {
                             sunrise_game_data::nbt_path::compare_nbt(&v, Some(have))
                         }),
@@ -2153,6 +2157,15 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .filter(|t| !java_trim(t).is_empty())
             .all(|term| split_top_level(term, '|').iter().any(|alt| test(alt)))
+    }
+    /// `Context.lookupPredicateType`: a registered `DataComponentPredicate.Type`, which
+    /// comes ahead of `createComponentExistencePredicate`.
+    fn has_component_predicate(&self, id: &str) -> bool {
+        self.ui
+            .registries
+            .ids("minecraft:data_component_predicate_type")
+            .iter()
+            .any(|name| name == id)
     }
     fn enchantments_predicate(
         &self,

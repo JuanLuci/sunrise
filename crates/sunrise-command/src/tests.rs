@@ -583,6 +583,46 @@ fn registered_persistent_components_keep_the_stored_value_fallback() {
 }
 
 #[test]
+fn item_predicates_test_a_registered_components_value_presence_and_absence() {
+    let registry = component_command_reg("example:stored", true);
+    let dispatcher = vanilla::dispatcher();
+    let parse = |test: &str| {
+        let input = format!("execute if items entity @s container.* stone[{test}]");
+        dispatcher
+            .parse(&input, &registry)
+            .executable()
+            .map(|_| ())
+            .map_err(|error| error.key)
+    };
+    for test in [
+        "example:stored={custom:[1,2,{deep:3b}]}",
+        "example:stored",
+        "!example:stored",
+        "!example:stored=1",
+        "example:stored~{}",
+        "example:stored=1|!example:stored",
+    ] {
+        assert_eq!(parse(test), Ok(()), "{test}");
+    }
+    for (test, key) in [
+        ("example:missing=1", "arguments.item.component.unknown"),
+        ("example:missing", "arguments.item.component.unknown"),
+        ("!example:missing", "arguments.item.component.unknown"),
+        ("example:missing~{}", "arguments.item.component.unknown"),
+    ] {
+        assert_eq!(parse(test), Err(key.to_owned()), "{test}");
+    }
+    let mut suggestions = SuggestionsBuilder::new("stone[example:", 0);
+    item::suggest_predicate(&mut suggestions, &registry);
+    assert!(
+        suggestions
+            .out
+            .iter()
+            .any(|entry| entry.text == "example:stored")
+    );
+}
+
+#[test]
 fn nested_stack_and_exact_predicate_components_require_persistence() {
     let dispatcher = vanilla::dispatcher();
     for (component, payload, reason) in [
