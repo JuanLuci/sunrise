@@ -8,13 +8,13 @@
 use super::actors::ActorRef;
 use super::server_travel::TravelCause;
 use super::{Dim, Result};
-use crate::game::entity_server::ServerEntity as _;
+use crate::game::entity_server::{PortalMoves, ServerEntity as _};
 use crate::game::server_side::transfer::{TransferCause, TransferIntent};
 use crate::game::{server_side::levels::LevelId, state_seam::LevelWrite};
 use mod_api::{__private::entity_types, EntityId};
 use std::collections::BTreeSet;
 use sunrise_core::{
-    geometry::{Aabb, Axis, SweepCursor, Vec3},
+    geometry::{Aabb, Axis, Vec3},
     position::BlockPos,
 };
 use sunrise_gameplay::teleport_transition::{TeleportMotion, Transition, cart_known_movement_with};
@@ -24,6 +24,7 @@ use sunrise_gameplay_common::game::entity::Entity as _;
 use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_level::fast_hash::{FxHashMap, FxHashSet};
 use sunrise_level::world::{EntityReadGen, LoadedEntityChunk};
+use sunrise_sim::block_contact::{InsideShape, InsideWalk, StepCollector, sweep_movements};
 use sunrise_sim::end_gateway::GatewayContact;
 use sunrise_sim::mobs::{Species, spawn_rules};
 use sunrise_sim::nether_portal::{ENTITY_DELAY, PLAYER_DELAY, PortalBlock, PortalState};
@@ -34,7 +35,9 @@ use sunrise_sim::store::{
     occupant::ServerOccupant,
     owner::ServerTarget,
 };
+use sunrise_world::entity_move::MovementRecord;
 use sunrise_world::level::flags as level_flags;
+use sunrise_world::registry::BlockStateId;
 use {
     sunrise_core::nbt::Tag,
     sunrise_world::level::portal_travel::{
@@ -42,6 +45,76 @@ use {
         largest_rectangle_around, relative_position,
     },
 };
+
+/// A portal is only noted while the walk goes on, so its steps queue nothing.
+struct NoSteps;
+
+impl StepCollector for NoSteps {
+    fn advance_step(&mut self, _step: i32) {}
+}
+
+/// An entity's view of the shared inside walk for the portal blocks alone.
+struct PortalWalk<'a, 'g> {
+    game: &'a crate::game::ServerGame<'g>,
+    lp: &'a crate::game::server_side::ServerTurn,
+    size: (f32, f32),
+    /// Whether a portal to another level is already met, or never counts.
+    crossed: bool,
+    box_end: BlockPos,
+    found: Vec<(PortalBlock, GatewayContact)>,
+}
+
+impl InsideWalk for PortalWalk<'_, '_> {
+    type Error = std::convert::Infallible;
+    type Effects = NoSteps;
+    const DEFLATE: f64 = 1.0e-5_f32 as f64;
+    fn bounds_at(&self, at: Vec3) -> Aabb {
+        let half = f64::from(self.size.0) / 2.0;
+        Aabb::new(
+            Vec3::new(at.x - half, at.y, at.z - half),
+            Vec3::new(at.x + half, at.y + f64::from(self.size.1), at.z + half),
+        )
+    }
+    fn is_alive(&self) -> bool {
+        true
+    }
+    fn block(&self, at: BlockPos) -> BlockStateId {
+        self.lp.common.lv.world.block(at.x, at.y, at.z)
+    }
+    fn is_air(&self, state: BlockStateId) -> bool {
+        !self.game.is_portal_state(state.0)
+    }
+    fn inside_shape(&mut self, state: BlockStateId, at: BlockPos) -> InsideShape {
+        if self.game.is_end_portal(state) {
+            InsideShape::Boxes(vec![end_portal_slab(at)])
+        } else {
+            InsideShape::Full
+        }
+    }
+    fn box_end(&mut self, end: BlockPos) {
+        self.box_end = end;
+    }
+    fn entity_inside(
+        &mut self,
+        gateway: BlockPos,
+        state: BlockStateId,
+        _step: i32,
+        _precise: bool,
+        _effects: &mut NoSteps,
+    ) -> std::result::Result<(), Self::Error> {
+        let portal = if self.game.is_end_gateway(state) {
+            PortalBlock::Gateway
+        } else if self.crossed {
+            return Ok(());
+        } else {
+            self.crossed = true;
+            PortalBlock::Dimension
+        };
+        let event = self.box_end;
+        self.found.push((portal, GatewayContact { gateway, event }));
+        Ok(())
+    }
+}
 
 /// Maps `$f` over the live body of `$key` when its family is one the portal passes read through `ServerEntity`.
 macro_rules! server_entity {
@@ -66,6 +139,7 @@ trait MobPortal {
     fn is_vehicle(&self) -> bool;
     fn portal_after_move(&self) -> bool;
     fn portal_from(&self) -> Option<Vec3>;
+    fn portal_moves(&self, from: Vec3, to: Vec3) -> PortalMoves;
     fn portal_sweeps(&self, base: &EntityBase) -> bool;
     fn portal_size(&self) -> Option<(f32, f32)>;
     fn sweeps_portals(&self) -> bool;
@@ -87,6 +161,18 @@ impl MobPortal for sunrise_sim::mobs::MobRead<'_> {
     }
     fn portal_from(&self) -> Option<Vec3> {
         None
+    }
+    fn portal_moves(&self, from: Vec3, to: Vec3) -> PortalMoves {
+        let mut moves: PortalMoves = self.mob.moves.walked().copied().collect();
+        // The recorded moves, closed to where the mob is.
+        match moves.last().map(|last| last.to) {
+            None => moves.push(MovementRecord::straight(from, to)),
+            Some(last) if last.distance_squared(to) > f64::from(9.999_999_4e-11_f32) => {
+                moves.push(MovementRecord::straight(last, to));
+            }
+            Some(_) => {}
+        }
+        moves
     }
     fn portal_sweeps(&self, _base: &EntityBase) -> bool {
         true
@@ -762,27 +848,13 @@ pub(in crate::game::server_side) fn projectile_box(
 pub fn doubles(values: [f64; 3]) -> Tag {
     Tag::List(values.iter().map(|v| Tag::Double(v.to_bits())).collect())
 }
-/// Whether a `width` by `height` box moving from `from` to `to` meets the End
-/// portal at `pos`: `Entity.collidedWithShapeMovingFrom` against its
-/// entity-inside shape, y 6/16..12/16 of the block.
-pub(in crate::game::server_side) fn touches_end_portal(
-    from: Vec3,
-    to: Vec3,
-    width: f32,
-    height: f32,
-    pos: BlockPos,
-) -> bool {
-    let half = f64::from(width) / 2.0;
-    let start = Aabb::new(
-        Vec3::new(from.x - half, from.y, from.z - half),
-        Vec3::new(from.x + half, from.y + f64::from(height), from.z + half),
-    );
+/// An End portal's entity-inside shape at `pos`: y 6/16..12/16 of the block.
+fn end_portal_slab(pos: BlockPos) -> Aabb {
     let (x, y, z) = (f64::from(pos.x), f64::from(pos.y), f64::from(pos.z));
-    let shape = Aabb::new(
+    Aabb::new(
         Vec3::new(x, y + 0.375, z),
         Vec3::new(x + 1.0, y + 0.75, z + 1.0),
-    );
-    start.collided_along_vector(to.subtract(from), &[shape])
+    )
 }
 /// `PositionMoveRotation.calculateAbsolute` for an End portal's transition
 /// of an entity facing `[yaw, pitch]`: into the End it faces west and keeps
@@ -1863,6 +1935,7 @@ impl crate::game::ServerGame<'_> {
             if !entity_ticking(to.x.floor() as i32, to.z.floor() as i32) {
                 continue;
             }
+            let before = || game.server.portals.before.get(&id).copied().unwrap_or(to);
             let swept_later = match only {
                 Some(ids) => !ids.contains(&id),
                 None => ridden.contains(&id),
@@ -1873,6 +1946,8 @@ impl crate::game::ServerGame<'_> {
             if swept_later || !affected {
                 continue;
             }
+            // `AbstractMinecart.applyEffectsFromBlocks`: only the blocks where it stopped.
+            let stopped = family == Family::Cart && !game.minecart_improvements();
             let swept = server_entity!(
                 &turn.common.lv.bodies,
                 &turn.common.lv.store,
@@ -1885,21 +1960,25 @@ impl crate::game::ServerGame<'_> {
                     {
                         return None;
                     }
-                    Some((e.portal_from(), e.portal_size()?, e.crosses_levels()))
+                    let size = e.portal_size()?;
+                    let from = if stopped {
+                        to
+                    } else {
+                        e.portal_from().unwrap_or_else(before)
+                    };
+                    let moves = if stopped || only.is_some() {
+                        smallvec::smallvec![MovementRecord::straight(from, to)]
+                    } else {
+                        e.portal_moves(from, to)
+                    };
+                    Some((moves, size, e.crosses_levels()))
                 }
             );
-            let Some(Some((from, size, crosses_levels))) = swept else {
+            let Some(Some((moves, size, crosses_levels))) = swept else {
                 continue;
             };
             // The first portal block its box swept through since the start of its tick.
-            let from = if family == Family::Cart && !game.minecart_improvements() {
-                // `AbstractMinecart.applyEffectsFromBlocks`: only the blocks where it stopped.
-                to
-            } else {
-                from.unwrap_or_else(|| game.server.portals.before.get(&id).copied().unwrap_or(to))
-            };
-            let met =
-                game.swept_portals(turn, from, to, size, crosses_levels, &mut portal_sections);
+            let met = game.swept_portals(turn, &moves, size, crosses_levels, &mut portal_sections);
             if !met.is_empty() {
                 let delay = game.dimension_changing_delay(turn, id);
                 inside.extend(met.into_iter().map(|(portal, at)| (id, portal, at, delay)));
@@ -1923,58 +2002,39 @@ impl crate::game::ServerGame<'_> {
                 .set_inside(portal, pos, delay);
         }
     }
-    /// The portal blocks an entity box swept through, in the walk's order (`Entity.checkInsideBlocks`):
+    /// The portal blocks an entity's box meets along its `moves` (`Entity.checkInsideBlocks`), in the walk's order:
     /// the first that crosses levels, which sets the entry, and every End gateway, as each takes its
     /// own cooldown; a kind that never `crosses_levels` meets only End gateways.
     pub(in crate::game::server_side) fn swept_portals(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-        from: Vec3,
-        to: Vec3,
-        (width, height): (f32, f32),
+        moves: &[MovementRecord],
+        size: (f32, f32),
         crosses_levels: bool,
         portal_sections: &mut sunrise_sim::portal_sections::PortalSections,
     ) -> Vec<(PortalBlock, GatewayContact)> {
-        let half = f64::from(width) / 2.0;
-        let bounds = sunrise_core::geometry::Aabb::new(
-            Vec3::new(to.x - half, to.y, to.z - half),
-            Vec3::new(to.x + half, to.y + f64::from(height), to.z + half),
-        )
-        .deflate(Vec3::new(
-            f64::from(1.0e-5_f32),
-            f64::from(1.0e-5_f32),
-            f64::from(1.0e-5_f32),
-        ));
-        // Every block the sweep visits lies in the box covering both ends.
-        let reach = bounds
-            .union_bounds(bounds.move_by(from.subtract(to)))
-            .inflate(Vec3::new(1.0, 1.0, 1.0));
-        let mut found = Vec::new();
-        if !self.may_hold_portal(lp, reach, portal_sections) {
-            return found;
-        }
-        let Ok(mut cells) = SweepCursor::new(from, to, bounds, Some(1_000_000)) else {
-            return found;
+        let mut walk = PortalWalk {
+            game: self,
+            lp,
+            size,
+            crossed: !crosses_levels,
+            box_end: BlockPos::new(0, 0, 0),
+            found: Vec::new(),
         };
-        let mut crossed = !crosses_levels;
-        while let Some(Ok((p, _))) = cells.next() {
-            let state = lp.common.lv.world.block(p.x, p.y, p.z);
-            let portal = if self.is_end_gateway(state) {
-                PortalBlock::Gateway
-            } else if !crossed
-                && (self.common.res.behaviours().portal_axis(state).is_some()
-                    || (self.is_end_portal(state)
-                        && touches_end_portal(from, to, width, height, p)))
-            {
-                crossed = true;
-                PortalBlock::Dimension
-            } else {
-                continue;
-            };
-            let event = cells.box_end();
-            found.push((portal, GatewayContact { gateway: p, event }));
+        // Every block the walk visits lies in the box covering the ends of the moves.
+        let boxes = moves
+            .iter()
+            .flat_map(|m| [m.from, m.to])
+            .map(|at| walk.bounds_at(at));
+        let Some(reach) = boxes.reduce(|all, one| all.union_bounds(one)) else {
+            return Vec::new();
+        };
+        let reach = reach.inflate(Vec3::new(1.0, 1.0, 1.0));
+        if self.may_hold_portal(lp, reach, portal_sections) {
+            let mut visited = FxHashSet::default();
+            let Ok(()) = sweep_movements(&mut walk, moves, &mut visited, &mut NoSteps);
         }
-        found
+        walk.found
     }
     /// Whether a section `reach` touches has a portal state in its palette: without one, no block there is a portal. Palette answers are
     /// kept per chunk across ticks (`portal_sections`); a box over many
@@ -2494,7 +2554,8 @@ impl crate::game::ServerGame<'_> {
             .base(key)
             .map(|base| (base.id, base.position()))?;
         let mut sections = std::mem::take(&mut lp.common.lv.portal_sections);
-        let swept = self.swept_portals(lp, f.previous, at, (0.98, 0.98), true, &mut sections);
+        let moves = [f.ground.walked(f.previous, at)];
+        let swept = self.swept_portals(lp, &moves, (0.98, 0.98), true, &mut sections);
         lp.common.lv.portal_sections = sections;
         let delay = self.dimension_changing_delay(lp, id.get());
         let usable = !is_passenger(lp, id.get());
@@ -2609,6 +2670,16 @@ pub mod tests {
             assert_eq!(plan.approximate, spawn);
             assert!(plan.from_end);
         }
+    }
+
+    #[cfg(test)]
+    fn touches_end_portal(from: Vec3, to: Vec3, width: f32, height: f32, pos: BlockPos) -> bool {
+        let half = f64::from(width) / 2.0;
+        Aabb::new(
+            Vec3::new(from.x - half, from.y, from.z - half),
+            Vec3::new(from.x + half, from.y + f64::from(height), from.z + half),
+        )
+        .collided_along_vector(to.subtract(from), &[end_portal_slab(pos)])
     }
 
     #[cfg(test)]

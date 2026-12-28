@@ -854,7 +854,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.reuse_inside_steps(steps);
         self.cart_pass_finish(lp, key, c, before, was_freezing);
-        swept.clear();
+        c.walked_moves.append(&mut swept);
         c.recorded_moves = swept;
         alive
     }
@@ -2453,6 +2453,7 @@ impl crate::game::ServerGame<'_> {
         self.server.broken_cart = None;
         c.tick_count += 1;
         c.previous = cart_position(lp, key);
+        c.walked_moves.clear();
         c.previous_yaw = c.yaw;
         c.previous_pitch = c.pitch;
         if c.hurt_time > 0 {

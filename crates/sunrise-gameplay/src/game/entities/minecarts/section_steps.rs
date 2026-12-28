@@ -10,13 +10,14 @@ pub(in crate::game) fn tick(
 ) -> Option<(Vec3, Vec3)> {
     let from = lp.common.lv.store.base(key).map(|base| base.position())?;
     let resident = lp.common.lv.bodies.carts.get_mut(key)?;
-    // The loot and the move log go to the copy instead of being cloned; the store gives them back.
-    let (loot, moves) = (
+    // The loot and the move logs go to the copy instead of being cloned; the store gives them back.
+    let (loot, moves, walked) = (
         resident.loot.take(),
         std::mem::take(&mut resident.recorded_moves),
+        std::mem::take(&mut resident.walked_moves),
     );
     let mut cart = resident.clone();
-    (cart.loot, cart.recorded_moves) = (loot, moves);
+    (cart.loot, cart.recorded_moves, cart.walked_moves) = (loot, moves, walked);
     let alive = game.tick_cart(lp, key, &mut cart, [0.0; 2], index);
     game.hopper_cart_tick(lp, key, &mut cart, alive);
     if !alive || !lp.common.lv.bodies.carts.contains(key) {
@@ -44,10 +45,13 @@ pub(in crate::game) fn tick_riding(
         .base(key)
         .map(|base| (base.id.get(), base.position()))?;
     let resident = lp.common.lv.bodies.carts.get_mut(key)?;
-    // The move log goes to the copy instead of being cloned; the store gives it back.
-    let moves = std::mem::take(&mut resident.recorded_moves);
+    // The move logs go to the copy instead of being cloned; the store gives them back.
+    let (moves, walked) = (
+        std::mem::take(&mut resident.recorded_moves),
+        std::mem::take(&mut resident.walked_moves),
+    );
     let mut cart = resident.clone();
-    cart.recorded_moves = moves;
+    (cart.recorded_moves, cart.walked_moves) = (moves, walked);
     let alive = game.tick_cart(lp, key, &mut cart, intent, &mut CartIndex::default());
     // `MinecartHopper.tick`'s `tryConsumeItems` runs in the rider's turn too.
     game.hopper_cart_tick(lp, key, &mut cart, alive);

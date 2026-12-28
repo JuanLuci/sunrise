@@ -865,6 +865,8 @@ pub struct Boat {
     pub previous: Vec3,
     /// The moves `Entity::move` recorded since the last `applyEffectsFromBlocks` (`Entity.movementThisTick`), which its first pass sweeps: the boat's own move in its tick, or each accepted move of its driver's packets.
     pub recorded_moves: Vec<sunrise_sim::entities::Movement>,
+    /// The moves the two `applyEffectsFromBlocks` of its last tick swept, in order.
+    pub walked_moves: Vec<sunrise_sim::entities::Movement>,
     pub yaw: f32,
     pub previous_yaw: f32,
     pub delta_rotation: f32,
@@ -1061,6 +1063,7 @@ impl Boat {
             type_names,
             previous: position,
             recorded_moves: Vec::new(),
+            walked_moves: Vec::new(),
             yaw,
             previous_yaw: yaw,
             delta_rotation: 0.0,

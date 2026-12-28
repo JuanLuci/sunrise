@@ -24,6 +24,7 @@ struct BodyState {
     fire: i32,
     ticks: u32,
     on_ground: bool,
+    no_physics: bool,
 }
 
 impl BodyState {
@@ -35,6 +36,7 @@ impl BodyState {
             fire: base.fire_ticks,
             ticks: base.tick_count,
             on_ground: false,
+            no_physics: base.flags.contains(BaseFlags::NO_PHYSICS),
         }
     }
 }
@@ -178,6 +180,8 @@ impl crate::game::ServerGame<'_> {
             &mut |splash| entered.push(splash),
         );
         state.on_ground = item.ground.on_ground;
+        // `ItemEntity.tick` keeps it on the item: while set, no block is met (`Entity.isAffectedByBlocks`).
+        state.no_physics = no_physics;
         let (previous, health, age, bounds) = (
             item.previous,
             item.health,
@@ -370,6 +374,8 @@ impl crate::game::ServerGame<'_> {
             actor.set_fall_distance(state.fall);
             actor.set_fire_ticks(state.fire);
             actor.set_on_ground(state.on_ground);
+            let flags = actor.flags_mut();
+            flags.set(BaseFlags::NO_PHYSICS, state.no_physics);
         }
     }
 
