@@ -107,6 +107,28 @@ fn a_typed_component_is_the_tag_that_was_typed() {
 }
 
 #[test]
+fn a_typed_component_outside_its_codec_is_refused() {
+    for (component, read) in [
+        ("repair_cost:0b", true),
+        ("repair_cost:-1b", false),
+        ("max_stack_size:100", false),
+        ("rarity:\"common\"", true),
+        ("rarity:\"nope\"", false),
+        ("food:{nutrition:-1,saturation:1f}", false),
+        ("food:{nutrition:1}", false),
+        ("\"mod:own\":-1b", true),
+    ] {
+        let text = format!("{{type:\"set_components\",components:{{{component}}}}}");
+        let nbt = tag(&text);
+        let json = sunrise_core::json_nbt::tag_to_json(&nbt).unwrap();
+        let node = LootGeneration::bind(&NamedValues::default(), &AnyRow)
+            .unwrap()
+            .bind_typed(InlineKind::Modifier, &json, Some(&nbt), &AnyRow, "$");
+        assert_eq!(node.is_ok(), read, "{component}");
+    }
+}
+
+#[test]
 fn typed_nbt_tests_keep_every_number_type() {
     let same = compound(DATA);
     let other = compound(

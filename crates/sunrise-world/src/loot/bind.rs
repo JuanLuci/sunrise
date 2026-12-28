@@ -12,6 +12,7 @@ use super::schema::{
 };
 use super::tree::*;
 use super::typed::{TypedSource, nbt_text, with_nbt_text};
+use crate::component_value::source::from_component_tag_with;
 use crate::component_value::types::builtin_component_id;
 use crate::nbt_path::NbtPath as ParsedNbtPath;
 use crate::rows::{BlockRow, ItemRow, RegistryRows, RowRegistry};
@@ -1117,6 +1118,14 @@ pub struct Binder<'a> {
     visiting: Vec<(NamedFamily, String)>,
 }
 
+/// Whether the component's own codec reads what a command typed for it; the codec of a mod's component runs where
+/// the mod's types are known.
+fn check_typed_component(id: &str, nbt: &Tag, p: &str) -> Result<(), BindError> {
+    from_component_tag_with(id, nbt, |id| !id.starts_with("minecraft:"))
+        .map(drop)
+        .map_err(|reason| fail(p, BindErrorKind::InvalidComponent { reason }))
+}
+
 pub(super) fn identifier(text: &str, p: &str) -> Result<Identifier, BindError> {
     Identifier::parse(text).map_err(|_| {
         fail(
@@ -1488,7 +1497,10 @@ impl<'a> Binder<'a> {
                 ComponentEdit::Remove
             } else if builtin_component_id(id.as_str()).is_some() {
                 match self.nbt_of(value, &path)? {
-                    Some(nbt) => ComponentEdit::Typed(nbt.clone()),
+                    Some(nbt) => {
+                        check_typed_component(id.as_str(), nbt, &path)?;
+                        ComponentEdit::Typed(nbt.clone())
+                    }
                     None => ComponentEdit::Vanilla(value.clone()),
                 }
             } else {
