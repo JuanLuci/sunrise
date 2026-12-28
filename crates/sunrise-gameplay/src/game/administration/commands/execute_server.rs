@@ -9,10 +9,11 @@ use sunrise_game_data::{nbt_path::NbtPath, text::Text};
 use sunrise_gameplay_common::game::side_ops::world::SideOps as _;
 
 #[cfg(test)]
-#[path = "selector_box_tests.rs"]
-mod selector_box_tests;
 #[path = "other_dimension_tests.rs"]
 mod other_dimension_tests;
+#[cfg(test)]
+#[path = "selector_box_tests.rs"]
+mod selector_box_tests;
 
 impl crate::game::ServerGame<'_> {
     /// `ExecuteCommand.isChunkLoaded`: an entity-ticking loading status and
