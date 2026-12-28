@@ -4,7 +4,7 @@ use sunrise_game_data::text::Text;
 use sunrise_gameplay_common::chests::facing_step;
 use sunrise_gameplay_common::chests::is_shulker_box;
 use sunrise_gameplay_common::game::LevelEntities;
-use sunrise_level::containers::{BlockEntity, is_chest_block};
+use sunrise_level::containers::{BlockEntity, ItemContainer, ItemContainerKind, is_chest_block};
 
 /// `close_ender_chest` for a player's own box, which a turn closes while another player's boxes are in place.
 pub(in crate::game) fn close_ender_chest_of(
@@ -28,7 +28,8 @@ impl ServerGame<'_> {
     ) {
         let blocks = &mut lp.common.lv.world.block_entities;
         if blocks.get(&key).is_none() {
-            blocks.insert(key, BlockEntity::Chest(vec![None; 27]));
+            let container = ItemContainer::empty(ItemContainerKind::EnderChest);
+            blocks.insert(key, BlockEntity::Chest(container));
         }
         lp.pl.ender_open =
             crate::game::server_side::lan_actions_server::ender_open::PendingEnderOpen::capture(

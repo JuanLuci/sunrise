@@ -307,7 +307,7 @@ impl GameLevel<'_> {
         let name = &self.facts.get(landed).name;
         // The write has settled: a block entity still here is the landed block's.
         if self.behaviours.keeps_block_entity(previous, landed)
-            && self.world.block_entities.fits_at(&key, name, name)
+            && self.world.block_entities.fits_at(&key, name)
         {
             return;
         }
@@ -619,7 +619,7 @@ fn put_block_entity(
 ) {
     let key = (pos[0], pos[1], pos[2]);
     if let Some(existing) = world.block_entities.get(&key) {
-        if existing.fits(name, name) {
+        if existing.fits(name) {
             return;
         }
         // During a spill join the old row can still be in place. Retire its saved tag

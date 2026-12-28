@@ -1492,7 +1492,7 @@ fn an_outer_abort_after_an_applied_lan_click_restores_the_guest_and_the_containe
             lp.common.lv.world.set(pos.0, pos.1, pos.2, stone).unwrap();
             lp.common.lv.world.block_entities.insert(
                 pos,
-                sunrise_level::containers::BlockEntity::Chest(vec![None; 27]),
+                sunrise_level::containers::BlockEntity::Chest(vec![None; 27].into()),
             );
             let host = game.server.lan.as_mut().unwrap();
             host.hub.open_container(
@@ -1954,7 +1954,7 @@ pub mod item_part_tests {
                 chest[0] = Some(ItemStack::new("minecraft:flint", 1));
                 lp.common.lv.world.block_entities.insert(
                     pos,
-                    sunrise_level::containers::BlockEntity::Chest(chest.clone()),
+                    sunrise_level::containers::BlockEntity::Chest(chest.clone().into()),
                 );
                 let host = game.server.lan.as_mut().unwrap();
                 host.hub.open_container(
@@ -2190,7 +2190,7 @@ pub mod item_part_tests {
                 lp.common.lv.world.set(pos.0, pos.1, pos.2, stone).unwrap();
                 lp.common.lv.world.block_entities.insert(
                     pos,
-                    sunrise_level::containers::BlockEntity::Chest(vec![None; 27]),
+                    sunrise_level::containers::BlockEntity::Chest(vec![None; 27].into()),
                 );
                 let host = game.server.lan.as_mut().unwrap();
                 host.hub.open_container(
@@ -3645,7 +3645,7 @@ pub mod item_part_tests {
                 chest[0] = Some(ItemStack::new("minecraft:flint", 1));
                 lp.common.lv.world.block_entities.insert(
                     pos,
-                    sunrise_level::containers::BlockEntity::Chest(chest.clone()),
+                    sunrise_level::containers::BlockEntity::Chest(chest.clone().into()),
                 );
                 let host = game.server.lan.as_mut().unwrap();
                 host.hub.open_container(

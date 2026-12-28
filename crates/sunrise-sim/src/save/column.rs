@@ -423,7 +423,7 @@ pub(super) fn encode_full(
                 .and_then(|x| x.block_entity_sources.iter().find(|(q, _)| q == p))
                 .map(|(_, tag)| tag);
             let source = stored.filter(|tag| {
-                crate::block_entity_nbt::id(tag).as_deref() == Some(block_entity_id(e, &block))
+                crate::block_entity_nbt::id(tag).as_deref() == Some(e.id())
             });
             let pending = extras.and_then(|x| x.pending_loot.get(p));
             let lock = source.and_then(|tag| tag.get("lock"));

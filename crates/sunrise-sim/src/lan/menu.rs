@@ -2583,7 +2583,7 @@ pub(crate) mod tests {
         let stone = Some(ItemStack::new("minecraft:stone", 3));
         world.block_entities.insert(
             chest,
-            BlockEntity::Chest(vec![stick.clone(), None, stone.clone()]),
+            BlockEntity::Chest(vec![stick.clone(), None, stone.clone()].into()),
         );
         let t: &'static ModMenuType = Box::leak(Box::new(ModMenuType {
             id: "test:station",
@@ -4794,7 +4794,7 @@ pub(crate) mod tests {
         let k = (0, 64, 0);
         world
             .block_entities
-            .insert(k, BlockEntity::Chest(vec![None; 27]));
+            .insert(k, BlockEntity::Chest(vec![None; 27].into()));
         let generation = world
             .block_entities
             .generation(&k)
@@ -4855,7 +4855,7 @@ pub(crate) mod tests {
         // Replaced at the same position: a new entity, so still invalid.
         world
             .block_entities
-            .insert(k, BlockEntity::Chest(vec![None; 27]));
+            .insert(k, BlockEntity::Chest(vec![None; 27].into()));
         assert!(!menu.still_valid(
             context,
             &world,

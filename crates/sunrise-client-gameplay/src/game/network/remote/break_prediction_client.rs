@@ -45,10 +45,7 @@ impl crate::game::ClientGame<'_> {
                 .res
                 .behaviours()
                 .keeps_block_entity(previous, p.state)
-            && entity.fits(
-                &self.common.res.facts().get(previous).name,
-                &self.common.res.facts().get(p.state).name,
-            )
+            && entity.fits(&self.common.res.facts().get(p.state).name)
         {
             if let Some(attachments) = &mut attachments {
                 attachments.take_index_binding();
@@ -269,7 +266,7 @@ impl crate::game::ClientGame<'_> {
             let facts = self.common.res.facts();
             p.removed_entity = p.removed_entity.take().filter(|removed| {
                 behaviours.keeps_block_entity(removed.state, state)
-                    && (removed.entity).fits(&facts.get(removed.state).name, &facts.get(state).name)
+                    && removed.entity.fits(&facts.get(state).name)
             });
             if let Some(removed) = &mut p.removed_entity {
                 removed.state = state;
@@ -371,9 +368,9 @@ impl crate::game::ClientGame<'_> {
             let changed = lp.common.lv.world.block(x, y, z) != state;
             // A cell that went to another block and back holds a new entity; the saved one returns.
             let facts = self.common.res.facts();
-            let removed = prediction.removed_entity.filter(|removed| {
-                (removed.entity).fits(&facts.get(removed.state).name, &facts.get(state).name)
-            });
+            let removed = prediction
+                .removed_entity
+                .filter(|removed| removed.entity.fits(&facts.get(state).name));
             let previous = (changed || removed.is_some())
                 .then(|| self.write_client_block(lp, pos, state, removed))
                 .flatten();

@@ -1621,12 +1621,19 @@ impl LevelAccess for GameLevel<'_> {
             return;
         };
         let name = &block.name;
-        with_block_entity_type(name, &mut nbt);
-        let tag = Tag::Compound(nbt);
         let key = (pos.x, pos.y, pos.z);
         let previous = self.world.block_entities.get(&key);
         let previous_present = previous.is_some();
-        let previous_fits = previous.is_some_and(|existing| existing.fits(name, name));
+        let kept_type = previous.filter(|existing| existing.fits(name));
+        let previous_fits = kept_type.is_some();
+        // `BlockEntity.loadWithComponents` never changes the type of the one already there.
+        match kept_type {
+            Some(existing) => {
+                nbt.insert("id".into(), Tag::String(existing.id().into()));
+            }
+            None => with_block_entity_type(name, &mut nbt),
+        }
+        let tag = Tag::Compound(nbt);
         if let Some((key, mut entity)) =
             sunrise_sim::save::decode_block_entity_replacing(&tag, name, previous)
         {
@@ -1658,7 +1665,7 @@ impl LevelAccess for GameLevel<'_> {
             return;
         };
         let incompatible = match self.world.block_entities.get(&key) {
-            Some(existing) if existing.fits(&block.name, &block.name) => return,
+            Some(existing) if existing.fits(&block.name) => return,
             Some(_) => true,
             None => false,
         };

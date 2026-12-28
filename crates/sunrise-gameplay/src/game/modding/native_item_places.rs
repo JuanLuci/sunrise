@@ -1401,7 +1401,7 @@ pub mod tests {
             .lv
             .world
             .block_entities
-            .insert((0, 64, 0), BlockEntity::Chest(slots));
+            .insert((0, 64, 0), BlockEntity::Chest(slots.into()));
     }
 
     pub fn pig(

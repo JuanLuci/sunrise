@@ -188,22 +188,19 @@ impl ServerGame<'_> {
                 .home_of(level.dimension_id())
                 .map(|l| &l.common.block_ticks)?
         };
-        let registry = self.common.pack.assets.registry;
         Some(
             world
                 .block_entities_in_box(min, max)?
                 .into_iter()
                 .filter_map(|(x, y, z)| {
                     let pos = (x, y, z);
-                    let block = || registry.state(world.block(x, y, z)).map(|s| &*s.name);
                     let id = match world.block_entities.taken_type(&pos) {
                         // Taken out: it keeps its own type, whatever stands there now.
                         Some(TakenType::Mod(kind)) => {
                             return Some(BlockEntityAt::new([x, y, z], kind?));
                         }
                         Some(TakenType::Vanilla(id)) => id,
-                        Some(TakenType::Container(id)) => save::chest_backed_id(id, block()?),
-                        None => save::block_entity_id(world.block_entities.get(&pos)?, block()?),
+                        None => world.block_entities.get(&pos)?.id(),
                     };
                     let kind = mod_api::__private::block_entity_type_key(id)?;
                     Some(BlockEntityAt::new([x, y, z], kind))
@@ -1191,7 +1188,7 @@ mod tests {
     #[test]
     fn saved_data_omits_metadata_but_keeps_contents() {
         let world = World::new(BlockStateId(0), 0);
-        let entity = BlockEntity::Chest(vec![None; 27]);
+        let entity = BlockEntity::Chest(vec![None; 27].into());
         let data = save_without_metadata(
             &world,
             (1, 64, 2),
@@ -1315,7 +1312,7 @@ mod tests {
                     .lv
                     .world
                     .block_entities
-                    .insert(key, BlockEntity::Chest(vec![None; 27]));
+                    .insert(key, BlockEntity::Chest(vec![None; 27].into()));
                 lp.common.lv.world.open_block_log();
                 let holder = game.block_entity(lp, level, pos).unwrap();
                 let (lease, entity) = lp.common.lv.world.block_entities.take(&key).unwrap();
@@ -1356,7 +1353,7 @@ mod tests {
                 world.block_entities.remove(&key);
                 world
                     .block_entities
-                    .insert(key, BlockEntity::Chest(vec![None; 27]));
+                    .insert(key, BlockEntity::Chest(vec![None; 27].into()));
                 assert_eq!(holder.sync(&mut game.at(lp)), Err(LevelWriteError::Stale));
                 assert_eq!(
                     game.native_level_world(lp, level)
@@ -1434,7 +1431,7 @@ mod tests {
                         .lv
                         .world
                         .block_entities
-                        .insert(pos, BlockEntity::Chest(vec![]));
+                        .insert(pos, BlockEntity::Chest(vec![].into()));
                     assert_eq!(original.data_slots(&game.at_ref(lp)), None);
                     tentative = game.block_entity(lp, level, [1, 64, 1]);
                     Err(())
@@ -1493,7 +1490,9 @@ mod tests {
         let mut world = World::new(BlockStateId(0), 0);
         let pos = [-1, 64, 0];
         let key = (-1, 64, 0);
-        world.block_entities.insert(key, BlockEntity::Chest(vec![]));
+        world
+            .block_entities
+            .insert(key, BlockEntity::Chest(vec![].into()));
         assert!(loaded_block_entity(&world, pos).is_none());
         world.chunks.insert((-1, 0), Arc::new(Chunk::empty(-1, 0)));
         assert!(matches!(
@@ -1664,7 +1663,7 @@ mod tests {
                     .lv
                     .world
                     .block_entities
-                    .insert(chest_key, BlockEntity::Chest(chest_slots));
+                    .insert(chest_key, BlockEntity::Chest(chest_slots.into()));
                 let chest_ref = game.block_entity(lp, level, chest_pos).unwrap();
                 assert_eq!(
                     chest_ref.set_name(&mut game.at(lp), Some("Stash")),
@@ -1711,7 +1710,7 @@ mod tests {
                     .lv
                     .world
                     .block_entities
-                    .insert((3, 64, 1), BlockEntity::Chest(vec![None; 27]));
+                    .insert((3, 64, 1), BlockEntity::Chest(vec![None; 27].into()));
                 assert_eq!(
                     level.set_block_property(
                         &mut game.at(lp),
@@ -1788,7 +1787,7 @@ mod tests {
                     .lv
                     .world
                     .block_entities
-                    .insert(refuse_key, BlockEntity::Chest(vec![None; 27]));
+                    .insert(refuse_key, BlockEntity::Chest(vec![None; 27].into()));
                 let refuse_ref = game.block_entity(lp, level, refuse_pos).unwrap();
                 let (lease, taken) = lp.common.lv.world.block_entities.take(&refuse_key).unwrap();
                 assert_eq!(
@@ -2146,7 +2145,7 @@ mod tests {
                     .lv
                     .world
                     .block_entities
-                    .insert((3, 64, 1), BlockEntity::Chest(chest_slots));
+                    .insert((3, 64, 1), BlockEntity::Chest(chest_slots.into()));
                 let suppress_ref = game.block_entity(lp, level, suppress_pos).unwrap();
                 let items_before = lp.common.lv.bodies.items.len();
 
@@ -2178,7 +2177,7 @@ mod tests {
                     .lv
                     .world
                     .block_entities
-                    .insert((4, 64, 1), BlockEntity::Chest(replay_slots));
+                    .insert((4, 64, 1), BlockEntity::Chest(replay_slots.into()));
 
                 let host: &mut dyn ServerHost = &mut game.at(lp);
                 let committed: Result<(), TransactionError<()>> = host.transaction(|host, _| {
