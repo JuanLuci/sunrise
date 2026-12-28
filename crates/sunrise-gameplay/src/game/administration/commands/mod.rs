@@ -238,21 +238,9 @@ impl crate::game::ServerGame<'_> {
                 }
                 if s.delta.iter().any(Option::is_some) {
                     let d = s.delta.map(|v| v.unwrap_or(0.0));
-                    if let Some(bounds) = self.selector_target_bounds(lp, t) {
-                        if !selector_bounds::selector_box(origin, d).intersects(bounds) {
-                            return None;
-                        }
-                    } else {
-                        // Unmodeled boxes retain their previous point fallback.
-                        for i in 0..3 {
-                            let (a, b) = (
-                                origin[i].min(origin[i] + d[i]),
-                                origin[i].max(origin[i] + d[i]) + 1.0,
-                            );
-                            if p[i] < a || p[i] >= b {
-                                return None;
-                            }
-                        }
+                    let bounds = self.selector_target_bounds(lp, t)?;
+                    if !selector_bounds::selector_box(origin, d).intersects(bounds) {
+                        return None;
                     }
                 }
                 Some((t, d2))
