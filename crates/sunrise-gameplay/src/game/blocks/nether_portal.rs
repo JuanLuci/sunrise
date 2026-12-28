@@ -140,7 +140,7 @@ trait MobPortal {
     fn portal_after_move(&self) -> bool;
     fn portal_from(&self) -> Option<Vec3>;
     fn portal_moves(&self, from: Vec3, to: Vec3) -> PortalMoves;
-    fn portal_sweeps(&self, base: &EntityBase) -> bool;
+    fn base_ticked(&self) -> bool;
     fn portal_size(&self) -> Option<(f32, f32)>;
     fn sweeps_portals(&self) -> bool;
     fn crosses_levels(&self) -> bool;
@@ -174,7 +174,7 @@ impl MobPortal for sunrise_sim::mobs::MobRead<'_> {
         }
         moves
     }
-    fn portal_sweeps(&self, _base: &EntityBase) -> bool {
+    fn base_ticked(&self) -> bool {
         true
     }
     fn portal_size(&self) -> Option<(f32, f32)> {
@@ -1527,19 +1527,25 @@ impl crate::game::ServerGame<'_> {
         let Some(family) = family_of(base) else {
             return;
         };
-        let Some((sweeps, from_before)) = server_entity!(
+        let Some((sweeps, from_before, base_ticked)) = server_entity!(
             &lp.common.lv.bodies,
             &lp.common.lv.store,
             family,
             key,
-            |e| { (e.sweeps_portals(), e.portal_from().is_none()) }
+            |e| {
+                (
+                    e.sweeps_portals(),
+                    e.portal_from().is_none(),
+                    e.base_ticked(),
+                )
+            }
         ) else {
             return;
         };
         if sweeps && from_before {
             self.server.portals.note_before(id, at);
         }
-        if !lp.lv.portal_states.entities.contains_key(&id) {
+        if !base_ticked || !lp.lv.portal_states.entities.contains_key(&id) {
             return;
         }
         // SulfurCube.tickFuse runs first: a cube it removed neither counts down nor travels.
@@ -1954,10 +1960,7 @@ impl crate::game::ServerGame<'_> {
                 family,
                 key,
                 |e| {
-                    if !e.sweeps_portals()
-                        || !e.portal_sweeps(base)
-                        || !e.can_use_portal(base, turn, game)
-                    {
+                    if !e.sweeps_portals() || !e.can_use_portal(base, turn, game) {
                         return None;
                     }
                     let size = e.portal_size()?;
@@ -2632,6 +2635,43 @@ pub mod tests {
         assert_eq!(state.cooldown, expected);
         assert_eq!(state.handle(true, 0, delay), None);
         assert_eq!(state.cooldown, expected - 1);
+    }
+
+    /// In the ground `AbstractArrow.tick` ends before `Entity.baseTick`.
+    #[cfg(test)]
+    #[test]
+    #[ignore = "daily"]
+    fn an_arrow_in_the_ground_keeps_its_portal_cooldown() {
+        use sunrise_sim::projectiles::{Projectile, ProjectileKind};
+
+        crate::game::native_entity_refs::tests::with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                let arrow = ProjectileKind::Arrow {
+                    base_damage: 2.0,
+                    critical: false,
+                    effect: None,
+                };
+                game.add_projectile(
+                    lp,
+                    Projectile::new(arrow, Vec3::ZERO, None),
+                    Vec3::ZERO,
+                    sunrise_sim::save::Constructed::from_random(
+                        sunrise_core::random::EntityRandom::own(
+                            sunrise_core::random::LegacyRandom::new(0),
+                        ),
+                    ),
+                );
+                let (key, base) = lp.common.lv.store.iter_live_bases().next().unwrap();
+                let id = base.id.get();
+                lp.lv.portal_states.entities.entry(id).or_default().cooldown = 5;
+                for (in_ground_time, left) in [(0, 4), (1, 4), (2, 4), (0, 3)] {
+                    let body = lp.common.lv.bodies.projectiles.get_mut(key).unwrap();
+                    body.arrow.as_mut().unwrap().in_ground_time = in_ground_time;
+                    game.handle_entity_portal(lp, key);
+                    assert_eq!(lp.lv.portal_states.entities[&id].cooldown, left);
+                }
+            });
+        });
     }
 
     #[cfg(test)]

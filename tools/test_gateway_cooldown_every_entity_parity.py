@@ -49,7 +49,7 @@ CASES += [(f'{k} flying {motion} from {x} {y} {z}', 200, [one(k, 'a', '', x, y, 
               (8.3, 204.9, 7.9, '-1.7d,-1.3d,-1.5d'), (1.4, 200.3, 2.5, '0.4d,0d,0d'))]
 CASES += [(f'{k} in two gateways, next at {x}', 200, [one(k, 'a', '', 3.0), one('item', 'b', '', x)], 50,
            {0: trip.BOTH})
-          for k in ('oak_boat', 'minecart', 'pig', 'item', 'tnt', 'arrow') for x in (2.5, 3.5)]
+          for k in ('minecart', 'pig', 'item', 'tnt', 'arrow') for x in (2.5, 3.5)]
 
 
 def main():

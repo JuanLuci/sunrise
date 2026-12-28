@@ -8,6 +8,9 @@ a corner of a portal can meet it where the line between its ends does not, and t
 Every entity flies past one Nether portal, End portal or End gateway block with a portal cooldown running. Meeting the
 portal starts that cooldown again (`Entity.setAsInsidePortal`), so `PortalCooldown` tells on every tick whether it did,
 and nothing travels. An item inside a block has no physics and meets none.
+
+An arrow or a trident in the ground goes on meeting the portal it stands in, but its tick ends before `Entity.baseTick`:
+its cooldown does not count down until it flies again.
 """
 import sys
 from pathlib import Path
@@ -83,6 +86,22 @@ def program():
                 play(f'{kind} at the {portal}, {name}', block, kind, own, at, motion, 3, WALL if wall else None)
         play(f'item in a stone beside the {portal}', block, 'item', KINDS['item'][1], (2.95, 200.3, 2.5), (0, 0, 0), 2,
              '/setblock 3 200 2 stone', ('PortalCooldown',))
+        for kind in ('arrow', 'spectral_arrow', 'trident'):
+            for cooldown in (100, 3, 1):
+                name = f'{kind} in the ground in the {portal}, cooldown {cooldown}'
+                cmd('/setblock 3 200 2 stone', name + ': wall')
+                cmd('/setblock 2 200 2 ' + block, name + ': portal', 1)
+                cmd(f'/summon {kind} 1.2 200.3 2.5 {{Tags:["a"],PortalCooldown:{cooldown},Motion:[2.2d,0d,0d],NoGravity:1b}}',
+                    name + ': summon', 1)
+                for tick in range(1, 13):
+                    ops.append({'op': 'tick', 'n': 1})
+                    if tick == 6:
+                        cmd('/setblock 3 200 2 air', name + ': loose')
+                    cmd('/data get entity @e[tag=a,limit=1] PortalCooldown', f'{name}: PortalCooldown at {tick}')
+                    cmd('/execute if entity @e[tag=a,x=2,y=199,z=2,dx=3,dy=2,dz=0]', f'{name}: here at {tick}')
+                cmd('/kill @e[tag=a]', name + ': kill')
+                cmd('/fill 2 200 2 3 200 2 air', name + ': remove')
+                cmd('/kill @e[type=item]', name + ': kill what it dropped')
     return ops
 
 

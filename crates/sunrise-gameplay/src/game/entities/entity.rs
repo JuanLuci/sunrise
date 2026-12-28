@@ -154,9 +154,8 @@ pub(in crate::game::server_side) trait ServerEntity: Entity {
     fn portal_moves(&self, from: Vec3, to: Vec3) -> PortalMoves {
         smallvec::smallvec![MovementRecord::straight(from, to)]
     }
-    /// Whether this tick's movement can have entered a portal block: a stuck
-    /// arrow or a trident in the ground that did not move enters none.
-    fn portal_sweeps(&self, _base: &EntityBase) -> bool {
+    /// Whether its last tick ran `Entity.baseTick`, whose portal step counts the cooldown down and travels: `AbstractArrow.tick` ends before it in the ground.
+    fn base_ticked(&self) -> bool {
         true
     }
 }
@@ -3096,8 +3095,10 @@ impl ServerEntity for Projectile {
     fn portal_from(&self) -> Option<Vec3> {
         Some(self.previous)
     }
-    fn portal_sweeps(&self, base: &EntityBase) -> bool {
-        !super::nether_portal::is_arrow(self) || !self.stuck || self.previous != base.position()
+    fn base_ticked(&self) -> bool {
+        self.arrow
+            .as_ref()
+            .is_none_or(|arrow| arrow.in_ground_time == 0)
     }
 }
 
@@ -3176,8 +3177,8 @@ impl ServerEntity for ThrownTrident {
     fn portal_from(&self) -> Option<Vec3> {
         Some(self.previous)
     }
-    fn portal_sweeps(&self, base: &EntityBase) -> bool {
-        !self.in_ground || self.previous != base.position()
+    fn base_ticked(&self) -> bool {
+        self.in_ground_time == 0
     }
 }
 
