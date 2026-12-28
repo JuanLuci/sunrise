@@ -1,0 +1,24 @@
+name: ci-probe190e
+on:
+  push:
+    branches: [ci-probe190e]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  SUNRISE_TELEMETRY_URL: "off"
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: rustup toolchain install 1.99.1 --profile minimal
+      - shell: bash
+        run: |
+          cargo +1.99.1 build --locked --profile fast -p sunrise-client-lib --example client_probe
+          mkdir out && cp target/fast/examples/client_probe.exe out/ && cp target/fast/examples/*.dll target/fast/deps/*.dll out/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        with: { name: probe-probe190e, path: out, retention-days: 5 }
