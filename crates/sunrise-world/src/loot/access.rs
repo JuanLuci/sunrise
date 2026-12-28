@@ -376,6 +376,10 @@ pub trait LootItems {
     fn stack_components(&self, _s: &dyn LootStackAccess) -> Result<Compound, LootError> {
         Err(LootError::Effect("stack_components is not supplied".into()))
     }
+    /// The effects of `potion`: each one with its duration and amplifier.
+    fn potion_effects(&self, _potion: &str) -> Vec<(String, i32, i32)> {
+        Vec::new()
+    }
     /// The default components of `item`, where this source knows them.
     fn item_prototype(&self, _item: &str) -> Option<&Compound> {
         None
