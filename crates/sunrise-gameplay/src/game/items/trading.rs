@@ -445,17 +445,6 @@ impl ServerGame<'_> {
         if villager {
             session.reputation = self.villager_reputation(lp, id);
             session.hero = self.hero_amplifier(lp);
-            for seq in merchant::Session::sequences_needed(
-                &self.stations().trades,
-                &session.profession,
-                level,
-            ) {
-                let r = self
-                    .server
-                    .rand_sequences
-                    .lend(&seq, self.common.level.seed);
-                session.sequences.insert(seq, r);
-            }
         }
         // startTrading: updateSpecialPrices, then the screen opens.
         session.update_special_prices();
@@ -479,16 +468,13 @@ impl ServerGame<'_> {
         Ok(true)
     }
     /// `Villager.setTradingPlayer(null)`: the session goes back to the mob
-    /// (special prices stay as they were), the borrowed sequences to the world.
+    /// (special prices stay as they were).
     pub fn merchant_closed(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         state: &mut MerchantState,
     ) {
         let session = &mut state.session;
-        for (id, r) in std::mem::take(&mut session.sequences) {
-            self.server.rand_sequences.give_back(id, r);
-        }
         let Some(id) = state.mob else { return };
         let professions = self.stations().professions.clone();
         let Some(m) = mob_key(lp, id).and_then(|key| lp.common.lv.bodies.mobs.get_mut(key)) else {
@@ -635,6 +621,13 @@ impl ServerGame<'_> {
     ) -> (Box<merchant::Session>, Vec<usize>) {
         let mut session = session;
         let events = std::mem::take(&mut session.events);
+        let drawn = std::mem::take(&mut session.sequences);
+        if !drawn.is_empty() {
+            self.journal_trade_sequences();
+            for (id, random) in drawn {
+                self.server.rand_sequences.give_back(id, random);
+            }
+        }
         let mut traded = Vec::new();
         let (villager, origin) = (session.villager, session.origin);
         if let Some(id) = mob {

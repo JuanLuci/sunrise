@@ -469,6 +469,10 @@ impl crate::game::ServerGame<'_> {
             trades: &self.stations().trades,
             enchantments: &self.stations().enchantments,
             loot: &loot,
+            sequences: &|id| {
+                let seed = self.common.level.seed;
+                self.server.rand_sequences.peek(id, seed)
+            },
         };
         let host = self.server.lan.as_ref()?;
         let g = host.hub.guest(conn)?;
@@ -1064,7 +1068,7 @@ impl crate::game::ServerGame<'_> {
         if self.menu_click_in_progress(conn) {
             return false;
         }
-        let done = self.lan_merchant_op(lp, conn, None, false, |menu, env| {
+        self.lan_merchant_op(lp, conn, None, false, |menu, env| {
             let Some(session) = menu.merchant.as_mut() else {
                 return;
             };
@@ -1078,61 +1082,7 @@ impl crate::game::ServerGame<'_> {
             if let Some(session) = menu.merchant.as_mut() {
                 session.ambient_sound_time = sound_time;
             }
-        });
-        if done {
-            self.lan_trade_sequences(lp, conn);
-        }
-        done
-    }
-    /// Lends the open session the world sequences of the levels above its
-    /// level, and gives back the ones it no longer needs, so a level-up after
-    /// the level was changed still rolls its trade set.
-    fn lan_trade_sequences(&mut self, lp: &mut crate::game::server_side::ServerTurn, conn: u32) {
-        let Some(session) = self.lan_trade_session(lp, conn) else {
-            return;
-        };
-        if !session.villager {
-            return;
-        }
-        let needed = merchant::Session::sequences_needed(
-            &self.stations().trades,
-            &session.profession,
-            session.level,
-        );
-        let stale: Vec<String> = session
-            .sequences
-            .keys()
-            .filter(|id| !needed.contains(id))
-            .cloned()
-            .collect();
-        if stale.is_empty() && needed.iter().all(|id| session.sequences.contains_key(id)) {
-            return;
-        }
-        self.journal_trade_sequences();
-        let Some(gm) = self
-            .server
-            .lan
-            .as_ref()
-            .and_then(|host| conn_player_mut(&mut self.server.players, &mut lp.pl, host, conn))
-            .and_then(|p| p.menus.merchant.as_mut())
-        else {
-            return;
-        };
-        let session = &mut gm.merchant.session;
-        for id in stale {
-            if let Some(random) = session.sequences.remove(&id) {
-                self.server.rand_sequences.give_back(id, random);
-            }
-        }
-        for id in needed {
-            if let std::collections::btree_map::Entry::Vacant(slot) = session.sequences.entry(id) {
-                let random = self
-                    .server
-                    .rand_sequences
-                    .lend(slot.key(), self.common.level.seed);
-                slot.insert(random);
-            }
-        }
+        })
     }
 }
 
@@ -1253,12 +1203,6 @@ pub mod tests {
         session.profession = profession;
         session.xp = 0;
         session.variant = "minecraft:plains".into();
-        for id in
-            merchant::Session::sequences_needed(&game.stations().trades, &session.profession, level)
-        {
-            let random = game.server.rand_sequences.lend(&id, game.level.seed);
-            session.sequences.insert(id, random);
-        }
         let gm = GuestMerchant {
             window,
             state: 0,
