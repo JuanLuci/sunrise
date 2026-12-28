@@ -2394,7 +2394,6 @@ fn incoming_component(id: &str, value: &Tag) -> Option<Tag> {
         // Free data, and texts, books and stacks that their own readers decode.
         (
             "custom_data"
-            | "custom_name"
             | "written_book_content"
             | "writable_book_content"
             | "bundle_contents"
@@ -2412,7 +2411,8 @@ fn incoming_component(id: &str, value: &Tag) -> Option<Tag> {
             | "dyed_color"
             | "ominous_bottle_amplifier",
             Tag::Int(_),
-        ) => true,
+        )
+        | ("custom_name", Tag::String(_)) => true,
         ("enchantments" | "stored_enchantments", Tag::Compound(levels)) => levels
             .iter()
             .all(|(id, level)| matches!(level, Tag::Int(_)) && id.0.contains(&u16::from(b':'))),
@@ -4535,11 +4535,11 @@ mod tests {
                 Tag::List(vec![
                     Tag::compound([
                         ("text", Tag::String("A".into())),
-                        ("color", Tag::String("#ff0000".into())),
+                        ("color", Tag::String("#FF0000".into())),
                     ]),
                     Tag::compound([
                         ("text", Tag::String("B".into())),
-                        ("color", Tag::String("#0000ff".into())),
+                        ("color", Tag::String("#0000FF".into())),
                     ]),
                 ]),
             ),
@@ -4641,7 +4641,7 @@ mod tests {
 
     #[test]
     fn loot_component_keeps_a_styled_custom_name() {
-        let name = serde_json::json!({"text":"Prize","color":"#ff8800"});
+        let name = serde_json::json!({"text":"Prize","color":"#FF8800"});
         let mut stack = ItemStack::new("minecraft:stick", 1);
         stack.data_mut().set_loot_component(
             "minecraft:custom_name",

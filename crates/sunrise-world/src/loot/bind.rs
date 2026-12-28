@@ -378,6 +378,8 @@ impl LootReadNeeds {
     /// The entities one rides, carries or targets: `vehicle`, `passenger` and `targeted_entity`.
     pub const RELATIONS: Self = Self(1 << 1);
     pub const ALL: Self = Self(Self::NBT.0 | Self::RELATIONS.0);
+    /// Text to resolve as one of its entities: a name or lore line with a selector, score or nbt.
+    pub const TEXT: Self = Self(1 << 2);
 
     #[must_use]
     pub const fn union(self, other: Self) -> Self {
@@ -392,8 +394,26 @@ impl LootReadNeeds {
         self.0 & Self::RELATIONS.0 != 0
     }
 
+    pub const fn needs_text(self) -> bool {
+        self.0 & Self::TEXT.0 != 0
+    }
+
     pub const fn is_empty(self) -> bool {
         self.0 == 0
+    }
+}
+
+/// Whether resolving this text as an entity would rewrite it: only selector, score and nbt contents are.
+pub(super) fn needs_resolution(value: &Value) -> bool {
+    match value {
+        Value::Object(map) => {
+            ["selector", "score", "nbt"]
+                .iter()
+                .any(|key| map.contains_key(*key))
+                || map.values().any(needs_resolution)
+        }
+        Value::Array(list) => list.iter().any(needs_resolution),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => false,
     }
 }
 
@@ -442,10 +462,15 @@ enum NeedsNode {
     Float(FloatId),
 }
 
+/// A name or lore line, with the entity of the roll that resolves it.
+pub type TextLine<'g> = (EntityTarget, &'g Value);
+
 /// A memoized walk of everything a node evaluates; a node reached again while it is being walked reads as `ALL`.
 struct NeedsWalk<'g> {
     generation: &'g LootGeneration,
     memo: FxHashMap<NeedsNode, Option<LootReadNeeds>>, // LOOKUP
+    /// The text lines met, for a walk that collects them.
+    lines: Option<Vec<TextLine<'g>>>,
 }
 
 impl<'g> NeedsWalk<'g> {
@@ -453,11 +478,39 @@ impl<'g> NeedsWalk<'g> {
         Self {
             generation,
             memo: FxHashMap::default(),
+            lines: None,
         }
     }
 
+    /// Every line under `node` that an entity resolves.
+    fn lines(generation: &'g LootGeneration, node: NeedsNode) -> Vec<TextLine<'g>> {
+        let mut walk = Self {
+            lines: Some(Vec::new()),
+            ..Self::new(generation)
+        };
+        walk.node(node);
+        walk.lines.unwrap_or_default()
+    }
+
+    fn text(
+        &mut self,
+        entity: EntityTarget,
+        lines: impl IntoIterator<Item = &'g Value>,
+    ) -> LootReadNeeds {
+        let mut needs = LootReadNeeds::NONE;
+        for line in lines.into_iter().filter(|line| needs_resolution(line)) {
+            needs = LootReadNeeds::TEXT;
+            if let Some(met) = &mut self.lines {
+                met.push((entity, line));
+            }
+        }
+        needs
+    }
+
     fn node(&mut self, node: NeedsNode) -> LootReadNeeds {
-        if let Some(cached) = self.generation.read_needs.get(node) {
+        if let Some(cached) = self.generation.read_needs.get(node)
+            && (self.lines.is_none() || !cached.needs_text())
+        {
             return cached;
         }
         match self.memo.get(&node) {
@@ -588,6 +641,16 @@ impl<'g> NeedsWalk<'g> {
                 self.all(functions.iter().copied().map(NeedsNode::Function))
             }
             FunctionBody::Registered(_) => LootReadNeeds::ALL,
+            FunctionBody::SetName {
+                name,
+                entity: Some(entity),
+                ..
+            } => self.text(*entity, name),
+            FunctionBody::SetLore {
+                lore,
+                entity: Some(entity),
+                ..
+            } => self.text(*entity, lore),
             FunctionBody::SetItem { .. }
             | FunctionBody::EnchantRandomly { .. }
             | FunctionBody::SetCustomData { .. }
@@ -963,6 +1026,16 @@ impl LootGeneration {
     /// What a roll of `id` reads past its entities' live facts, through every pool, entry, nested table and modifier.
     pub fn table_read_needs(&self, id: TableId) -> LootReadNeeds {
         NeedsWalk::new(self).node(NeedsNode::Table(id))
+    }
+
+    /// The name and lore lines a roll of `id` may resolve as an entity.
+    pub fn table_text_lines(&self, id: TableId) -> Vec<TextLine<'_>> {
+        NeedsWalk::lines(self, NeedsNode::Table(id))
+    }
+
+    /// The name and lore lines the item modifier `id` may resolve as an entity.
+    pub fn modifier_text_lines(&self, id: FunctionId) -> Vec<TextLine<'_>> {
+        NeedsWalk::lines(self, NeedsNode::Function(id))
     }
 
     /// What a test of the predicate `id` reads past its entities' live facts.
@@ -2723,6 +2796,54 @@ mod read_needs_tests {
             predicate_needs(&generation, "test:typed"),
             LootReadNeeds::NONE
         );
+    }
+
+    #[test]
+    fn a_line_with_an_entity_is_collected_once_it_has_something_to_resolve() {
+        let selector = json!({"text": "", "extra": [{"selector": "@s"}]});
+        let score = json!({"score": {"name": "*", "objective": "o"}});
+        let named =
+            |name: &Value| json!({"type": "minecraft:set_name", "entity": "this", "name": name});
+        let generation = bound(
+            &[
+                (
+                    "test:inner",
+                    table(
+                        None,
+                        Some(json!([
+                            named(&selector),
+                            {"type": "minecraft:set_lore", "entity": "this", "mode": "append", "lore": ["plain", score]},
+                        ])),
+                    ),
+                ),
+                (
+                    "test:outer",
+                    json!({"pools": [{"rolls": 1, "entries": [{"type": "minecraft:loot_table", "value": "test:inner"}]}]}),
+                ),
+                ("test:plain", table(None, Some(named(&json!("plain"))))),
+                (
+                    "test:nobody",
+                    table(
+                        None,
+                        Some(json!({"type": "minecraft:set_name", "name": selector})),
+                    ),
+                ),
+            ],
+            &[],
+        );
+        let lines = |name: &str| {
+            let table = generation.table_id(&id(name)).expect("a bound table");
+            generation.table_text_lines(table)
+        };
+        for name in ["test:inner", "test:outer"] {
+            assert_eq!(table_needs(&generation, name), LootReadNeeds::TEXT);
+            let this = EntityTarget::This;
+            assert_eq!(lines(name), [(this, &selector), (this, &score)]);
+        }
+        for name in ["test:plain", "test:nobody"] {
+            assert_eq!(table_needs(&generation, name), LootReadNeeds::NONE);
+            assert!(lines(name).is_empty());
+        }
     }
 
     #[test]

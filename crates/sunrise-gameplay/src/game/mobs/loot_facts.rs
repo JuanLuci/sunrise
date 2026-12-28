@@ -22,6 +22,7 @@ use sunrise_core::position::BlockPos;
 use sunrise_game_data::registries::Registries;
 use sunrise_game_data::tags::TagGeneration;
 use sunrise_gameplay_common::game::advancements_common::TagSources;
+use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
 use sunrise_gameplay_common::game::global_loot_modifiers::root_caps_with;
 use sunrise_gameplay_common::game::location_world::{LevelLocation, LocationRefs};
 use sunrise_gameplay_common::game::loot_types;
@@ -59,9 +60,12 @@ use sunrise_world::loot::access::{
     LootEntityFacts, LootEntityReads, LootError, LootNbtRead, LootSlotSource, MapId, MapSpec,
     SlotRange, WeatherFacts,
 };
-use sunrise_world::loot::bind::{GenerationSources, LootGeneration, LootReadNeeds, LootRegistry};
+use sunrise_world::loot::bind::{
+    GenerationSources, LootGeneration, LootReadNeeds, LootRegistry, TextLine,
+};
 use sunrise_world::loot::global_modifiers::GlobalLootModifiers;
-use sunrise_world::loot::kinds::RegistryKind;
+use sunrise_world::loot::kinds::{EntityTarget, RegistryKind};
+use sunrise_world::loot::tree::{FunctionId, TableId};
 use sunrise_world::loot::{LootStackAccess, copy::StorageData};
 use sunrise_world::native_load_context::LoopContext;
 use sunrise_world::registry::{BlockRegistry, BlockStateId};
@@ -880,6 +884,47 @@ pub(in crate::game) struct RollCapture {
     acting: Option<PlayerBody>,
     entities: FxHashMap<EntityKey, StoredCompound>, // LOOKUP
     players: FxHashMap<PlayerBody, CapturedPlayer>, // LOOKUP
+    texts: Vec<CapturedText>,
+}
+
+/// A line of a name or lore as one of the roll's entities resolves it.
+struct CapturedText {
+    seat: ServerOccupant,
+    line: serde_json::Value,
+    resolved: Result<serde_json::Value, String>,
+}
+
+/// What a roll reads that only the whole game can answer: past its entities' live facts, and the lines they resolve.
+pub(in crate::game) struct RollReads {
+    needs: LootReadNeeds,
+    lines: Vec<(EntityTarget, serde_json::Value)>,
+}
+
+impl RollReads {
+    const NONE: Self = Self {
+        needs: LootReadNeeds::NONE,
+        lines: Vec::new(),
+    };
+
+    /// `needs`, with the lines `text` lists when there are any.
+    fn new<'g>(needs: LootReadNeeds, text: impl FnOnce() -> Vec<TextLine<'g>>) -> Self {
+        let lines = if needs.needs_text() {
+            text()
+                .into_iter()
+                .map(|(entity, line)| (entity, line.clone()))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Self { needs, lines }
+    }
+
+    /// What the item modifier `id` reads.
+    pub(in crate::game) fn of_modifier(generation: &LootGeneration, id: FunctionId) -> Self {
+        Self::new(generation.modifier_read_needs(id), || {
+            generation.modifier_text_lines(id)
+        })
+    }
 }
 
 impl RollCapture {
@@ -894,6 +939,21 @@ impl RollCapture {
     fn player(&self, body: PlayerBody) -> Option<&OwnedPlayerSnapshot> {
         self.players.get(&body)?.snapshot.as_ref()
     }
+
+    fn text(
+        &self,
+        seat: ServerOccupant,
+        line: &serde_json::Value,
+    ) -> Result<serde_json::Value, LootError> {
+        self.texts
+            .iter()
+            .find(|text| text.seat == seat && text.line == *line)
+            .map_or_else(
+                || Err("it was not captured".to_owned()),
+                |text| text.resolved.clone(),
+            )
+            .map_err(LootError::Effect)
+    }
 }
 
 /// The saved compound of the player body `body`, as the capture of `scope` holds it.
@@ -902,6 +962,18 @@ fn captured_nbt<'a>(
     body: Option<PlayerBody>,
 ) -> Option<&'a StoredCompound> {
     scope.capture?.player_nbt(body?)
+}
+
+/// `line` as `seat` resolves it, from the capture of `scope`.
+fn captured_text(
+    scope: EntityReadScope<'_>,
+    seat: Option<ServerOccupant>,
+    line: &serde_json::Value,
+) -> Result<serde_json::Value, LootError> {
+    match (scope.capture, seat) {
+        (Some(capture), Some(seat)) => capture.text(seat, line),
+        _ => Err(LootError::Effect("the roll took no capture".into())),
+    }
 }
 
 /// The body of the record a view resolves, `None` for a record with no body now.
@@ -970,21 +1042,114 @@ impl ServerGame<'_> {
             .map(|guest| Target::Guest(guest.conn))
     }
 
-    /// What a roll of `table` reads past its entities' live facts, with the global modifiers every root runs; a table the roll cannot find reads nothing, as the roll fails first.
-    pub(in crate::game) fn table_read_needs(&self, table: &str) -> LootReadNeeds {
+    /// What a roll of `id` reads, with the global modifiers every root runs.
+    pub(in crate::game) fn roll_reads(
+        &self,
+        generation: &LootGeneration,
+        id: TableId,
+    ) -> RollReads {
+        let modifiers = self
+            .server
+            .world_tables
+            .0
+            .as_ref()
+            .map(|tables| tables.loot.global_modifiers());
+        let added: Vec<TableId> = modifiers
+            .into_iter()
+            .flat_map(|modifiers| modifiers.tables())
+            .filter_map(|table| generation.table_id(&Identifier::parse(table).ok()?))
+            .collect();
+        let needs = added
+            .iter()
+            .map(|table| generation.table_read_needs(*table))
+            .chain(modifiers.map(|modifiers| modifiers.read_needs()))
+            .fold(generation.table_read_needs(id), LootReadNeeds::union);
+        RollReads::new(needs, || {
+            std::iter::once(id)
+                .chain(added)
+                .flat_map(|table| generation.table_text_lines(table))
+                .collect()
+        })
+    }
+
+    /// [`Self::roll_reads`] of the table named `table`; one the roll cannot find reads nothing, as the roll fails first.
+    pub(in crate::game) fn table_reads(&self, table: &str) -> RollReads {
         let Some(tables) = self.server.world_tables.0.as_ref() else {
-            return LootReadNeeds::NONE;
+            return RollReads::NONE;
         };
         let generation = server_items(&self.common, tables).loot_generation();
         let Some(id) = Identifier::parse(table)
             .ok()
             .and_then(|id| generation.table_id(&id))
         else {
-            return LootReadNeeds::NONE;
+            return RollReads::NONE;
         };
-        generation
-            .table_read_needs(id)
-            .union(tables.loot.global_modifiers().read_needs())
+        self.roll_reads(generation, id)
+    }
+
+    /// [`Self::capture_roll`], and the lines of `reads` as the subject each names resolves them. Taken before the level random is lent, which a selector may draw from.
+    pub(in crate::game) fn capture_reads<'s>(
+        &mut self,
+        lp: &mut ServerTurn,
+        reads: &RollReads,
+        subjects: impl IntoIterator<Item = (EntityTarget, &'s Subject)> + Clone,
+    ) -> RollCapture {
+        let mut capture = self.capture_roll(
+            lp,
+            reads.needs,
+            subjects.clone().into_iter().map(|(_, subject)| subject),
+        );
+        if reads.lines.is_empty() {
+            return capture;
+        }
+        for (role, subject) in subjects {
+            let mut lines = reads
+                .lines
+                .iter()
+                .filter(|(entity, _)| *entity == role)
+                .map(|(_, line)| line)
+                .peekable();
+            if lines.peek().is_none() {
+                continue;
+            }
+            let (seat, target) = match subject {
+                Subject::Store { key, .. } => {
+                    (ServerOccupant::Entity(*key), self.store_target(lp, *key))
+                }
+                Subject::Player(snapshot) => {
+                    let Some(body) = snapshot.body else {
+                        continue;
+                    };
+                    (ServerOccupant::Player(body), self.player_target(body.key))
+                }
+            };
+            let Some(target) = target else {
+                continue;
+            };
+            for line in lines {
+                if capture.text(seat, line).is_ok() {
+                    continue;
+                }
+                let resolved = self
+                    .resolve_text_as(lp, target, line)
+                    .map_err(|error| error.message.plain().to_owned());
+                capture.texts.push(CapturedText {
+                    seat,
+                    line: line.clone(),
+                    resolved,
+                });
+            }
+        }
+        capture
+    }
+
+    /// The target `key`'s entity answers to.
+    fn store_target(&self, lp: &ServerTurn, key: EntityKey) -> Option<Target> {
+        let id = lp.common.lv.store.base(key)?.id.get();
+        if lp.common.lv.bodies.hooks.get(key).is_some() {
+            return Some(Target::Hook(id));
+        }
+        self.level_entity(lp, i32::try_from(id).ok()?)
     }
 
     /// The capture of a roll over `subjects` that reads `needs`: saved compounds only for `NBT`, and the seats they ride, carry and target, down to `SEAT_DEPTH`, only for `RELATIONS`.
@@ -1283,6 +1448,10 @@ impl LootEntityReads for StoreEntityReads<'_> {
             .get(self.key)
             .map(|hook| hook.open_water)
     }
+
+    fn resolve_text(&self, text: &serde_json::Value) -> Result<serde_json::Value, LootError> {
+        captured_text(self.scope, Some(ServerOccupant::Entity(self.key)), text)
+    }
 }
 
 /// `LootEntityFacts` of one resolved player record, projected by its `PlayerView`; the scoreboard holder is the player's name.
@@ -1402,6 +1571,10 @@ impl LootEntityReads for PlayerLootReads<'_> {
 
     fn game_profile(&self) -> Option<Tag> {
         player_profile(&self.player)
+    }
+
+    fn resolve_text(&self, text: &serde_json::Value) -> Result<serde_json::Value, LootError> {
+        captured_text(self.scope, self.body.map(ServerOccupant::Player), text)
     }
 }
 
@@ -1587,6 +1760,11 @@ impl LootEntityReads for OwnedPlayerReads<'_> {
 
     fn game_profile(&self) -> Option<Tag> {
         self.snapshot.profile.clone()
+    }
+
+    fn resolve_text(&self, text: &serde_json::Value) -> Result<serde_json::Value, LootError> {
+        let seat = self.snapshot.body.map(ServerOccupant::Player);
+        captured_text(self.scope, seat, text)
     }
 }
 
@@ -2003,9 +2181,9 @@ mod tests {
 
     /// A roll captures only what its table reads: nothing, the subject's own compound for `nbt`, its seats' snapshots for relations.
     fn assert_capture_roll_gating(game: &mut ServerGame<'_>, lp: &mut ServerTurn, boat: EntityKey) {
-        assert_eq!(game.table_read_needs("test:nbt"), LootReadNeeds::NBT);
+        assert_eq!(game.table_reads("test:nbt").needs, LootReadNeeds::NBT);
         assert_eq!(
-            game.table_read_needs("test:facts"),
+            game.table_reads("test:facts").needs,
             LootReadNeeds::RELATIONS
         );
         let player = game
