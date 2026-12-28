@@ -51,7 +51,7 @@ use sunrise_sim::{
     mobs::{Mob, Who},
     save::{ChunkExtras, text, uuid_from_text, uuid_text},
     store::{
-        base::{DEFAULT_MAX_AIR, EntityBase},
+        base::{BaseFlags, DEFAULT_MAX_AIR, EntityBase},
         classes_generated::kind_spec,
         codec::{BaseCodec, Decoded, EntityBaseCodec, FamilyCodec, TopEncode},
         cold::ColdBase,
@@ -190,6 +190,23 @@ fn anon_key(kind: &str, p: Vec3) -> (String, [u64; 3]) {
 /// loaded with, with every key of `modelled` replacing its loaded value.
 pub(in crate::game::server_side) fn with_raw(modelled: Tag, raw: Option<&Tag>) -> Tag {
     with_raw_over(modelled, raw, &[])
+}
+/// `Entity.saveWithoutId`'s `Rotation` and `OnGround` from the live base, over those `tag` took from the loaded compound.
+pub(in crate::game) fn write_live_pose(base: &EntityBase, tag: &mut Tag) {
+    if let Tag::Compound(fields) = tag {
+        fields.insert(
+            "Rotation".into(),
+            sunrise_sim::save::floats(&[base.yaw, base.pitch]),
+        );
+        let on_ground = base.flags.contains(BaseFlags::ON_GROUND);
+        fields.insert("OnGround".into(), Tag::Byte(i8::from(on_ground)));
+    }
+}
+/// The rotation a hanging entity's facing leaves it with, over the one `tag` was saved with.
+fn load_rotation(tag: &mut Tag, rotation: [f32; 2]) {
+    if let Tag::Compound(fields) = tag {
+        fields.insert("Rotation".into(), sunrise_sim::save::floats(&rotation));
+    }
 }
 /// The orb saves ticked Fire, stored Air, and live NoGravity over the loaded compound.
 pub const ORB_LIVE: &[&str] = &["Fire", "Air", "NoGravity"];
@@ -1103,7 +1120,7 @@ impl crate::game::ServerGame<'_> {
     pub fn load_item_frame(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        tag: Tag,
+        mut tag: Tag,
         uuid: Option<[i32; 4]>,
     ) {
         advance_entity_id_counter(&mut self.server.next_entity);
@@ -1115,6 +1132,7 @@ impl crate::game::ServerGame<'_> {
         };
         let item = f.item.take();
         f.set_item(item);
+        load_rotation(&mut tag, f.entity_rotation());
         let (random, uuid) = with_constructor_random_and_uuid(uuid);
         let (id, bounds) = (self.server.next_entity, pair_box(f.bounds()));
         let raw = self.prepare_remembered_before_bound_install(
@@ -1173,7 +1191,7 @@ impl crate::game::ServerGame<'_> {
     pub fn load_painting(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        tag: Tag,
+        mut tag: Tag,
         uuid: Option<[i32; 4]>,
         key: ChunkKey,
     ) {
@@ -1199,6 +1217,8 @@ impl crate::game::ServerGame<'_> {
                 .push(tag);
             return;
         };
+        let pitch = entity_nbt::loaded_rotation(&tag)[1];
+        load_rotation(&mut tag, [f32::from(facing & 3) * 90.0, pitch]);
         let id = commit_next_entity_id(&mut self.server.next_entity);
         let (random, uuid) = with_constructor_random_and_uuid(uuid);
         let mut painting = sunrise_sim::entities::Painting {
@@ -1541,6 +1561,16 @@ impl crate::game::ServerGame<'_> {
         let bounds = other
             .display_marker_or_interaction_bounds()
             .unwrap_or(Aabb::new(other.position, other.position));
+        let position = other.position;
+        let bounds = match other.knot_check {
+            Some(_) => {
+                let block = BlockPos::containing(position);
+                sunrise_gameplay_common::game::pick_entity_common::knot_bounds([
+                    block.x, block.y, block.z,
+                ])
+            }
+            None => Aabb::new(position, position),
+        };
         let raw = self.prepare_remembered(lp, id, uuid, tag);
         let key = self.admit_loaded_raw(
             lp,
@@ -1725,6 +1755,9 @@ impl crate::game::ServerGame<'_> {
             .and_then(|key| lp.common.lv.store.raw(key))
             .cloned()
             .unwrap_or_else(|| Tag::Compound(Default::default()));
+        if let Some(base) = key.and_then(|key| lp.common.lv.store.base(key)) {
+            write_live_pose(base, &mut tag);
+        }
         let marker = matches!(o.kind.as_str(), "minecraft:marker" | "marker");
         if marker || o.interaction.is_some() {
             if !marker {
@@ -1778,7 +1811,11 @@ impl crate::game::ServerGame<'_> {
             );
         }
         // LeashFenceKnotEntity still writes the common fields of Entity.saveWithoutId, which its own save leaves out.
+        // Nor does it save the block it stands on.
         if o.kind == "minecraft:leash_knot" {
+            if let Tag::Compound(fields) = &mut tag {
+                fields.remove_str("block_pos");
+            }
             entity_nbt::fill_common_defaults(&mut tag);
         }
         with_raw(tag, None) // Entity.saveWithoutId's flags, as booleans.
@@ -2696,19 +2733,28 @@ impl crate::game::ServerGame<'_> {
                 self.common.res.items(),
                 with_id,
             ),
-            Family::ItemFrame => entity_nbt::item_frame_to_nbt(
-                bodies.item_frames.get(key)?,
-                uuid,
-                raw,
-                self.common.res.items(),
-            ),
-            Family::Painting => entity_nbt::painting_to_nbt(bodies.paintings.get(key)?, uuid, raw),
-            Family::Cushion => entity_nbt::cushion_to_nbt(bodies.cushions.get(key)?, base, raw),
+            Family::ItemFrame => {
+                let frame = bodies.item_frames.get(key)?;
+                let items = self.common.res.items();
+                let mut tag = entity_nbt::item_frame_to_nbt(frame, uuid, raw, items);
+                write_live_pose(base, &mut tag);
+                tag
+            }
+            Family::Painting => {
+                let mut tag = entity_nbt::painting_to_nbt(bodies.paintings.get(key)?, uuid, raw);
+                write_live_pose(base, &mut tag);
+                tag
+            }
+            Family::Cushion => {
+                let mut tag = entity_nbt::cushion_to_nbt(bodies.cushions.get(key)?, base, raw);
+                write_live_pose(base, &mut tag);
+                tag
+            }
             Family::Crystal => self.crystal_nbt(lp, bodies.crystals.get(key)?),
             Family::Fangs => self.fangs_to_nbt(lp, key, uuid)?,
             Family::OminousSpawner => {
                 let s = bodies.ominous_spawners.get(key)?;
-                entity_nbt::ominous_item_spawner_to_nbt(
+                let mut tag = entity_nbt::ominous_item_spawner_to_nbt(
                     &s.item,
                     at,
                     s.spawn_item_after,
@@ -2716,12 +2762,16 @@ impl crate::game::ServerGame<'_> {
                     uuid,
                     s.raw.as_deref(),
                     self.common.res.items(),
-                )
+                );
+                write_live_pose(base, &mut tag);
+                tag
             }
             // A dragon's own breath carries no potion and is not written.
             Family::Cloud => {
                 let cloud = bodies.clouds.get(key).filter(|c| c.potion.is_some())?;
-                area_effect_cloud_to_nbt(cloud, uuid, raw)
+                let mut tag = area_effect_cloud_to_nbt(cloud, uuid, raw);
+                write_live_pose(base, &mut tag);
+                tag
             }
             Family::Dragon => {
                 let anon = anon_raw(&lp.common.lv.persist, "minecraft:ender_dragon", at);
