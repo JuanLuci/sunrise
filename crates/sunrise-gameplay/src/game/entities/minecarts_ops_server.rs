@@ -344,16 +344,23 @@ impl ServerGame<'_> {
         kind: CartKind,
         id: u32,
     ) -> ItemStack {
-        let mut stack = ItemStack::new(kind.item(), 1);
+        self.vehicle_drop(lp, kind.item(), id)
+    }
+
+    /// `item` with the custom name of the vehicle `id`, a cart or a boat.
+    pub(in crate::game) fn vehicle_drop(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        item: &str,
+        id: u32,
+    ) -> ItemStack {
+        let mut stack = ItemStack::new(item, 1);
         if let Some(name) = self
             .common
             .persist_raw(&lp.common, id)
             .and_then(|raw| raw.get("CustomName"))
         {
-            let text = sunrise_sim::entity_nbt::name_text(name);
-            stack.data_mut().custom_name = Some(sunrise_game_data::scoreboard::component_tag(
-                &text.component(),
-            ));
+            stack.data_mut().custom_name = Some(item_name(name));
         }
         stack
     }
@@ -486,4 +493,37 @@ impl ServerGame<'_> {
     }
 }
 
+/// A vehicle's name as the item it drops holds it: written out again by the component's codec, or as it
+/// was when that refuses it.
+fn item_name(name: &sunrise_core::nbt::Tag) -> sunrise_core::nbt::Tag {
+    sunrise_world::component_value::source::recoded_component_tag("minecraft:custom_name", name)
+        .unwrap_or_else(|error| {
+            log::warn!("The name of a broken vehicle is not a text component: {error}");
+            name.clone()
+        })
+}
+
 use sunrise_gameplay_common::game::minecarts::CartDismountGameExt as _;
+
+#[cfg(test)]
+mod name_tests {
+    use super::item_name;
+    use sunrise_core::nbt::{Tag, parse_snbt};
+
+    #[test]
+    fn a_vehicles_name_keeps_its_style_and_the_types_of_its_numbers() {
+        let read = |snbt: &str| parse_snbt(snbt).unwrap().0;
+        for same in [
+            r#"{text:"Fer",color:"red",italic:0b,extra:[{text:"ry",bold:1b}]}"#,
+            r#"{translate:"%s %s %s",with:[5b,7L,1.5d]}"#,
+        ] {
+            assert_eq!(item_name(&read(same)), read(same), "{same}");
+        }
+        assert_eq!(
+            item_name(&read(r#"{text:"Ferry"}"#)),
+            Tag::String("Ferry".into())
+        );
+        // Not a text: kept as it is.
+        assert_eq!(item_name(&read("{colour:3}")), read("{colour:3}"));
+    }
+}

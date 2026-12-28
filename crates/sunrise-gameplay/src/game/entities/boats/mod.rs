@@ -6,7 +6,6 @@ use super::actors::ActorRef;
 use super::boat_leads::boat_key_by_id;
 use crate::game::deflect::with_flag;
 use crate::game::server_side::lan_entities::commit_next_entity_id;
-use std::sync::Arc;
 use sunrise_core::nbt::Tag;
 use sunrise_core::{
     geometry::{Aabb, Vec3},
@@ -1401,6 +1400,8 @@ impl crate::game::ServerGame<'_> {
         let at = lp.common.lv.store.base(key)?.position().components();
         if destroyed {
             self.native_vehicle_destroy(lp, "boat", at);
+            // The name goes with the row the kill takes.
+            let drop = self.vehicle_drop(lp, item.as_str(), id);
             let hooked_away = boat_row(lp, key).is_none();
             let killed = !hooked_away && self.kill_vehicle_object(lp, target);
             if hooked_away || killed {
@@ -1421,17 +1422,7 @@ impl crate::game::ServerGame<'_> {
                     .rules
                     .bool_at(sunrise_game_data::gamerules::vanilla::ENTITY_DROPS)
             {
-                self.spawn_item_own(
-                    lp,
-                    ItemStack {
-                        item: Arc::from(item.as_str()),
-                        count: 1,
-                        damage: 0,
-                        extra: None,
-                    },
-                    at,
-                    10,
-                );
+                self.spawn_item_own(lp, drop, at, 10);
                 // AbstractChestBoat.destroy: `chestVehicleDestroyed` drops the emptied chest again, which only draws each slot's spot.
                 if slots != 0 {
                     self.drop_vehicle_contents(lp, at, &vec![None; slots]);
