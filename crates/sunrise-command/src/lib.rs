@@ -10,6 +10,7 @@ pub mod block;
 pub mod codec;
 pub mod component;
 pub mod item;
+pub mod item_tests;
 pub mod network;
 pub mod packrat;
 pub mod selector;
