@@ -500,6 +500,7 @@ pub trait BlockItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
         self.load_block_name(&mut lp.common, key, &entity, &placed);
         lp.common.lv.world.block_entities.insert(key, entity);
+        lp.common.lv.world.set_block_lock(key, &placed);
         Some(custom_data_loaded)
     }
 }
