@@ -634,7 +634,10 @@ fn string_value(t: &Tag) -> Result<Value> {
     };
     Ok(Value::String(s.0.clone()))
 }
-fn unit(_: &Tag) -> Result<Value> {
+fn unit(t: &Tag) -> Result<Value> {
+    if !matches!(t, Tag::Compound(_)) {
+        return Err("not a map".into());
+    }
     Ok(Value::Map(vec![]))
 }
 fn effect_details(t: &Tag, with_id: bool) -> Result<Value> {
@@ -1147,6 +1150,18 @@ pub fn from_component_tag_with(id: &str, t: &Tag, is_native: fn(&str) -> bool) -
             ..Source::SAVED
         },
     )
+}
+/// A built-in component decoded and encoded again by its own codec: number types, namespaces and omitted defaults as saved. Consume effects of other namespaces keep their fields.
+pub fn recoded_component_tag(id: &str, t: &Tag) -> Result<Tag> {
+    component_tag(
+        &identifier(id)?,
+        t,
+        Source {
+            effects: EffectSource::Preserve,
+            ..Source::SAVED
+        },
+    )?
+    .tag(super::Projection::Codec)
 }
 /// Datafix output represents native stacks, whose template counts are not bounded by CODEC.
 pub fn from_upgraded_component_tag(id: &str, t: &Tag) -> Result<Value> {
