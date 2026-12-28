@@ -462,30 +462,33 @@ pub(super) fn apply<I: LootItems>(
             let edit = items.edit(&mut stack);
             for (id, change) in components.iter() {
                 let id = id.as_str();
-                let tag = match change {
+                let mut decoded = match change {
                     ComponentEdit::Remove => {
                         remove_component(edit, id);
                         continue;
                     }
-                    ComponentEdit::Mod(tag) => Some(tag.clone()),
-                    ComponentEdit::Vanilla(Value::Null) => None,
-                    ComponentEdit::Vanilla(value) => {
-                        let decoded = if id == CUSTOM_DATA && value.is_string() {
-                            nbt_predicate_tag(value).ok_or_else(|| {
-                                LootError::Effect("set_components: custom_data is not SNBT".into())
-                            })?
-                        } else {
-                            json_tag("set_components", value)?
-                        };
-                        if !edit.accepts_component(id, &decoded) {
-                            return Err(LootError::Effect(format!(
-                                "set_components: {id} refuses this value shape"
-                            )));
-                        }
-                        Some(decoded)
+                    ComponentEdit::Mod(tag) => {
+                        put_component(edit, id, Some(tag.clone()));
+                        continue;
                     }
+                    ComponentEdit::Vanilla(Value::Null) => {
+                        put_component(edit, id, None);
+                        continue;
+                    }
+                    ComponentEdit::Typed(tag) => tag.clone(),
+                    ComponentEdit::Vanilla(value) => json_tag("set_components", value)?,
                 };
-                put_component(edit, id, tag);
+                if crate::custom_data::reads_text(id) {
+                    decoded = crate::custom_data::decode(decoded).map_err(|error| {
+                        LootError::Effect(format!("set_components: {id}: {error}"))
+                    })?;
+                }
+                if !edit.accepts_component(id, &decoded) {
+                    return Err(LootError::Effect(format!(
+                        "set_components: {id} refuses this value shape"
+                    )));
+                }
+                put_component(edit, id, Some(decoded));
             }
         }
         FunctionBody::SetCustomData { tag } => {

@@ -686,13 +686,13 @@ impl crate::game::ServerGame<'_> {
             &Patch::new(patch),
         ))
     }
-    pub(in crate::game) fn parse_inline_item_modifier(raw: &str) -> R<serde_json::Value> {
+    pub(in crate::game) fn parse_inline_item_modifier(raw: &str) -> R<(serde_json::Value, Tag)> {
         let (tag, _) =
             sunrise_core::nbt::parse_snbt(raw).map_err(|e| err("argument.nbt.invalid", &[&e]))?;
-        let value = sunrise_game_data::scoreboard::tag_to_json(&tag);
+        let value = sunrise_game_data::scoreboard::codec_tag_to_json(&tag);
         sunrise_world::loot::validate_item_modifier(&value)
             .map_err(|e| err("argument.nbt.invalid", &[&e]))?;
-        Ok(value)
+        Ok((value, tag))
     }
     /// `if items` and `if slots`: how many items match / how many slots.
     pub(in crate::game::server_side) fn condition_items(
@@ -981,7 +981,7 @@ pub(in crate::game) mod transient_modifier_tests {
         let message = format!("{error:?}");
         assert!(message.contains("minecraft:creative_slot_lock"));
         assert!(message.contains("not a persistent component"));
-        let accepted = crate::game::ServerGame::parse_inline_item_modifier(
+        let (accepted, _) = crate::game::ServerGame::parse_inline_item_modifier(
             r#"[{type:"minecraft:copy_components",source:"block_entity",include:["minecraft:additional_trade_cost"]},{type:"minecraft:set_custom_data",tag:{components:{"minecraft:map_post_processing":"opaque"}}}]"#,
         ).unwrap();
         assert_eq!(accepted.as_array().unwrap().len(), 2);
