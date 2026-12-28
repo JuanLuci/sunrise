@@ -356,7 +356,12 @@ pub struct DataPacks {
     source: ResourceSource,
     /// The index in `layers` each copy of `source`'s stack of a name came from.
     owners: BTreeMap<String, Vec<usize>>, // LOOKUP
+    /// The names of the vanilla layer that a `filter` above it hides.
+    hidden: std::collections::BTreeSet<String>, // LOOKUP
 }
+
+/// The id of the game's own layer.
+const VANILLA: &str = "vanilla";
 
 impl Default for DataPacks {
     fn default() -> Self {
@@ -374,20 +379,26 @@ impl DataPacks {
     pub fn new(layers: &[&DataPack]) -> Self {
         let mut copies: BTreeMap<String, Vec<(usize, crate::resource_source::Resource)>> = // LOOKUP
             BTreeMap::new();
+        let vanilla = layers.iter().position(|pack| pack.id == VANILLA);
+        let mut hidden = std::collections::BTreeSet::new(); // LOOKUP
         for (index, pack) in layers.iter().enumerate() {
             if !pack.filter.is_empty() {
                 // ORDER-FREE: retain by name, order-free
-                copies.retain(|name, _| {
+                copies.retain(|name, found| {
                     let Some((namespace, path)) = name
                         .strip_prefix("data/")
                         .and_then(|rest| rest.split_once('/'))
                     else {
                         return true;
                     };
-                    !pack
+                    let kept = !pack
                         .filter
                         .iter()
-                        .any(|filter| filter.matches(namespace, path))
+                        .any(|filter| filter.matches(namespace, path));
+                    if !kept && found.iter().any(|(index, _)| Some(*index) == vanilla) {
+                        hidden.insert(name.clone());
+                    }
+                    kept
                 });
             }
             for name in pack.list("data/") {
@@ -421,6 +432,7 @@ impl DataPacks {
                 .collect(),
             source: ResourceSource::indexed_with_layers(files, stacks, None),
             owners,
+            hidden,
         }
     }
     /// Each layer's id and source, lowest first.
@@ -449,22 +461,27 @@ impl DataPacks {
     /// Table loaders already start with prepared vanilla data. Drop shadowed
     /// files, but replay a conflicting tag stack in full, clearing that
     /// prepared copy first so a lower replace cannot erase vanilla entries.
+    /// A tag that hides vanilla's by a `filter` clears the prepared copy too.
     fn table_stack(&self, id: &Identifier) -> Vec<(&str, crate::resource_source::Resource)> {
         let mut stack = self.stack(id);
-        if let Some(index) = stack.iter().position(|(layer, _)| *layer == "vanilla") {
-            if index > 0 && id.path().starts_with("tags/") {
-                stack.insert(
-                    0,
-                    (
-                        "vanilla",
-                        crate::resource_source::Resource::bytes(
-                            br#"{"replace":true,"values":[]}"#.to_vec(),
-                        ),
+        let tag = id.path().starts_with("tags/");
+        let vanilla = stack.iter().position(|(layer, _)| *layer == VANILLA);
+        let clear = match vanilla {
+            Some(index) => index > 0,
+            None => !self.hidden.is_empty() && self.hidden.contains(&Self::name(id)),
+        };
+        if tag && clear {
+            stack.insert(
+                0,
+                (
+                    VANILLA,
+                    crate::resource_source::Resource::bytes(
+                        br#"{"replace":true,"values":[]}"#.to_vec(),
                     ),
-                );
-            } else {
-                stack.drain(..=index);
-            }
+                ),
+            );
+        } else if let Some(index) = vanilla {
+            stack.drain(..=index);
         }
         stack
     }
@@ -1384,6 +1401,12 @@ impl DataStore {
                 }
             }
         }
+        // ORDER-FREE: sorted keys
+        for name in &data.hidden {
+            if let Some(id) = content_id(name) {
+                s.files.entry(id).or_default();
+            }
+        }
         // `tags` walks the whole tags tree, so a name can be listed by more than one kind:
         // handle every name once.
         let listed: std::collections::BTreeSet<Identifier> = // LOOKUP
@@ -2223,6 +2246,46 @@ mod tests {
             .collect();
         assert_eq!(ids, ["test:a/b", "test:pocket"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The tables start with the root's files: the names a filter hides reach them as ids without a
+    /// file, unless vanilla lies above the filter or another pack gives the file back.
+    #[test]
+    fn a_filter_above_vanilla_hides_the_roots_own_files() {
+        let predicate = ("data/minecraft/predicate/a.json", "{}");
+        let tag = ("data/minecraft/tags/item/t.json", r#"{"values":["stone"]}"#);
+        let vanilla = memory_pack("vanilla", &[predicate, tag]);
+        let meta = serde_json::json!({"filter": {"block": [
+            {"namespace": "minecraft", "path": "predicate/a|tags/item/t"}
+        ]}});
+        let filter = memory_pack("filter", &[]).with_filter(filter_of(&meta));
+        let back = memory_pack("back", &[predicate, tag]);
+        let files = |layers: &[&DataPack]| DataStore::load(&DataPacks::new(layers)).files;
+        let ids = ["predicate/minecraft:a", "tags/minecraft:item/t"];
+
+        let hidden = files(&[&vanilla, &filter]);
+        for id in ids {
+            assert_eq!(hidden.get(id), Some(&Vec::new()), "{id}");
+        }
+        let list: Vec<_> = hidden.into_iter().collect(); // ORDER-FREE: read by name
+        let overlay = sunrise_world::loot::PackOverlay::new(&list);
+        assert_eq!(overlay.kind("predicate").count(), 0);
+        assert_eq!(
+            overlay.hidden("predicate").collect::<Vec<_>>(),
+            ["minecraft:a"]
+        );
+        assert_eq!(overlay.tag_kind("item").count(), 0);
+        assert_eq!(
+            overlay.hidden_tags("item").collect::<Vec<_>>(),
+            ["minecraft:t"]
+        );
+
+        assert!(files(&[&filter, &vanilla]).is_empty());
+
+        let given = files(&[&vanilla, &filter, &back]);
+        assert_eq!(given[ids[0]], [predicate.1.as_bytes()]);
+        let cleared = br#"{"replace":true,"values":[]}"#.to_vec();
+        assert_eq!(given[ids[1]], [cleared, tag.1.as_bytes().to_vec()]);
     }
 
     #[test]

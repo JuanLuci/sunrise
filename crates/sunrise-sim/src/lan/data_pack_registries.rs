@@ -377,6 +377,12 @@ impl PackRegistryDefinitions {
                         .insert(id.to_owned(), error.clone());
                 }
             }
+            for id in overlay.hidden(kind) {
+                if let Ok(id) = Identifier::parse(id) {
+                    let key = (id.namespace().to_owned(), id.path().to_owned());
+                    entries.entry(key).or_insert(None);
+                }
+            }
             for (id, files) in overlay.kind(kind) {
                 if errors
                     .get(registry)
@@ -1199,6 +1205,10 @@ pub(super) fn bind_registry_tags<T: Clone + Ord>(
                 .or_default()
                 .push(bytes);
         }
+    }
+    for id in overlay.hidden_tags(kind) {
+        let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", &id));
+        files.remove(&(format!("{path}.json"), namespace.to_owned()));
     }
     for (id, versions) in overlay.tag_kind(kind) {
         let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", &id));

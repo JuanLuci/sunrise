@@ -482,6 +482,12 @@ impl Trades {
         // resource per id), then `neoforge:conditions` runs on each winning
         // entry (`RegistryDataLoader` / `ConditionalOps`). Tags bind through
         // the one tag loader below and ignore conditions (`TagLoader.load`).
+        for id in overlay.hidden("villager_trade") {
+            trades.remove(id);
+        }
+        for id in overlay.hidden("trade_set") {
+            sets.remove(id);
+        }
         for (id, files) in overlay.kind("villager_trade") {
             if let Ok(v) = serde_json::from_slice(PackOverlay::top(files)) {
                 trades.insert(id.to_owned(), v);

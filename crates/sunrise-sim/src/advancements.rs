@@ -378,9 +378,7 @@ impl Tree {
         generation: Arc<LootGeneration>,
         sources: &dyn GenerationSources,
     ) -> Arc<Tree> {
-        if overlay.kind("advancement").next().is_some()
-            || overlay.kind("predicate").next().is_some()
-        {
+        if overlay.changes("advancement") || overlay.changes("predicate") {
             return Arc::new(Tree::load_with(data, overlay, generation, sources));
         }
         type TreeKey = (
@@ -478,6 +476,9 @@ impl Tree {
                     }
                 }
             }
+        }
+        for id in overlay.hidden("advancement") {
+            json.remove(id);
         }
         for (id, files) in overlay.kind("advancement") {
             match serde_json::from_slice::<Value>(sunrise_world::loot::PackOverlay::top(files)) {
