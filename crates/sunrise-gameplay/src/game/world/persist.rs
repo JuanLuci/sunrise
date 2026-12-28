@@ -1538,7 +1538,9 @@ impl crate::game::ServerGame<'_> {
         };
         commit_decoded_entity_id(&mut self.server.next_entity, id);
         let (random, uuid) = with_constructor_random_and_uuid(entity_nbt::uuid(&tag));
-        let position = other.position;
+        let bounds = other
+            .display_marker_or_interaction_bounds()
+            .unwrap_or(Aabb::new(other.position, other.position));
         let raw = self.prepare_remembered(lp, id, uuid, tag);
         let key = self.admit_loaded_raw(
             lp,
@@ -1547,7 +1549,7 @@ impl crate::game::ServerGame<'_> {
             kind,
             uuid,
             Some(random),
-            Aabb::new(position, position),
+            bounds,
             &[],
             |b| &mut b.others,
             other,
