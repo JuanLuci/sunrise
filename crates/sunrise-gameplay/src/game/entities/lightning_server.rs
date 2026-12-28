@@ -736,6 +736,7 @@ impl crate::game::ServerGame<'_> {
             kept.insert("Team".into(), team.clone());
         }
         self.remember(lp, id, Some(uuid), Tag::Compound(kept));
+        self.restore_portal_cooldown(lp, id, &tag);
         let position = base.position();
         crate::game::server_side::entity_io::admit_loaded_body(
             self,
