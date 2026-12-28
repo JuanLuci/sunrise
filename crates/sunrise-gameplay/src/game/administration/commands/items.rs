@@ -1001,6 +1001,9 @@ mod enchantment_predicate_tests;
 #[cfg(test)]
 mod equipment_slot_access_tests;
 
+#[cfg(test)]
+mod registered_component_predicate_tests;
+
 use sunrise_gameplay_common::game::tables::GameItems as _;
 
 use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt1 as _;
