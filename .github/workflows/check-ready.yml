@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        branch: [chested-items-empty]
+        branch: [refused-menu-closes-window, named-boat-drop]
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
