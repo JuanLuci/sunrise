@@ -900,7 +900,7 @@ pub struct Items {
     pub enchantments: Arc<crate::enchant::Enchantments>,
 }
 /// Rows of the catalog's own registries for its first loot bind; the server rebinds with live rows.
-struct CatalogSources {
+pub struct CatalogSources {
     rows: [FxHashMap<String, u32>; 4], // LOOKUP
     block_tags: FxHashSet<String>,     // LOOKUP
     instruments: Arc<HashMap<String, Instrument>>,
@@ -909,7 +909,45 @@ struct CatalogSources {
 }
 
 impl CatalogSources {
-    fn of(items: &Items) -> Self {
+    /// The rows and the item tags of `items`, for loot that runs without a server's own generation.
+    pub fn tag_generation(&self, items: &Items) -> sunrise_game_data::tags::TagGeneration {
+        use sunrise_game_data::tags::{RegistrySource, TagGeneration, TagSources};
+        let parse = |id: &str| Identifier::parse(id).ok();
+        let item = RegistrySource {
+            ids: items
+                .registry_order
+                .iter()
+                .filter_map(|id| parse(id))
+                .collect(),
+            tags: items
+                .item_tag_order
+                .iter() // ORDER-FREE: each tag is bound by its own name
+                .filter_map(|(tag, ids)| {
+                    Some((parse(tag)?, ids.iter().filter_map(|id| parse(id)).collect()))
+                })
+                .collect(),
+        };
+        let registries = self.rows.iter().zip(0..); // ORDER-FREE: each registry brings its own number
+        let rows = registries.flat_map(|(rows, registry)| {
+            rows.iter() // ORDER-FREE: each id brings its own row
+                .map(move |(id, row)| {
+                    (
+                        sunrise_world::rows::RowRegistry(registry),
+                        id.as_str(),
+                        *row,
+                    )
+                })
+        });
+        TagGeneration::bind_with_rows(
+            rows,
+            &TagSources {
+                item,
+                ..TagSources::default()
+            },
+        )
+    }
+
+    pub fn of(items: &Items) -> Self {
         let ordered = |ids: Vec<&str>| {
             ids.into_iter()
                 .enumerate()

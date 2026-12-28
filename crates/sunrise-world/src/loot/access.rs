@@ -368,13 +368,21 @@ pub trait LootItems {
         _c: &Self::Candidate,
         _options: Option<&HolderSetNode>,
         _only_compatible: bool,
-    ) -> Result<Vec<(String, i32, i32)>, LootError> {
+    ) -> Result<Vec<(Arc<str>, i32, i32)>, LootError> {
         Err(LootError::Effect(
             "random_enchant_options is not supplied".into(),
         ))
     }
     fn stack_components(&self, _s: &dyn LootStackAccess) -> Result<Compound, LootError> {
         Err(LootError::Effect("stack_components is not supplied".into()))
+    }
+    /// `stack_components`, of which only `names` are read.
+    fn stack_components_named(
+        &self,
+        s: &dyn LootStackAccess,
+        _names: &[Box<str>],
+    ) -> Result<Compound, LootError> {
+        self.stack_components(s)
     }
     /// The effects of `potion`: each one with its duration and amplifier.
     fn potion_effects(&self, _potion: &str) -> Vec<(String, i32, i32)> {

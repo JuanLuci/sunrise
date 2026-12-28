@@ -2245,12 +2245,12 @@ mod tests {
                 >= 10
         );
         // Trades: every profession level set yields offers.
+        let loot = crate::merchant::DetachedLoot::new(&items, &data.trades, [0.0; 3]).unwrap();
         let ctx = crate::merchant::TradeContext {
             items: &items,
             enchantments: e,
             variant: "minecraft:plains",
-            origin: [0.0; 3],
-            maps: None,
+            loot: &loot,
         };
         for p in crate::mobs::villager::profession_table()
             .entries()

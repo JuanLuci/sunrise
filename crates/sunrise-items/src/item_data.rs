@@ -2432,6 +2432,25 @@ pub fn effective_components(
     )
 }
 
+/// The `names` of `effective_components`, without a copy of the others.
+pub fn effective_components_named(
+    stack: &ItemStack,
+    items: &crate::items::Items,
+    names: &[Box<str>],
+) -> sunrise_core::nbt::Compound {
+    let prototype = items.component_defaults.get(stack.item.as_ref());
+    let own = names.iter().filter_map(|name| {
+        let value = prototype?.get_str(name)?;
+        Some(((&**name).into(), value.clone()))
+    });
+    let patch = encode_persistent_components(stack, true, &|id| {
+        names
+            .iter()
+            .any(|name| **name == *id || name.strip_prefix("minecraft:") == Some(id))
+    });
+    sunrise_world::loot::copy::components_with_patch(Some(&own.collect()), patch.as_ref())
+}
+
 /// Encode the persistable extra patch for a snapshot whose typed scalar already carries damage.
 pub fn encode_extra_components(stack: &ItemStack) -> Option<Tag> {
     encode_extra_components_matching(stack, |_| true)

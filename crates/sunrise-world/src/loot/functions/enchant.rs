@@ -97,7 +97,7 @@ pub(super) fn apply<I: LootItems>(
                 if items.edit(&mut stack).item_id() == BOOK {
                     stack = fresh_enchanted_book(items)?;
                 }
-                upgrade(items.edit(&mut stack), id.clone(), level);
+                upgrade(items.edit(&mut stack), id.to_string(), level);
                 if *include_additional_cost_component
                     && cx
                         .ops
