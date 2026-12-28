@@ -3,6 +3,8 @@ mod entity_type_tags;
 #[path = "ingredient_defaults.rs"]
 pub(crate) mod ingredient_defaults;
 pub use entity_type_tags::EntityTypeTags;
+mod predicate_names;
+pub use predicate_names::PredicateNames;
 #[path = "loot_query.rs"]
 mod loot_query;
 use crate::{Result, blocks::BlockFacts};
@@ -885,6 +887,8 @@ pub struct Items {
     pub damage_type_tag_order: Arc<HashMap<String, Vec<String>>>,
     /// World clock tags in `TagLoader` order (`world_clock`).
     pub world_clock_tag_order: Arc<HashMap<String, Vec<String>>>,
+    /// The other names an item predicate reads, once a world has bound them.
+    pub predicate_names: Option<Arc<PredicateNames>>,
     pub entity_type_tags: Arc<EntityTypeTags>,
     /// The bound `game_event` tags (`GameEventTags`), which the vibration listeners read.
     pub game_event_tags: Arc<HashMap<String, HashSet<String>>>,
@@ -1026,6 +1030,7 @@ impl Default for Items {
             potion_tag_order: Default::default(),
             damage_type_tag_order: Default::default(),
             world_clock_tag_order: Default::default(),
+            predicate_names: None,
             entity_type_tags: Default::default(),
             game_event_tags: Default::default(),
             loot_generation: sunrise_world::loot::default_generation(),
@@ -1111,6 +1116,7 @@ impl Items {
             potion_tag_order: Arc::clone(&self.potion_tag_order),
             damage_type_tag_order: Arc::clone(&self.damage_type_tag_order),
             world_clock_tag_order: Arc::clone(&self.world_clock_tag_order),
+            predicate_names: self.predicate_names.clone(),
             entity_type_tags: Arc::clone(&self.entity_type_tags),
             game_event_tags: Arc::clone(&self.game_event_tags),
             loot_generation: Arc::clone(&self.loot_generation),

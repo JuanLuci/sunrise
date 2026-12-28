@@ -31,7 +31,7 @@ use sunrise_gameplay_common::game::{CommonGame, CommonLevel, Dim, WorldTables};
 use sunrise_items::LootCandidate;
 use sunrise_items::enchant::Enchantments;
 use sunrise_items::equipment::{BODY, SADDLE};
-use sunrise_items::items::{ItemStack, Items};
+use sunrise_items::items::{ItemStack, Items, PredicateNames};
 use sunrise_items::loot_caps::{ItemCaps, ItemRegistries, SequencePool, stack_candidate};
 use sunrise_items::random_sequences::RandomSequences;
 use sunrise_level::biome::Biomes;
@@ -77,6 +77,7 @@ struct LoadedRegistries {
     structure_tags: FxHashSet<String>,   // LOOKUP
     potion_tags: FxHashSet<String>,      // LOOKUP
     world_clock_tags: FxHashSet<String>, // LOOKUP
+    predicate_names: Option<Arc<PredicateNames>>,
 }
 
 impl LoadedRegistries {
@@ -90,6 +91,7 @@ impl LoadedRegistries {
             structure_tags: items.structure_tag_order.keys().cloned().collect(),
             potion_tags: items.potion_tag_order.keys().cloned().collect(),
             world_clock_tags: items.world_clock_tag_order.keys().cloned().collect(),
+            predicate_names: items.predicate_names.clone(),
         }
     }
 
@@ -108,7 +110,10 @@ impl LoadedRegistries {
             RegistryKind::Instrument => self.instruments.contains(id),
             RegistryKind::JukeboxSong => self.songs.contains(id),
             RegistryKind::TrimMaterial | RegistryKind::TrimPattern | RegistryKind::VillagerType => {
-                prepared() || is_pack_name(id)
+                self.predicate_names
+                    .as_ref()
+                    .and_then(|names| names.has_id(bare_name(registry), id))
+                    .unwrap_or_else(|| prepared() || is_pack_name(id))
             }
             // The prepared report holds vanilla's types; a mod's register at startup.
             RegistryKind::DataComponentType => {
@@ -120,6 +125,11 @@ impl LoadedRegistries {
 
     fn has_tag(&self, registry: RegistryKind, tag: &Identifier) -> bool {
         let tag = tag.as_str();
+        if let Some(names) = &self.predicate_names
+            && PredicateNames::REGISTRIES.contains(&bare_name(registry))
+        {
+            return names.has_tag(bare_name(registry), tag);
+        }
         match registry {
             RegistryKind::Enchantment => self.enchantments.tags.contains_key(tag),
             RegistryKind::Instrument => self.instrument_tags.contains(tag),
@@ -143,6 +153,11 @@ impl LoadedRegistries {
 /// vanilla's names alone, is all there is: a table that names another one still loads.
 fn is_pack_name(id: &str) -> bool {
     !id.starts_with("minecraft:")
+}
+
+fn bare_name(registry: RegistryKind) -> &'static str {
+    let name = registry_name(registry);
+    name.strip_prefix("minecraft:").unwrap_or(name)
 }
 
 fn registry_name(registry: RegistryKind) -> &'static str {

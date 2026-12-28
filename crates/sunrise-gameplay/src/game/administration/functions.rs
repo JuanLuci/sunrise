@@ -444,6 +444,7 @@ impl crate::game::ServerGame<'_> {
             store.slot_sources = copy(tables.loot.slot_sources());
         }
         self.sync_enchantment_registries();
+        self.sync_pack_registries();
         // A function's `loot ... loot <id>` names the reloaded packs' tables.
         self.sync_loot_table_ids();
         // `ReloadableServerRegistries.reload` binds the packs' tags before
