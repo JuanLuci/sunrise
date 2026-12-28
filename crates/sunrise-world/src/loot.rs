@@ -6,6 +6,7 @@ pub mod conditions;
 pub mod eval;
 pub mod functions;
 pub mod global_modifiers;
+pub mod item_predicates;
 pub mod kinds;
 mod location;
 mod luck;
@@ -278,8 +279,6 @@ mod loot_conditions;
 use loot_conditions::overlay_map;
 #[path = "loot_copy.rs"]
 pub mod copy;
-#[path = "loot_item_predicates.rs"]
-pub mod item_predicates;
 mod predicates;
 pub use predicates::load_predicates;
 
