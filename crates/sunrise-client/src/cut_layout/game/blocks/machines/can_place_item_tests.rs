@@ -160,7 +160,7 @@ fn source(
         .lv
         .world
         .block_entities
-        .insert(ABOVE, BlockEntity::Chest(items));
+        .insert(ABOVE, BlockEntity::Chest(items.into()));
     state
 }
 

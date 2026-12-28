@@ -172,10 +172,10 @@ fn keeps_block_entity<'a>(
     if behaviours.block(old) == behaviours.block(new) || !block_entity_block(facts, new) {
         return true;
     }
-    let (own, name) = (&facts.get(old).name, &facts.get(new).name);
+    let name = &facts.get(new).name;
     let pos = (x, y, z);
     if viewed.world.block_entities.contains_key(&pos) {
-        return viewed.world.block_entities.fits_at(&pos, own, name);
+        return viewed.world.block_entities.fits_at(&pos, name);
     }
     // One placed since, with no data sent, is made for the block the travel finds.
     viewed

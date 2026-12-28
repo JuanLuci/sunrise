@@ -89,31 +89,24 @@ impl ServerGame<'_> {
             (lp.common.lv.world.edit_runs(&runs, matches, track), None)
         };
         // The block entities the new blocks bring, as `native_set_block` makes them (a mod block's own,
-        // included), in the order `replace_block_entities` takes them: the positions needing a fresh entity.
+        // included).
         let resources = Arc::clone(&self.common.res);
         let facts = resources.facts();
         let behaviours = resources.behaviours();
         let name = |s: u32| facts.get(BlockStateId(s)).name.clone();
-        let keeps = |old: u32, new: u32| {
-            behaviours.keeps_block_entity(BlockStateId(old), BlockStateId(new))
-        };
-        let stays = |world: &World, pos, old, new| {
-            world.keeps_block_entity_at(behaviours, pos, BlockStateId(old), BlockStateId(new))
-        };
-        let wanted: Vec<BlockStateId> = out
-            .tracked
-            .iter()
-            .filter(|&&(pos, old, new)| !stays(&lp.common.lv.world, pos, old, new))
-            .map(|&(_, _, new)| BlockStateId(new))
-            .collect();
-        let mut made =
-            make_block_entities(&wanted, |state| self.new_block_entity_for_state(lp, *state))
-                .into_iter();
+        let outcomes = decide_block_entities(
+            &mut (&mut *self, &mut *lp),
+            &out.tracked,
+            name,
+            |old, new| behaviours.keeps_block_entity(BlockStateId(old), BlockStateId(new)),
+            |(_, lp), pos, name| lp.common.lv.world.block_entities.fits_at(&pos, name),
+            |(game, lp), state| game.new_block_entity_for_state(lp, BlockStateId(state)),
+        );
         if publication.is_some() {
             // Keep the original row, including absence, before the strict writer creates or
             // removes a resident. Keep its drops suppressed just as in an immediate bulk edit.
-            for &(pos, old, new) in &out.tracked {
-                if !stays(&lp.common.lv.world, pos, old, new) {
+            for (&(pos, ..), outcome) in out.tracked.iter().zip(&outcomes) {
+                if matches!(outcome, Outcome::Replaced(_)) {
                     self.journal_block_entity(lp, pos);
                 }
             }
@@ -122,9 +115,8 @@ impl ServerGame<'_> {
             &mut lp.common.lv.world,
             &self.common.level_data,
             &out.tracked,
+            outcomes,
             name,
-            keeps,
-            |_| made.next().flatten(),
             publication.as_ref().map(|_| &mut steps),
         );
         if let Some(publication) = publication {
@@ -233,47 +225,72 @@ fn resolve_runs(
     Ok(runs)
 }
 
-/// What `fill ... strict` does for the block entities and the watched blocks
-/// of `tracked`'s changes: the watched writes recorded, the block entities
-/// told of their new state, and where a different block replaced the block,
-/// its block entity removed (as `place_state` does) and `new_entity(name)`'s,
-/// if any, put in its place. Returns the positions where another block
-/// replaced the block and its block entity (a jukebox there stops).
-/// A block entity for each new block, in order: made for each position, as vanilla calls
-/// `EntityBlock.newBlockEntity` for each (a mod's may number its instances). A block that makes none (stone) is
-/// asked once.
-fn make_block_entities<S: Eq + std::hash::Hash>(
-    states: &[S],
-    mut make: impl FnMut(&S) -> Option<BlockEntity>,
-) -> Vec<Option<BlockEntity>> {
-    let mut none: FxHashSet<&S> = FxHashSet::default(); // LOOKUP
-    states
-        .iter()
-        .map(|n| {
-            if none.contains(n) {
-                return None;
-            }
-            let entity = make(n);
-            if entity.is_none() {
-                none.insert(n);
-            }
-            entity
-        })
-        .collect()
+/// What one written cell does to the block entity at its position.
+enum Outcome {
+    Kept,
+    /// The one there goes, and the new block's own, if it has one, comes.
+    Replaced(Option<BlockEntity>),
 }
 
+/// The outcome of each write in `tracked`, in order, as `LevelChunk.setBlockState` decides it
+/// from the write's own transition: a position written twice is asked about what its earlier
+/// write left. `resident_fits` answers for the block entity in the level before the edit.
+/// Each replacement calls `make`, as vanilla calls `EntityBlock.newBlockEntity` for each (a
+/// mod's may number its instances); a state that makes none (stone) is asked once.
+fn decide_block_entities<C>(
+    cx: &mut C,
+    tracked: &[Tracked],
+    name: impl Fn(u32) -> Arc<str>,
+    keeps_block_entity: impl Fn(u32, u32) -> bool,
+    resident_fits: impl Fn(&C, (i32, i32, i32), &str) -> bool,
+    mut make: impl FnMut(&mut C, u32) -> Option<BlockEntity>,
+) -> Vec<Outcome> {
+    let mut none: FxHashSet<u32> = FxHashSet::default(); // LOOKUP
+    let mut latest: FxHashMap<(i32, i32, i32), usize> = FxHashMap::default(); // LOOKUP
+    let mut outcomes: Vec<Outcome> = Vec::with_capacity(tracked.len());
+    for &(pos, old, new) in tracked {
+        let kept = keeps_block_entity(old, new)
+            && match latest.get(&pos).map(|&at| &outcomes[at]) {
+                Some(Outcome::Replaced(entity)) => {
+                    entity.as_ref().is_some_and(|e| e.fits(&name(new)))
+                }
+                _ => resident_fits(cx, pos, &name(new)),
+            };
+        if kept {
+            outcomes.push(Outcome::Kept);
+            continue;
+        }
+        let entity = if none.contains(&new) {
+            None
+        } else {
+            make(cx, new)
+        };
+        if entity.is_none() {
+            none.insert(new);
+        }
+        latest.insert(pos, outcomes.len());
+        outcomes.push(Outcome::Replaced(entity));
+    }
+    outcomes
+}
+
+/// What `fill ... strict` does for the block entities and the watched blocks
+/// of `tracked`'s changes: the watched writes recorded, the block entities
+/// told of their new state, and each of `outcomes` ([`decide_block_entities`])
+/// carried out, a replaced one going as in `place_state`. Returns the positions
+/// where another block replaced the block and its block entity (a jukebox there
+/// stops).
 fn replace_block_entities(
     world: &mut World,
     level_data: &LevelData,
     tracked: &[Tracked],
+    outcomes: Vec<Outcome>,
     name: impl Fn(u32) -> Arc<str>,
-    keeps_block_entity: impl Fn(u32, u32) -> bool,
-    mut new_entity: impl FnMut(&str) -> Option<BlockEntity>,
     mut staged: Option<&mut StrictBlockSteps>,
 ) -> (Vec<[i32; 3]>, Vec<WatchedWrite>) {
     let mut replaced = Vec::new();
     let mut watched = Vec::new();
-    for &((x, y, z), old, new) in tracked {
+    for (&((x, y, z), old, new), outcome) in tracked.iter().zip(outcomes) {
         let pos = (x, y, z);
         let old_watched = level_data.sculk_watches(old);
         if old_watched || level_data.sculk_watches(new) {
@@ -287,29 +304,24 @@ fn replace_block_entities(
         if staged.is_none() {
             world.block_entities.state_changed(pos, old, new);
         }
-        let (was, now) = (name(old), name(new));
-        let kept = keeps_block_entity(old, new) && world.block_entities.fits_at(&pos, &was, &now);
-        if was != now && !kept {
+        let Outcome::Replaced(entity) = outcome else {
+            continue;
+        };
+        if name(old) != name(new) {
             replaced.push([x, y, z]);
         }
-        // LevelChunk.setBlockState: the entity at the position keeps its
-        // place only when `shouldChangedStateKeepBlockEntity` allows it and it
-        // is valid for the block now there (`BlockEntity.isValidBlockState`);
-        // a mismatched or missing one makes way for the block's own.
-        if !kept {
-            let step = staged.as_deref_mut().and_then(|steps| steps.get_mut(&pos));
-            world.block_entities.remove(&pos);
-            if step.is_some() {
-                world.block_names.remove(&pos);
-                world.forget_block_entity_source_unmodified(pos);
-            }
-            let created_generation = new_entity(&now).and_then(|entity| {
-                world.block_entities.insert(pos, entity);
-                world.block_entities.generation(&pos)
-            });
-            if let Some(step) = step {
-                step.created_generation = created_generation;
-            }
+        let step = staged.as_deref_mut().and_then(|steps| steps.get_mut(&pos));
+        world.block_entities.remove(&pos);
+        if step.is_some() {
+            world.block_names.remove(&pos);
+            world.forget_block_entity_source_unmodified(pos);
+        }
+        let created_generation = entity.and_then(|entity| {
+            world.block_entities.insert(pos, entity);
+            world.block_entities.generation(&pos)
+        });
+        if let Some(step) = step {
+            step.created_generation = created_generation;
         }
     }
     (replaced, watched)
@@ -337,6 +349,31 @@ mod tests {
     use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::block_edits_common::{column_span, fill_column_blocks};
     use sunrise_level::chunk::{Chunk, LevelShape};
+
+    /// An immediate edit's block entity pass over `w`, with `make` naming the block it makes for.
+    fn replace(
+        w: &mut World,
+        tracked: &[Tracked],
+        name: impl Fn(u32) -> Arc<str>,
+        keeps_block_entity: impl Fn(u32, u32) -> bool,
+        make: impl Fn(&str) -> Option<BlockEntity>,
+    ) -> (Vec<[i32; 3]>, Vec<WatchedWrite>) {
+        let outcomes = decide_block_entities(
+            w,
+            tracked,
+            &name,
+            keeps_block_entity,
+            |w, pos, name| w.block_entities.fits_at(&pos, name),
+            |_, state| make(&name(state)),
+        );
+        replace_block_entities(w, &LevelData::default(), tracked, outcomes, &name, None)
+    }
+
+    fn mod_entity(id: String) -> Option<BlockEntity> {
+        Some(BlockEntity::Mod(Box::new(
+            sunrise_level::containers::ModBlockEntity::new(id, Default::default()),
+        )))
+    }
 
     #[test]
     #[ignore = "daily"]
@@ -786,14 +823,12 @@ mod tests {
             |s| s == 2,
         );
         assert_eq!(out.tracked, [((1, 5, 1), 2, 1)]);
-        let (replaced, watched) = replace_block_entities(
+        let (replaced, watched) = replace(
             &mut w,
-            &LevelData::default(),
             &out.tracked,
             names,
             |old, new| names(old) == names(new),
             BlockEntity::for_block,
-            None,
         );
         assert_eq!(replaced, [[1, 5, 1]]);
         assert!(watched.is_empty());
@@ -839,14 +874,12 @@ mod tests {
                 )))
             })
         };
-        replace_block_entities(
+        replace(
             &mut w,
-            &LevelData::default(),
             &out.tracked,
             names,
             |old, new| names(old) == names(new),
             made,
-            None,
         );
         assert!(w.block_entities.get(&(1, 5, 1)).is_none());
     }
@@ -875,14 +908,12 @@ mod tests {
                 )))
             })
         };
-        replace_block_entities(
+        replace(
             &mut w,
-            &LevelData::default(),
             &out.tracked,
             names,
             |old, new| names(old) == names(new),
             made,
-            None,
         );
         assert!(matches!(
             w.block_entities.get(&(3, 10, 3)),
@@ -898,10 +929,10 @@ mod tests {
     fn a_kept_block_entity_must_fit_its_block() {
         let sculk = BlockEntity::for_block("minecraft:sculk_sensor").expect("a sensor's");
         let chest = BlockEntity::for_block("minecraft:chest").expect("a chest's");
-        assert!(!sculk.fits("minecraft:sculk_sensor", "minecraft:stone"));
-        assert!(chest.fits("minecraft:chest", "minecraft:chest"));
+        assert!(!sculk.fits("minecraft:stone"));
+        assert!(chest.fits("minecraft:chest"));
         // a 27-slot container never fits a hopper's five
-        assert!(!chest.fits("minecraft:chest", "minecraft:hopper"));
+        assert!(!chest.fits("minecraft:hopper"));
 
         let mut w = world();
         w.set(1, 5, 1, BlockStateId(2)).unwrap();
@@ -919,14 +950,12 @@ mod tests {
             |_| true,
         );
         assert_eq!(out.tracked, [((1, 5, 1), 2, 4)]);
-        replace_block_entities(
+        replace(
             &mut w,
-            &LevelData::default(),
             &out.tracked,
             names,
             |old, new| names(old) == names(new),
             BlockEntity::for_block,
-            None,
         );
         assert!(
             matches!(
@@ -951,14 +980,12 @@ mod tests {
             |_| true,
         );
         assert_eq!(out.tracked, [((2, 5, 1), 2, 4)]);
-        replace_block_entities(
+        replace(
             &mut w,
-            &LevelData::default(),
             &out.tracked,
             names,
             |old, new| names(old) == names(new),
             BlockEntity::for_block,
-            None,
         );
         assert!(matches!(
             w.block_entities.get(&(2, 5, 1)),
@@ -971,7 +998,7 @@ mod tests {
         kept_slots[0] = Some(sunrise_items::items::ItemStack::new("minecraft:diamond", 5));
         w.set(3, 5, 1, BlockStateId(2)).unwrap();
         w.block_entities
-            .insert((3, 5, 1), BlockEntity::Chest(kept_slots.clone()));
+            .insert((3, 5, 1), BlockEntity::Chest(kept_slots.clone().into()));
         let out = w.edit_runs(
             &[Run {
                 x: 3,
@@ -991,14 +1018,12 @@ mod tests {
                 _ => names(s),
             }
         };
-        let (replaced, _) = replace_block_entities(
+        let (replaced, _) = replace(
             &mut w,
-            &LevelData::default(),
             &out.tracked,
             other_names,
             |old, new| old == 2 && new == 4,
             BlockEntity::for_block,
-            None,
         );
         assert_eq!(
             w.block_entities.get(&(3, 5, 1)).unwrap().slots()[0],
@@ -1070,62 +1095,113 @@ mod tests {
     #[test]
     fn each_new_block_gets_its_own_block_entity() {
         // a mod's constructor numbering its instances; stone makes none
+        let written = |states: &[u32]| -> Vec<Tracked> {
+            (0..)
+                .zip(states)
+                .map(|(x, &new)| ((x, 5, 1), 0, new))
+                .collect()
+        };
         let mut calls = Vec::new();
-        let made = make_block_entities(
-            &[
-                "machines:press",
-                "minecraft:stone",
-                "machines:press",
-                "minecraft:stone",
-            ]
-            .map(Arc::<str>::from),
-            |n| {
-                calls.push(n.to_string());
-                (n.as_ref() == "machines:press").then(|| {
-                    BlockEntity::Mod(Box::new(sunrise_level::containers::ModBlockEntity::new(
-                        format!("press-{}", calls.len()),
-                        Default::default(),
-                    )))
-                })
+        let made = decide_block_entities(
+            &mut (),
+            &written(&[3, 1, 3, 1]),
+            names,
+            |_, _| false,
+            |_, _, _| unreachable!("nothing is kept"),
+            |_, state| {
+                calls.push(state);
+                (state == 3)
+                    .then(|| mod_entity(format!("press-{}", calls.len())))
+                    .flatten()
             },
         );
-        let ids: Vec<Option<String>> = made
+        let ids: Vec<Option<&str>> = made
             .iter()
-            .map(|e| match e {
-                Some(BlockEntity::Mod(e)) => Some(e.id().to_string()),
-                _ => None,
+            .map(|outcome| match outcome {
+                Outcome::Replaced(entity) => entity.as_ref().map(BlockEntity::id),
+                Outcome::Kept => unreachable!("nothing is kept"),
             })
             .collect();
-        assert_eq!(
-            ids,
-            [
-                Some("press-1".to_string()),
-                None,
-                Some("press-3".to_string()),
-                None
-            ]
-        );
-        assert_eq!(
-            calls,
-            ["machines:press", "minecraft:stone", "machines:press"]
-        );
+        assert_eq!(ids, [Some("press-1"), None, Some("press-3"), None]);
+        assert_eq!(calls, [3, 1, 3]);
     }
+
+    /// `LevelChunk.setBlockState` settles each write before the next: a position written twice
+    /// keeps what its first write made, and the cells after it still get their own.
+    #[test]
+    fn a_position_written_twice_leaves_the_later_cells_their_own_block_entities() {
+        let names = |s: u32| -> Arc<str> {
+            match s {
+                0 => "minecraft:stone",
+                1 => "minecraft:copper_chest",
+                2 => "minecraft:exposed_copper_chest",
+                _ => "minecraft:hopper",
+            }
+            .into()
+        };
+        let copper = |s| matches!(s, 1 | 2);
+        let keeps = |old, new| old == new || (copper(old) && copper(new));
+        let (a, b) = ((1, 5, 1), (2, 5, 1));
+        let entity = |w: &World, pos| {
+            let entity = w.block_entities.get(&pos).expect("a block entity");
+            (entity.id().to_owned(), entity.slots().len())
+        };
+        let mut w = world();
+        replace(
+            &mut w,
+            &[(a, 0, 1), (a, 1, 2), (b, 0, 3)],
+            names,
+            keeps,
+            BlockEntity::for_block,
+        );
+        assert_eq!(entity(&w, a), ("minecraft:chest".to_owned(), 27));
+        assert_eq!(entity(&w, b), ("minecraft:hopper".to_owned(), 5));
+
+        // One that goes in between is not kept by the write after it, resident or not.
+        let kept = w.block_entities.generation(&a);
+        replace(
+            &mut w,
+            &[(a, 2, 1), (b, 3, 0), (b, 0, 3)],
+            names,
+            keeps,
+            BlockEntity::for_block,
+        );
+        assert_eq!(w.block_entities.generation(&a), kept);
+        replace(
+            &mut w,
+            &[(a, 1, 0), (a, 0, 2), (b, 3, 1)],
+            names,
+            keeps,
+            BlockEntity::for_block,
+        );
+        assert_ne!(w.block_entities.generation(&a), kept);
+        assert_eq!(entity(&w, a), ("minecraft:chest".to_owned(), 27));
+        assert_eq!(entity(&w, b), ("minecraft:chest".to_owned(), 27));
+    }
+
     #[test]
     fn null_factories_are_cached_per_state_not_per_block_name() {
         // One block can create no BE in one state and a BE in another.
         // A cached null for the first state must not suppress the second.
         let mut calls = Vec::new();
-        let made = make_block_entities(&[7_u32, 8, 7, 8], |state| {
-            calls.push(*state);
-            (*state == 8).then(|| {
-                BlockEntity::Mod(Box::new(sunrise_level::containers::ModBlockEntity::new(
-                    "machines:heater".into(),
-                    Default::default(),
-                )))
-            })
-        });
+        let made = decide_block_entities(
+            &mut (),
+            &[7, 8, 7, 8].map(|new| ((new as i32, 5, 1), 0, new)),
+            |_| "machines:heater".into(),
+            |_, _| false,
+            |_, _, _| unreachable!("nothing is kept"),
+            |_, state| {
+                calls.push(state);
+                (state == 8)
+                    .then(|| mod_entity("machines:heater".into()))
+                    .flatten()
+            },
+        );
         assert_eq!(calls, [7, 8, 8]);
-        assert!(made[0].is_none() && made[2].is_none());
-        assert!(made[1].is_some() && made[3].is_some());
+        let made: Vec<bool> = made
+            .iter()
+            .map(|outcome| matches!(outcome, Outcome::Replaced(Some(_))))
+            .collect();
+        assert_eq!(made, [false, true, false, true]);
     }
 }

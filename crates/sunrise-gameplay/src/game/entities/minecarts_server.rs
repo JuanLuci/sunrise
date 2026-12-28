@@ -1565,7 +1565,7 @@ impl crate::game::ServerGame<'_> {
                 .lv
                 .world
                 .block_entities
-                .insert(container, BlockEntity::Chest(c.items.clone()));
+                .insert(container, BlockEntity::Chest(c.items.clone().into()));
         }
         lp.common.pl.container = Some(container);
         self.server_set_acting_use(lp, false);

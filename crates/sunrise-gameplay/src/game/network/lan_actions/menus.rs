@@ -1289,7 +1289,7 @@ mod menu_close_unwind_tests {
                     .lv
                     .world
                     .block_entities
-                    .insert(pos, BlockEntity::Chest(vec![None; 27]));
+                    .insert(pos, BlockEntity::Chest(vec![None; 27].into()));
                 let (conn, key) = {
                     let host = game.server.lan.as_mut().unwrap();
                     let conn = host.hub.guests[0].conn;

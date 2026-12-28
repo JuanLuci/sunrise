@@ -394,7 +394,7 @@ pub(crate) mod loot_table_tests {
         else {
             panic!("chest");
         };
-        (saved, slots.clone())
+        (saved, slots.items.clone())
     }
 
     /// RandomizableContainer.tryLoadLootTable: a tag without a table loads an
@@ -460,7 +460,7 @@ pub(crate) mod loot_table_tests {
                     .lv
                     .world
                     .block_entities
-                    .insert(pos, BlockEntity::Chest(slots));
+                    .insert(pos, BlockEntity::Chest(slots.into()));
             }
             chunk.saved = Some(Arc::new(extras));
             lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
@@ -838,8 +838,8 @@ pub(crate) mod bell_command_identity_tests {
                     .get(&(4, 200, 4))
                     .expect("actual placed bell stored in collection");
                 assert_eq!(entity.id(), "minecraft:bell");
-                assert!(entity.fits("minecraft:bell", "minecraft:bell"));
-                assert!(!entity.fits("minecraft:bell", "minecraft:chest"));
+                assert!(entity.fits("minecraft:bell"));
+                assert!(!entity.fits("minecraft:chest"));
                 for _ in 0..2 {
                     let tag = game.block_entity_nbt(lp, [4, 200, 4]).unwrap();
                     for (key, value) in [

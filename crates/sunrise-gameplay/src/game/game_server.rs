@@ -1076,7 +1076,7 @@ impl crate::game::ServerGame<'_> {
                 .world
                 .block_entities
                 .get_or_insert_with(key, || {
-                    BlockEntity::for_block(&name).unwrap_or(BlockEntity::Chest(Vec::new()))
+                    BlockEntity::for_block(&name).unwrap_or(BlockEntity::Chest(Vec::new().into()))
                 });
         } else if sunrise_gameplay_common::chests::is_shulker_box(&name)
             && !self.shulker_can_open(lp, pos)

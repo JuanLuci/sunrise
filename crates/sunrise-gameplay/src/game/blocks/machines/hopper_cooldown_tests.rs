@@ -75,7 +75,7 @@ fn reset_dest_hopper(
         .lv
         .world
         .block_entities
-        .insert(DEST_KEY, BlockEntity::Chest(slots));
+        .insert(DEST_KEY, BlockEntity::Chest(slots.into()));
     lp.lv
         .hoppers
         .insert(DEST_KEY, HopperState { cooldown, ticked });

@@ -1199,11 +1199,10 @@ impl crate::game::ServerGame<'_> {
         let items = b.items.clone();
         // `startOpen` shares one container, it does not reset it.
         if !lp.common.lv.world.block_entities.contains_key(&slot) {
-            lp.common
-                .lv
-                .world
-                .block_entities
-                .insert(slot, sunrise_level::containers::BlockEntity::Chest(items));
+            lp.common.lv.world.block_entities.insert(
+                slot,
+                sunrise_level::containers::BlockEntity::Chest(items.into()),
+            );
         }
         lp.common.pl.container = Some(slot);
         self.server_set_acting_use(lp, false);

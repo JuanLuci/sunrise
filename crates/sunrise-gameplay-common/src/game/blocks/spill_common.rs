@@ -1753,7 +1753,7 @@ mod tests {
             ),
             (
                 (3, 64, 1),
-                BlockEntity::Chest(vec![None; 27]),
+                BlockEntity::Chest(vec![None; 27].into()),
                 "minecraft:chest",
                 None,
             ),
