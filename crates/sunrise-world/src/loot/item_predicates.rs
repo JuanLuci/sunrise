@@ -668,8 +668,9 @@ fn named(want: Option<&str>, have: Option<&Decoded>) -> bool {
     want.is_none_or(|want| have.is_some_and(|have| is_text(have, want)))
 }
 
+/// An optional test of a yes or no, which a value leaves out when it is no.
 fn flagged(want: Option<bool>, have: Option<&Decoded>) -> bool {
-    want.is_none_or(|want| have == Some(&Decoded::Bool(want)))
+    want.is_none_or(|want| want == (have == Some(&Decoded::Bool(true))))
 }
 
 /// An optional set against a holder: one written out in place has no key, so no set holds it.

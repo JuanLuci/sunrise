@@ -705,7 +705,7 @@ impl crate::game::ServerGame<'_> {
             return Ok((false, 0));
         };
         let predicate = match c.get("item_predicate") {
-            Some(Arg::Item(p)) => Some(p.clone()),
+            Some(Arg::Item(p)) => Some((p.clone(), self.item_tests(p))),
             _ => None,
         };
         let mut count = 0;
@@ -727,7 +727,7 @@ impl crate::game::ServerGame<'_> {
                 if let Some(stack) = self.slot_get(lp, &s)
                     && predicate
                         .as_ref()
-                        .is_some_and(|p| self.stack_matches(p, &stack))
+                        .is_some_and(|(p, tests)| self.stack_passes(p, tests, &stack))
                 {
                     count += stack.count as i32;
                 }
