@@ -156,7 +156,10 @@ impl crate::game::ServerGame<'_> {
                 return Text::literal(raw);
             };
             let found = self.select(lp, &sel);
-            let names = found.into_iter().map(|t| self.target_name(lp, t)).collect();
+            let names = found
+                .into_iter()
+                .map(|t| self.target_name_in_own_level(lp, t))
+                .collect();
             format_list(names, &Text::colored(", ", GRAY))
         };
         Ok(sunrise_game_data::component::to_text_with(
@@ -199,7 +202,10 @@ impl crate::game::ServerGame<'_> {
             return Ok(Text::literal(raw));
         };
         let found = self.select(lp, &sel);
-        let names = found.into_iter().map(|t| self.target_name(lp, t)).collect();
+        let names = found
+            .into_iter()
+            .map(|t| self.target_name_in_own_level(lp, t))
+            .collect();
         Ok(format_list(names, &separator))
     }
     /// The text of a `score` component (ScoreContents.resolve): the named holder's score, `*` being the player the command runs for.
