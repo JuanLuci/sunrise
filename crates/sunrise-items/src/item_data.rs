@@ -862,6 +862,7 @@ impl StackData {
     /// This setter deliberately remains infallible. Invalid custom data and opaque
     /// effect payloads refuse replacement without changing the previous value or cache.
     pub fn set_other(&mut self, id: &str, value: Option<Tag>) {
+        let value = value.map(|value| incoming_component(id, &value).unwrap_or(value));
         if matches!(id, cooking_fuel::ID | cooking_fuel::REMOVED) {
             if value.is_some() {
                 let opposite = if id == cooking_fuel::ID {
@@ -1902,6 +1903,8 @@ fn int(t: &Tag) -> Option<i64> {
         Tag::Short(v) => Some(i64::from(*v)),
         Tag::Int(v) => Some(i64::from(*v)),
         Tag::Long(v) => Some(*v),
+        // `Number.intValue`.
+        Tag::Float(_) | Tag::Double(_) => crate::properties::component_int(t).map(i64::from),
         _ => None,
     }
 }
@@ -2305,6 +2308,88 @@ fn canonical_other_component(id: &str, tag: &Tag) -> Tag {
         });
     }
     value
+}
+/// `value` of the component `id` as its codec writes it, for a value entering a stack; None when it already has that form, or when the codec here does not take it: a component of a mod, a removal, a transient component, a value a world holds that vanilla refuses. `custom_data` keeps the number types it was written with.
+fn incoming_component(id: &str, value: &Tag) -> Option<Tag> {
+    let name = id.strip_prefix("minecraft:")?;
+    let settled = match (name, value) {
+        // Free data, and texts, books and stacks that their own readers decode.
+        (
+            "custom_data"
+            | "custom_name"
+            | "written_book_content"
+            | "writable_book_content"
+            | "bundle_contents"
+            | "charged_projectiles"
+            | "container"
+            | "pot_decorations",
+            _,
+        ) => true,
+        (
+            "damage"
+            | "max_damage"
+            | "max_stack_size"
+            | "repair_cost"
+            | "map_id"
+            | "dyed_color"
+            | "ominous_bottle_amplifier",
+            Tag::Int(_),
+        ) => true,
+        ("enchantments" | "stored_enchantments", Tag::Compound(levels)) => levels
+            .iter()
+            .all(|(id, level)| matches!(level, Tag::Int(_)) && id.0.contains(&u16::from(b':'))),
+        _ => false,
+    };
+    if settled {
+        return None;
+    }
+    sunrise_world::component_value::source::recoded_component_tag(id, value)
+        .ok()
+        .filter(|recoded| !written_alike(recoded, value))
+}
+/// Whether two values are equal with their fields in the same order, which a compound's equality leaves out and its text shows.
+fn written_alike(a: &Tag, b: &Tag) -> bool {
+    match (a, b) {
+        (Tag::Compound(a), Tag::Compound(b)) => {
+            a.len() == b.len()
+                && a.iter()
+                    .zip(b.iter())
+                    .all(|((a_key, a), (b_key, b))| a_key == b_key && written_alike(a, b))
+        }
+        (Tag::List(a), Tag::List(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| written_alike(a, b))
+        }
+        _ => a == b,
+    }
+}
+/// The full id of a built-in component written without its namespace, a removal's `!` kept; None for any other key.
+fn unnamed_component(key: &str) -> Option<String> {
+    if key.contains(':') {
+        return None;
+    }
+    let (removal, name) = key.strip_prefix('!').map_or(("", key), |name| ("!", name));
+    let id = format!("minecraft:{name}");
+    sunrise_world::component_value::types::builtin_component_id(&id)?;
+    Some(format!("{removal}{id}"))
+}
+/// The components entering a stack, each under its full id and as its codec writes it; None when all already are.
+fn incoming_components(map: &Compound) -> Option<Compound> {
+    let mut recoded: Option<Compound> = None;
+    for (key, value) in map {
+        let written = key.to_string_lossy();
+        let named = unnamed_component(&written);
+        let id = named.as_deref().unwrap_or(&written);
+        let coded = incoming_component(id, value);
+        if named.is_none() && coded.is_none() {
+            continue;
+        }
+        let out = recoded.get_or_insert_with(|| map.clone());
+        if named.is_some() {
+            out.remove(key);
+        }
+        out.insert(id.into(), coded.unwrap_or_else(|| value.clone()));
+    }
+    recoded
 }
 /// The live component patch, including transient components and explicit defaults.
 /// Omit the top-level damage field when the caller already carries it as a scalar.
@@ -2796,6 +2881,12 @@ fn decode_components_map(
     compact_banner: bool,
     received_effects: Option<&Arc<[Admitted]>>,
 ) -> (u32, Option<Box<StackData>>) {
+    // A stack from the network was encoded by its codecs.
+    let recoded = match received_effects {
+        Some(_) => None,
+        None => incoming_components(map),
+    };
+    let map = recoded.as_ref().unwrap_or(map);
     let seen = Seen::read(map);
     // NbtOps.getNumberValue supplies a boxed number; Codec.INT truncates its value.
     let damage = sunrise_world::datafix::dynamic::as_int(seen.damage, 0).max(0) as u32;
@@ -3161,6 +3252,132 @@ mod tests {
     use super::*;
     use crate::banner_layer::BannerLayer;
 
+    /// `components` through decode and encode, and each of them through `set_other` and encode.
+    fn taken_in(components: &str) -> [Tag; 2] {
+        let (map, _) = sunrise_core::nbt::parse_snbt(components).unwrap();
+        let loaded = ItemStack {
+            item: "minecraft:stick".into(),
+            count: 1,
+            damage: decode_components(Some(&map)).0,
+            extra: decode_components(Some(&map)).1,
+        };
+        let mut set = ItemStack::new("minecraft:stick", 1);
+        let Tag::Compound(entries) = &map else {
+            panic!("{components}");
+        };
+        for (id, value) in entries {
+            set.data_mut()
+                .set_loot_component(&id.to_string_lossy(), &Some(value.clone()));
+        }
+        [loaded, set].map(|stack| component_snapshot(&stack).unwrap())
+    }
+
+    #[test]
+    fn a_component_entering_a_stack_takes_its_codecs_form() {
+        let parse = |text: &str| sunrise_core::nbt::parse_snbt(text).unwrap().0;
+        for (given, kept) in [
+            ("max_stack_size\":16b", "max_stack_size\":16"),
+            ("max_damage\":300.9f", "max_damage\":300"),
+            ("repair_cost\":5.9f", "repair_cost\":5"),
+            (
+                "enchantment_glint_override\":1",
+                "enchantment_glint_override\":1b",
+            ),
+            (
+                "food\":{nutrition:2b,saturation:3,can_always_eat:0}",
+                "food\":{nutrition:2,saturation:3.0f}",
+            ),
+            (
+                "attack_range\":{min_reach:1,max_reach:3}",
+                "attack_range\":{min_reach:1.0f}",
+            ),
+            (
+                "consumable\":{consume_seconds:2L}",
+                "consumable\":{consume_seconds:2.0f}",
+            ),
+            (
+                "potion_contents\":{custom_color:2b,custom_effects:[{id:speed,duration:90s,amplifier:1}]}",
+                "potion_contents\":{custom_color:2,custom_effects:[{id:\"minecraft:speed\",duration:90,amplifier:1b,show_icon:1b}]}",
+            ),
+            (
+                "suspicious_stew_effects\":[{id:speed,duration:9.5d}]",
+                "suspicious_stew_effects\":[{id:\"minecraft:speed\",duration:9}]",
+            ),
+            (
+                "bundle_contents\":[{id:\"minecraft:stone\",count:5.9f,components:{\"minecraft:max_stack_size\":9b}}]",
+                "bundle_contents\":[{id:\"minecraft:stone\",count:5,components:{\"minecraft:max_stack_size\":9}}]",
+            ),
+        ] {
+            let kept = sunrise_core::nbt::parse_snbt(&format!("{{\"minecraft:{kept}}}"))
+                .unwrap()
+                .0;
+            let given = format!("{{\"minecraft:{given}}}");
+            assert_eq!(taken_in(&given), [kept.clone(), kept.clone()], "{given}");
+            // Two ways of writing one value are one item, in a slot and by hand.
+            let [one, other] = [&parse(&given), &kept].map(|components| {
+                let (damage, extra) = decode_components(Some(components));
+                ItemStack {
+                    item: "minecraft:stick".into(),
+                    count: 1,
+                    damage,
+                    extra,
+                }
+            });
+            assert!(one.same_item_same_components(&other), "{given}");
+        }
+    }
+
+    /// A component's key is an id: `max_stack_size` is `minecraft:max_stack_size`.
+    #[test]
+    fn a_component_key_without_a_namespace_is_a_built_in_one() {
+        for (given, kept) in [
+            ("{max_stack_size:16b}", r#"{"minecraft:max_stack_size":16}"#),
+            (r#"{"!food":{}}"#, r#"{"!minecraft:food":{}}"#),
+            (
+                r#"{bundle_contents:[{id:"minecraft:stone",count:1,components:{max_stack_size:9b}}]}"#,
+                r#"{"minecraft:bundle_contents":[{id:"minecraft:stone",components:{"minecraft:max_stack_size":9}}]}"#,
+            ),
+        ] {
+            let parse = |text: &str| sunrise_core::nbt::parse_snbt(text).unwrap().0;
+            let (damage, extra) = decode_components(Some(&parse(given)));
+            let stack = ItemStack {
+                item: "minecraft:stick".into(),
+                count: 1,
+                damage,
+                extra,
+            };
+            assert_eq!(component_snapshot(&stack).unwrap(), parse(kept), "{given}");
+        }
+    }
+
+    /// `text` and `bold` share a bucket: the text comes first, as its codec writes it.
+    #[test]
+    fn a_recoded_text_lists_its_contents_before_its_style() {
+        let (map, _) =
+            sunrise_core::nbt::parse_snbt(r#"{"minecraft:item_name":{bold:1b,text:"a"}}"#).unwrap();
+        let (_, extra) = decode_components(Some(&map));
+        let Some(Tag::Compound(name)) = extra.unwrap().other("minecraft:item_name").cloned() else {
+            panic!("no name");
+        };
+        let keys: Vec<_> = name.iter().map(|(key, _)| key.to_string_lossy()).collect();
+        assert_eq!(keys, ["text", "bold"]);
+    }
+
+    /// A component of a mod, free data, and values the codec refuses.
+    #[test]
+    fn a_component_without_a_built_in_codec_stays_as_written() {
+        for kept in [
+            r#"{"example:charge":{level:5b,flag:1,ids:[a]}}"#,
+            r#"{"minecraft:custom_data":{a:5b,b:3.0f,c:1L}}"#,
+            r#"{"!minecraft:food":{}}"#,
+            r#"{"minecraft:max_stack_size":0b}"#,
+            r#"{"minecraft:unbreakable":1b}"#,
+        ] {
+            let tag = sunrise_core::nbt::parse_snbt(kept).unwrap().0;
+            assert_eq!(taken_in(kept)[0], tag, "{kept}");
+        }
+    }
+
     #[test]
     fn stack_data_that_compares_equal_hashes_equal() {
         use std::hash::{BuildHasher, RandomState};
@@ -3507,10 +3724,8 @@ mod tests {
             }
             let source = Tag::compound(fields);
             let input = Tag::compound([(TRACKER, source.clone()), (CUSTOM, custom.clone())]);
-            let expected = Tag::compound([
-                (TRACKER, Tag::compound(expected_fields)),
-                (CUSTOM, custom.clone()),
-            ]);
+            let held = Tag::compound(expected_fields);
+            let expected = Tag::compound([(TRACKER, held.clone()), (CUSTOM, custom.clone())]);
             let stack = if decoded {
                 let (damage, extra) = decode_components(Some(&input));
                 ItemStack {
@@ -3526,12 +3741,12 @@ mod tests {
                 fresh
             };
             {
-                assert_eq!(stack.data().unwrap().other(TRACKER), Some(&source));
+                assert_eq!(stack.data().unwrap().other(TRACKER), Some(&held));
                 assert_eq!(
                     encode_components(&stack, prototype_items()),
                     Some(expected.clone())
                 );
-                assert_eq!(components_tag(0, stack.data()), Some(input.clone()));
+                assert_eq!(components_tag(0, stack.data()), Some(expected.clone()));
                 let saved = crate::item_nbt::item_to_nbt(&stack, prototype_items());
                 assert_eq!(saved.get("components"), Some(&expected));
                 assert_eq!(
@@ -3539,7 +3754,7 @@ mod tests {
                     Some(&Tag::String("minecraft:compass".into()))
                 );
                 assert_eq!(saved.get("count"), Some(&Tag::Int(1)));
-                assert_eq!(stack.data().unwrap().other(TRACKER), Some(&source));
+                assert_eq!(stack.data().unwrap().other(TRACKER), Some(&held));
             }
         }
         let mut targetless = ItemStack::new("minecraft:compass", 1);
@@ -3640,7 +3855,7 @@ mod tests {
         ] {
             let contents = |suffix: &str| {
                 format!(
-                    r#"{{potion:"minecraft:water",custom_color:123456,custom_effects:[{{id:"minecraft:speed",duration:100,amplifier:2{suffix}}}]}}"#
+                    r#"{{potion:"minecraft:water",custom_color:123456,custom_effects:[{{id:"minecraft:speed",duration:100,amplifier:2b{suffix}}}]}}"#
                 )
             };
             let input = parse(&format!(
@@ -4374,11 +4589,11 @@ mod tests {
             data.other("minecraft:damage").is_some(),
             "a damage set before stays"
         );
-        // Saved as before: the patch's contents, with the codec's icon flag.
+        // Saved in the codec's number types, with its icon flag.
         let saved = encode_components(&custom, prototype_items()).unwrap();
         assert_eq!(
             saved.get("minecraft:potion_contents").unwrap(),
-            &sunrise_core::json_nbt::json_to_tag(&json!({"custom_effects": [{"id": "minecraft:resistance", "amplifier": 1, "duration": 1800, "show_icon": true}]})).unwrap()
+            &sunrise_core::nbt::parse_snbt(r#"{custom_effects:[{id:"minecraft:resistance",amplifier:1b,duration:1800,show_icon:1b}]}"#).unwrap().0
         );
         // A null value takes the potion away again.
         swift
@@ -4787,9 +5002,14 @@ mod tests {
     #[test]
     fn one_pass_decode_matches_the_per_id_lookups() {
         for (name, tag) in component_cases() {
+            // The lookups know nothing of the codecs' form.
+            let recoded = match &tag {
+                Tag::Compound(map) => incoming_components(map).map(Tag::Compound),
+                _ => None,
+            };
             assert_eq!(
                 decode_components(Some(&tag)),
-                baseline_decode_components(Some(&tag)),
+                baseline_decode_components(Some(recoded.as_ref().unwrap_or(&tag))),
                 "{name}"
             );
         }
