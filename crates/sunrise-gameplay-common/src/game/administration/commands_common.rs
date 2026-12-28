@@ -752,7 +752,7 @@ impl crate::game::CommonGame<'_> {
 
     /// Decoded `CustomName` with `Entity.removeAction` applied, or `None` when
     /// absent or invalid under vanilla's `ComponentSerialization.CODEC`.
-    fn custom_name_of(&self, lp: &crate::game::CommonTurn, id: u32) -> Option<Text> {
+    pub fn custom_name_of(&self, lp: &crate::game::CommonTurn, id: u32) -> Option<Text> {
         let raw = self.persist_raw(lp, id)?.get("CustomName")?;
         let decoded = sunrise_sim::entity_nbt::decode_custom_name_text(raw)?;
         Some(sunrise_game_data::scoreboard::remove_click_events(&decoded))
@@ -761,7 +761,7 @@ impl crate::game::CommonGame<'_> {
     /// Shared `Entity.getDisplayName` decoration: `PlayerTeam.formatNameForTeam`
     /// of `getName()`, then `withHoverEvent(createHoverEvent())` (a `ShowEntity`
     /// of the type, UUID and name) and `withInsertion(getStringUUID())`.
-    fn decorate_entity_display_name(
+    pub fn decorate_entity_display_name(
         &self,
         lp: &crate::game::CommonTurn,
         id: u32,
