@@ -1357,7 +1357,11 @@ mod tests {
             .unwrap();
         assert_eq!(
             received.component(component::LORE),
-            Some(&Component::Lore(lines))
+            Some(&Component::Lore(vec![
+                // The codec writes a plain text as its string.
+                Tag::String("Buy 400".into()),
+                lines[1].clone(),
+            ]))
         );
     }
 

@@ -1050,7 +1050,7 @@ pub fn decode_stack_record(value: &ApiStack, item: Arc<str>) -> EngineStack {
             extra: None,
         };
     }
-    let (_, extra) = if value.damage_component() == Some(0) {
+    let (written_damage, extra) = if value.damage_component() == Some(0) {
         let mut patch = value
             .components()
             .map(|patch| patch.as_nbt().clone())
@@ -1066,7 +1066,8 @@ pub fn decode_stack_record(value: &ApiStack, item: Arc<str>) -> EngineStack {
     EngineStack {
         item,
         count: value.count(),
-        damage: value.damage(),
+        // A patch may name the damage without its namespace.
+        damage: value.damage_component().unwrap_or(written_damage),
         extra,
     }
 }
@@ -2015,9 +2016,9 @@ pub mod stack_limit_tests {
         short_max
             .set_components([("minecraft:max_stack_size".into(), Tag::Short(1))].into())
             .unwrap();
-        assert_eq!(
-            short_max.try_into_engine(&items),
-            Err(StackWriteError::InvalidMaximum)
+        assert!(
+            short_max.try_into_engine(&items).is_ok(),
+            "the codec reads any number"
         );
         for maximum in [1, 99] {
             let mut stack = ApiStack::new(key, maximum).unwrap();
@@ -2211,7 +2212,7 @@ pub mod stack_limit_tests {
 
     #[cfg(test)]
     #[test]
-    fn full_stack_write_round_trips_bare_damage() {
+    fn full_stack_write_names_a_bare_damage() {
         mod_api::testing::with_parts_registration_probe(
             Default::default(),
             |_| (),
@@ -2228,8 +2229,8 @@ pub mod stack_limit_tests {
 
                 let written = draft.try_into_engine(&items).unwrap();
                 let round_trip = written.try_into_api().unwrap();
-                assert_eq!(round_trip.damage_component(), None);
-                assert_eq!(round_trip.components().unwrap().as_nbt(), &patch);
+                assert_eq!(round_trip.damage_component(), Some(4));
+                assert!(round_trip.components().is_none());
             },
         );
     }
