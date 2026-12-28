@@ -172,7 +172,7 @@ fn target_pos(w: &MobWorld, id: i32) -> Option<([f64; 3], f64, bool)> {
         id => w
             .others
             .iter()
-            .find(|s| s.id == id as u32 && s.alive)
+            .find(|s| s.id == id as u32 && s.alive && s.seen_as_enemy())
             .map(|s| ([s.position.x, s.position.y, s.position.z], s.eye_y, false)),
     }
 }
@@ -433,6 +433,7 @@ pub fn custom_server_ai_step(
                 .iter()
                 .filter(|s| {
                     s.alive
+                        && s.seen_as_enemy()
                         && s.id != base.id.get()
                         && !w.entity_type_has(EntityTypeTag::WitherFriends, s.kind.type_key)
                         && near(s.position)

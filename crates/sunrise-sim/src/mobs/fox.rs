@@ -882,6 +882,7 @@ fn alertable(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
     let mob = w
         .nearby(from, 12.0, |s: &Seen| {
             s.id != id
+                && s.seen_as_enemy()
                 && (s.position.y - y).abs() <= 6.0
                 && {
                     // `TargetingConditions.testInvisible`: the range shrinks
