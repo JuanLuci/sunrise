@@ -19,8 +19,8 @@ mod typed;
 pub use typed::with_nbt_text;
 pub mod visit;
 pub use location::{
-    LootLocation, block_entity_matches, component_value_equals, components_match,
-    exact_components_match, location_offset, location_offset_tag, reads_block_entity,
+    LootLocation, block_entity_matches, component_value_equals, components_match, location_offset,
+    location_offset_tag, reads_block_entity,
 };
 pub use luck::{MAX_BONUS_ROLLS, MAX_LUCK, bounded_luck, entry_weight, pool_rolls, weight_draw};
 pub mod number;
@@ -215,17 +215,6 @@ pub fn recipe_result_id(result: &Value) -> Option<&str> {
         Value::Object(fields) => fields.get("id")?.as_str(),
         _ => None,
     }
-}
-/// `CustomDataPredicate`: whether the SNBT or JSON `pattern` is a typed subset of the stack's custom data.
-pub fn custom_data_matches(pattern: &Value, data: Option<&sunrise_core::nbt::Compound>) -> bool {
-    let Some(Tag::Compound(pattern)) = nbt_predicate_tag(pattern) else {
-        return false;
-    };
-    let empty = sunrise_core::nbt::Compound::new();
-    let data = data.unwrap_or(&empty);
-    pattern
-        .iter()
-        .all(|(k, v)| sunrise_core::nbt::compare_nbt(v, data.get(k)))
 }
 /// A tag written in a data pack's JSON: SNBT text read whole, or JSON converted as `JsonOps.convertTo(NbtOps)` does.
 pub fn nbt_predicate_tag(value: &Value) -> Option<Tag> {

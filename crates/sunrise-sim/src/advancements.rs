@@ -22,6 +22,7 @@ use std::{
 };
 use sunrise_world::lazy_json::LazyJson;
 use sunrise_world::loot::bind::{GenerationSources, LootGeneration};
+use sunrise_world::loot::item_predicates::{AdmittedNames, ComponentMatchers, PredicateReader};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Frame {
@@ -988,6 +989,10 @@ pub trait World {
     fn predicate(&self, _id: &str) -> Option<&Value> {
         None
     }
+    /// Whether `kind` is a living entity type; a world without the types takes each for one.
+    fn is_living(&self, _kind: &str) -> bool {
+        true
+    }
     /// `ItemStack.getComponents`; a world without item prototypes answers the patch alone.
     fn item_components(&self, stack: &crate::items::ItemStack) -> sunrise_core::nbt::Compound {
         let patch = crate::item_data::component_snapshot(stack);
@@ -999,12 +1004,17 @@ pub trait World {
 pub struct ItemView {
     pub id: String,
     pub count: u32,
-    pub damage: u32,
-    pub enchantments: Vec<(String, u32)>,
-    pub potion: Option<String>,
-    pub custom_name: bool,
-    /// The stack itself, whose components component tests read.
+    /// The stack itself, whose components component tests read; none for an empty one.
     pub stack: Option<crate::items::ItemStack>,
+}
+impl ItemView {
+    /// `ItemStack.EMPTY`: no air, without components.
+    pub fn empty() -> Self {
+        Self {
+            id: "minecraft:air".into(),
+            ..Self::default()
+        }
+    }
 }
 /// Query snapshot of supported known movement, in blocks/tick, and actual fall distance.
 #[derive(Clone, Copy, Debug)]
@@ -1263,94 +1273,58 @@ fn reads_components(v: &Value) -> bool {
         .iter()
         .any(|key| v[*key].as_object().is_some_and(|map| !map.is_empty()))
 }
-/// `item` over a stack whose view is built only if the predicate reads past id and count.
-pub fn item_deferred<'a>(
-    v: &Value,
-    id: &str,
-    count: u32,
-    view: impl FnOnce() -> &'a ItemView,
-    w: &dyn World,
-) -> bool {
-    v.is_null()
-        || id_matches(&v["items"], "item", id, w)
-            && range_i(&v["count"], i64::from(count))
-            && (!reads_components(v) || item(v, view(), w))
+/// An `ItemPredicate` as written, over the stacks one criterion looks at: its component tests are
+/// read once, by the reader loot tables use, and only when a stack passed its item and count.
+pub struct ItemTest<'a> {
+    written: &'a Value,
+    /// `None` for tests that do not read; those hold for nothing.
+    matchers: std::cell::OnceCell<Option<ComponentMatchers>>,
 }
-/// `ItemPredicate`.
+impl<'a> ItemTest<'a> {
+    pub fn new(written: &'a Value) -> Self {
+        Self {
+            written,
+            matchers: std::cell::OnceCell::new(),
+        }
+    }
+    /// `view` is only built to read a stack's components.
+    pub fn holds<'v>(
+        &self,
+        id: &str,
+        count: u32,
+        view: impl FnOnce() -> &'v ItemView,
+        w: &dyn World,
+    ) -> bool {
+        let v = self.written;
+        if v.is_null() {
+            return true;
+        }
+        if !id_matches(&v["items"], "item", id, w) || !range_i(&v["count"], i64::from(count)) {
+            return false;
+        }
+        if !reads_components(v) {
+            return true;
+        }
+        let matchers = self.matchers.get_or_init(|| {
+            let reader = PredicateReader {
+                registries: &AdmittedNames,
+            };
+            reader.matchers(v.as_object()?, "").ok()
+        });
+        matchers.as_ref().is_some_and(|matchers| {
+            // An empty stack has no components.
+            let components = view()
+                .stack
+                .as_ref()
+                .map(|stack| w.item_components(stack))
+                .unwrap_or_default();
+            matchers.holds(&components, &MatchedWorld(w))
+        })
+    }
+}
+/// `ItemPredicate` over one stack.
 pub fn item(v: &Value, it: &ItemView, w: &dyn World) -> bool {
-    if v.is_null() {
-        return true;
-    }
-    if !id_matches(&v["items"], "item", &it.id, w) {
-        return false;
-    }
-    if !range_i(&v["count"], i64::from(it.count)) {
-        return false;
-    }
-    if !reads_components(v) {
-        return true;
-    }
-    let (comps, preds) = (&v["components"], &v["predicates"]);
-    // `ItemStack.EMPTY` has no components.
-    let have = if it.count == 0 || it.id == "minecraft:air" {
-        Some(Default::default())
-    } else {
-        it.stack.as_ref().map(|stack| w.item_components(stack))
-    };
-    let none = Default::default();
-    if !sunrise_world::loot::exact_components_match(comps, have.as_ref().unwrap_or(&none)) {
-        return false;
-    }
-    if let Some(list) = keyed(preds, "minecraft:enchantments").and_then(Value::as_array) {
-        let enchantments: Vec<(String, u32)> = have.as_ref().map_or_else(
-            || it.enchantments.clone(),
-            |c| {
-                let levels = c.get_str("minecraft:enchantments");
-                sunrise_world::loot::item_predicates::enchantment_levels(levels)
-                    .into_iter()
-                    .map(|(id, level)| (id, level.max(0) as u32))
-                    .collect()
-            },
-        );
-        for e in list {
-            let ok = enchantments.iter().any(|(id, lvl)| {
-                id_matches(&e["enchantments"], "enchantment", id, w)
-                    && range_i(&e["levels"], i64::from(*lvl))
-            });
-            if !ok {
-                return false;
-            }
-        }
-    }
-    if let Some(bounds) = keyed(preds, "minecraft:damage").filter(|d| d.is_object()) {
-        // `DamagePredicate`: DAMAGE is required; durability is MAX_DAMAGE less it.
-        let int = |id: &str| {
-            let tag = have.as_ref().and_then(|c| c.get_str(id));
-            tag.and_then(sunrise_core::nbt::numeric_int).map(i64::from)
-        };
-        let damage = match have {
-            Some(_) => int("minecraft:damage"),
-            None => Some(i64::from(it.damage)),
-        };
-        let Some(damage) = damage else { return false };
-        let durability = int("minecraft:max_damage").unwrap_or(0) - damage;
-        if !range_i(&bounds["durability"], durability) || !range_i(&bounds["damage"], damage) {
-            return false;
-        }
-    }
-    // `CustomDataPredicate.matches`: typed subset matching of the stack's data.
-    if let Some(pattern) = keyed(preds, "minecraft:custom_data")
-        && let Some(components) = &have
-    {
-        let data = match components.get_str("minecraft:custom_data") {
-            Some(sunrise_core::nbt::Tag::Compound(data)) => Some(data),
-            _ => None,
-        };
-        if !sunrise_world::loot::custom_data_matches(pattern, data) {
-            return false;
-        }
-    }
-    true
+    ItemTest::new(v).holds(&it.id, it.count, || it, w)
 }
 /// `LockCode.canUnlock`: a spectator opens any container; otherwise the
 /// player's main hand must match the lock's `ItemPredicate`. An empty hand
@@ -1362,7 +1336,7 @@ pub fn can_unlock(
     main_hand: Option<&ItemView>,
     w: &dyn World,
 ) -> bool {
-    let empty = ItemView::default();
+    let empty = ItemView::empty();
     spectator || item(lock, main_hand.unwrap_or(&empty), w)
 }
 /// `BlockPredicate.matches(level, pos)`: nothing matches where the level is not loaded.
@@ -1652,12 +1626,15 @@ pub fn entity(v: &Value, e: &EntityView, w: &dyn World, origin: [f64; 3]) -> boo
                 let slots = [
                     "mainhand", "offhand", "head", "chest", "legs", "feet", "body",
                 ];
-                slots.iter().enumerate().all(|(i, s)| {
-                    p[*s].is_null()
-                        || e.equipment[i]
-                            .as_ref()
-                            .is_some_and(|it| item(&p[*s], it, w))
-                })
+                // Only a living entity has equipment, and a slot without any holds the empty stack.
+                w.is_living(&e.kind)
+                    && slots.iter().enumerate().all(|(i, s)| {
+                        p[*s].is_null()
+                            || match &e.equipment[i] {
+                                Some(it) => item(&p[*s], it, w),
+                                None => item(&p[*s], &ItemView::empty(), w),
+                            }
+                    })
             }
             "minecraft:vehicle" => e
                 .vehicle
@@ -3051,7 +3028,7 @@ mod tests {
                 built.set(built.get() + 1);
                 &held
             };
-            item_deferred(&predicate, "minecraft:stick", 2, view, &Flat)
+            ItemTest::new(&predicate).holds("minecraft:stick", 2, view, &Flat)
         };
         let reading = serde_json::json!({"components": {"damage": 1}});
         assert!(test(
@@ -3067,6 +3044,53 @@ mod tests {
         assert!(!test(reading));
         assert_eq!(built.get(), 1);
     }
+    /// Every component test counts, with or without its namespace; one that does not read holds for nothing.
+    #[test]
+    fn an_item_test_runs_every_component_test() {
+        let view = |snbt: &str| {
+            let patch = sunrise_core::nbt::parse_snbt(snbt).unwrap().0;
+            let mut stack = crate::items::ItemStack::new("minecraft:stick", 1);
+            (stack.damage, stack.extra) = crate::item_data::decode_components(Some(&patch));
+            ItemView {
+                id: "minecraft:stick".into(),
+                count: 1,
+                stack: Some(stack),
+            }
+        };
+        let bare = view("{}");
+        for (test, snbt) in [
+            (
+                "jukebox_playable",
+                r#"{"minecraft:jukebox_playable":"minecraft:cat"}"#,
+            ),
+            ("minecraft:unbreakable", r#"{"minecraft:unbreakable":{}}"#),
+            ("dyed_color", r#"{"minecraft:dyed_color":255}"#),
+        ] {
+            let predicate = serde_json::json!({"predicates": {test: {}}});
+            assert!(item(&predicate, &view(snbt), &Flat), "{test}");
+            assert!(!item(&predicate, &bare, &Flat), "{test}");
+        }
+        let unread = serde_json::json!({"predicates": {"damage": 3}});
+        assert!(!item(&unread, &bare, &Flat));
+    }
+    /// An empty slot holds the empty stack: a test may ask for no items.
+    #[test]
+    fn an_empty_equipment_slot_is_the_empty_stack() {
+        let bare = EntityView {
+            kind: "minecraft:zombie".into(),
+            ..Default::default()
+        };
+        let holds = |head: Value| {
+            let predicate = serde_json::json!({"minecraft:equipment": {"head": head}});
+            entity(&predicate, &bare, &Flat, [0.0; 3])
+        };
+        assert!(holds(serde_json::json!({})));
+        assert!(holds(serde_json::json!({"count": 0})));
+        assert!(!holds(serde_json::json!({"items": "minecraft:stone"})));
+        assert!(!holds(
+            serde_json::json!({"predicates": {"dyed_color": {}}})
+        ));
+    }
     /// `DamagePredicate`: `durability` is `max_damage` less `damage`.
     #[test]
     fn damage_predicate_reads_both_bounds() {
@@ -3077,7 +3101,6 @@ mod tests {
         let sword = ItemView {
             id: "minecraft:iron_sword".into(),
             count: 1,
-            damage: 3,
             stack: Some(held),
             ..Default::default()
         };
@@ -3105,7 +3128,6 @@ mod tests {
         let potion = ItemView {
             id: "minecraft:potion".into(),
             count: 1,
-            potion: Some("minecraft:swiftness".into()),
             stack: Some(
                 crate::items::ItemStack::new("minecraft:potion", 1)
                     .with_potion("minecraft:swiftness"),
@@ -3118,8 +3140,6 @@ mod tests {
         let sword = ItemView {
             id: "minecraft:iron_sword".into(),
             count: 1,
-            damage: 3,
-            enchantments: vec![("minecraft:sharpness".into(), 2)],
             stack: Some(held),
             ..Default::default()
         };
