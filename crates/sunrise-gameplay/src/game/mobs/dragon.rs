@@ -1535,7 +1535,7 @@ impl crate::game::ServerGame<'_> {
         crystal.time += 1;
         let p = crystal.position;
         self.crystal_block_effects(lp, key);
-        // `Entity.applyEffectsFromBlocks` puts out what is immune to fire.
+        // The effects of the blocks it met put out what is immune to fire.
         self.put_out_crystal(lp, key);
         if let Some((on_ground, fall_distance)) =
             lp.common.lv.bodies.crystals.get(key).map(|c| c.fall)
@@ -3122,7 +3122,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// The fire and the air of `LivingEntity.baseTick`: the dragon is immune to fire, and one that lives breathes.
+    /// The fire and the air of its base tick: the dragon is immune to fire, and one that lives breathes.
     fn dragon_base_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let Some(key) = dragon_key(lp) else {
             return;
@@ -5307,7 +5307,7 @@ pub(in crate::game) mod tests {
     #[cfg(test)]
     use sunrise_gameplay_common::game::dragon_common::{dragon_part_index, dragon_part_wire_id};
 
-    /// `EndCrystal.tick` and `LivingEntity.baseTick`: both are immune to fire, a crystal handles its portal in the tick it
+    /// `EndCrystal.tick` and the dragon's base tick: both are immune to fire, a crystal handles its portal in the tick it
     /// meets it, and a dragon with less than full air gets 4 back a tick.
     #[test]
     #[ignore = "daily"]
