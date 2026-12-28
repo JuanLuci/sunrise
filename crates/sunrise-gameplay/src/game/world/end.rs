@@ -22,6 +22,8 @@ use sunrise_sim::store::{
     base::RemovalReason, classes_generated::EyeOfEnderC, entity_store::SyncBits, family::Family,
     key::EntityKey, occupant::ServerOccupant,
 };
+#[cfg(test)]
+use sunrise_sim::end_gateway::GatewayContact;
 use sunrise_sim::{mobs::Who, projectiles::ProjectileKind, world_spawn::PlayerSpawnFinder};
 
 /// The live key and family of entity `id` in the level in place.
@@ -306,19 +308,17 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Whether a `width` by `height` box at `position` is inside an End
-    /// portal (its entity-inside shape), and the End gateway it touches.
+    /// portal (its entity-inside shape).
     pub(in crate::game::server_side) fn inside_end_portals(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         position: Vec3,
         width: f64,
         height: f64,
-    ) -> (bool, Option<[i32; 3]>) {
+    ) -> bool {
         let w = width / 2.0;
         let lo = [position.x - w, position.y, position.z - w];
         let hi = [position.x + w, position.y + height, position.z + w];
-        let mut portal = false;
-        let mut gateway = None;
         for x in lo[0].floor() as i32..=hi[0].floor() as i32 {
             for y in lo[1].floor() as i32..=hi[1].floor() as i32 {
                 for z in lo[2].floor() as i32..=hi[2].floor() as i32 {
@@ -328,14 +328,12 @@ impl crate::game::ServerGame<'_> {
                         && lo[1] < f64::from(y) + 0.75
                         && hi[1] > f64::from(y) + 0.375
                     {
-                        portal = true;
-                    } else if &*name == "minecraft:end_gateway" {
-                        gateway = Some([x, y, z]);
+                        return true;
                     }
                 }
             }
         }
-        (portal, gateway)
+        false
     }
 
     /// EndPortalBlock.getPortalDestination for the pending enter_dimension: into
@@ -1272,6 +1270,51 @@ pub(in crate::game) mod tests {
                 assert_eq!(pearl.portal_cooldown(&game.at_ref(lp)), Some(2));
                 assert!(!pearl.set_portal_cooldown(&mut game.at(lp), 40));
                 assert_eq!(pearl.portal_cooldown(&game.at_ref(lp)), Some(2));
+            });
+        });
+    }
+
+    /// `triggerCooldown` queues a block event that sets the 40 ticks again
+    /// before the next tick's entities: the gateway opens 41 ticks after an
+    /// entry, or 40 when the walk went on to another block and took the event
+    /// with it.
+    #[test]
+    #[ignore = "daily"]
+    fn a_gateway_opens_again_41_ticks_after_an_entry() {
+        use crate::game::native_entity_refs::tests::with_resident_game;
+
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                let gateway = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:end_gateway")
+                    .unwrap();
+                let at = (4, 64, 4);
+                lp.common.lv.world.set(at.0, at.1, at.2, gateway).unwrap();
+                lp.common
+                    .lv
+                    .world
+                    .block_entities
+                    .insert(at, BlockEntity::EndGateway(EndGateway::default()));
+                let pos = [at.0, at.1, at.2];
+                let gateway = BlockPos::new(at.0, at.1, at.2);
+                for (event, closed) in [(gateway, 41), (gateway.offset(1, 0, 1), 40)] {
+                    assert!(game.gateway_enter(lp, GatewayContact { gateway, event }));
+                    game.tick_end_gateway(lp, at);
+                    let mut ticks = 1;
+                    loop {
+                        // ServerLevel.tick: runBlockEvents, the entities, the block entities.
+                        game.tick_block_events(lp).unwrap();
+                        if game.gateway_available(lp, pos) {
+                            break;
+                        }
+                        game.tick_end_gateway(lp, at);
+                        ticks += 1;
+                    }
+                    assert_eq!(ticks, closed);
+                }
             });
         });
     }
