@@ -5,7 +5,6 @@ A component is decoded where it is set and encoded again where it is read, so `m
 value here is written with bytes, shorts, ints, longs, floats and doubles in the `set_components` of an inline loot table, in the
 item argument of a command and in the data of a summoned item, in vanilla and in Sunrise, and read back.
 """
-import re
 import sys
 from pathlib import Path
 
@@ -54,9 +53,6 @@ ROUNDED = [
 ]
 # Vanilla refuses these. Only the item argument does so here too: a loot table and block data still take them.
 REFUSED = {('repair_cost', '-5.9f'), ('max_stack_size', '-1.5f'), ('max_stack_size', '0.9f')}
-# An inline loot table loses the number types of free data, and every byte, before they reach a stack.
-FREE = {'custom_data', 'block_entity_data'}
-BYTE = re.compile(r'\db\b')
 
 
 def ways(item, component, value):
@@ -67,8 +63,7 @@ def ways(item, component, value):
         'data': '/data merge block 0 200 0 {Items:[{Slot:0b,id:"%s",count:1,components:{"minecraft:%s":%s}}]}' % (item, component, value)}
     if (component, value) in REFUSED:
         return {'argument': every['argument']}
-    typed = component in FREE or BYTE.search(value)
-    return {way: text for way, text in every.items() if way != 'loot' or not typed}
+    return every
 
 
 def program():
@@ -101,7 +96,7 @@ def program():
     # Two ways of writing one value are one item.
     cmd('/setblock 2 200 0 chest', 'chest')
     cmd('/setblock 2 201 0 hopper', 'hopper')
-    for one, other in [('16b', '16'), ('16b', '16.9d'), ('16L', '16s')]:
+    for one, other in [('16b', '16'), ('16b', '16.9d'), ('16L', '16s'), ('16', '16b')]:
         a, b = (f'stick[max_stack_size={v}]' for v in (one, other))
         name = f'{one} and {other}'
         cmd(f'/item replace block 2 200 0 container.0 with {a} 3', name + ': first')

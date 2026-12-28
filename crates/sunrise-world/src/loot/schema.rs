@@ -3320,7 +3320,7 @@ impl Binder<'_> {
                 },
             },
             LootFunctionKind::SetCustomData => FunctionBody::SetCustomData {
-                tag: self.b_json(req(obj, "tag", p)?, &at(p, "tag"))?,
+                tag: self.b_nbt(req(obj, "tag", p)?, &at(p, "tag"))?,
             },
             LootFunctionKind::SetComponents => FunctionBody::SetComponents {
                 components: self

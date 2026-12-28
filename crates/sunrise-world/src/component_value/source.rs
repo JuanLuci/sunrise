@@ -1252,10 +1252,7 @@ fn component_leaf(name: &str, id: &str, t: &Tag, source: Source<'_>) -> Result<V
             value
         }
         "bucket_entity_data" => {
-            let Tag::Compound(value) = t else {
-                return Err("bucket entity data is not a compound".into());
-            };
-            Value::convert_compound(value, &[])
+            Value::convert_compound(crate::custom_data::borrow(t)?.as_ref(), &[])
         }
         "intangible_projectile" => unit(t)?,
         "map_decorations" => map(t, |v| {
@@ -1543,13 +1540,10 @@ fn component_leaf(name: &str, id: &str, t: &Tag, source: Source<'_>) -> Result<V
         "instrument" => holder(t, |v| instrument(v, source))?,
         "provides_trim_material" => holder(t, |v| trim_material(v, source))?,
         "entity_data" | "block_entity_data" => {
-            let mut v = t.clone();
-            let id = ident(t.get("id").ok_or("missing typed data id")?)?.to_tag()?;
-            let Tag::Compound(entries) = &mut v else {
-                return Err("typed data not a compound".into());
-            };
+            let mut entries = crate::custom_data::borrow(t)?.into_owned();
+            let id = ident(entries.get_str("id").ok_or("missing typed data id")?)?.to_tag()?;
             entries.insert("id".into(), id);
-            Value::convert_nbt(&v, &[])
+            Value::convert_nbt(&Tag::Compound(entries), &[])
         }
         "lodestone_tracker" => record(t, |r| {
             r.optional("target", |v| {

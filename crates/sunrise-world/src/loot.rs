@@ -14,6 +14,8 @@ pub mod providers;
 pub mod roll_random;
 pub mod schema;
 pub mod tree;
+mod typed;
+pub use typed::with_nbt_text;
 pub mod visit;
 pub use location::{
     LootLocation, block_entity_matches, component_value_equals, components_match,

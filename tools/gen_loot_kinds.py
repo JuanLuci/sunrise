@@ -335,6 +335,8 @@ class Type:
             self.ty, self.rust, method = f"Ty::Opaque(OpaqueKind::{kind})", "Value", "b_json"
             if kind == "ComponentPatch":
                 self.rust, method = "Box<[(Identifier, ComponentEdit)]>", "b_component_patch"
+            elif kind == "Nbt":
+                method = "b_nbt"
             self.build = lambda r, v, p: f"{r}.{method}({v}, {p})?"
         elif head == "enum":
             name = parts[1]

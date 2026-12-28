@@ -335,6 +335,8 @@ pub enum ComponentEdit {
     Remove,
     /// A vanilla type's value, read when the function runs.
     Vanilla(Value),
+    /// A vanilla type's value as a command typed it.
+    Typed(Tag),
     /// A mod's type takes any NBT, so its value is read and checked when the table binds.
     Mod(Tag),
 }
