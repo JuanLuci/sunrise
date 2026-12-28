@@ -2217,6 +2217,7 @@ sunrise-client cut_layout::game::server_side::server_travel::tests::natural_carr
 sunrise-client cut_layout::game::server_side::server_travel::tests::natural_portal_schedules_a_player_on_a_retained_indirect_vehicle lib daily resources
 sunrise-client cut_layout::game::server_side::server_travel::transfer_lifetime_tests::transfer_arrival_rebinds_only_bound_owners_with_the_same_id lib daily resources
 sunrise-client cut_layout::game::setblock_order_tests::a_block_that_pops_off_in_the_neighbours_notice_leaves_the_wire_a_cross lib daily resources
+sunrise-client cut_layout::game::setblock_order_tests::a_copper_chest_keeps_the_contents_of_the_one_it_replaces lib daily resources
 sunrise-client cut_layout::game::setblock_order_tests::a_test_block_reads_the_state_mode_for_its_own_signal lib daily resources
 sunrise-client cut_layout::game::setblock_order_tests::a_torch_that_stays_connects_the_wire_in_a_line_and_powers_it lib daily resources
 sunrise-client cut_layout::game::setblock_order_tests::editing_a_command_block_marks_its_chunk lib daily resources

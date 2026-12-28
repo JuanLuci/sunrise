@@ -17,11 +17,27 @@ impl Behaviours {
     /// `shouldChangedStateKeepBlockEntity` also keeps copper chests and copper
     /// golem statues across their weathering states.
     pub fn keeps_block_entity(&self, old: BlockStateId, new: BlockStateId) -> bool {
-        let (old, new) = (self.block(old), self.block(new));
-        let tags = &self.tags;
-        old == new
-            || (tags.copper_chests.contains(old) && tags.copper_chests.contains(new))
-            || (tags.copper_golem_statues.contains(old) && tags.copper_golem_statues.contains(new))
+        self.block(old) == self.block(new) || self.taken_over(old, new) == Some(true)
+    }
+
+    /// Whether the new block asks to keep a block entity that is not of its own type:
+    /// it goes without its side effects and the block gets a fresh one.
+    pub fn mismatches_block_entity(&self, old: BlockStateId, new: BlockStateId) -> bool {
+        self.block(old) != self.block(new) && self.taken_over(old, new) == Some(false)
+    }
+
+    /// The new block's own say in a change of block: a copper chest keeps the block entity
+    /// of any block in `copper_chests`, a statue of any in `copper_golem_statues`. `None`
+    /// when it keeps nothing, else whether the kept one is of its type.
+    fn taken_over(&self, old: BlockStateId, new: BlockStateId) -> Option<bool> {
+        let (was, tags) = (self.block(old), &self.tags);
+        if tags.copper_chests.contains(was) && self.instance_of(new, Class::CopperChest) {
+            return Some(
+                self.instance_of(old, Class::Chest) && !self.instance_of(old, Class::TrappedChest),
+            );
+        }
+        (tags.copper_golem_statues.contains(was) && self.instance_of(new, Class::CopperGolemStatue))
+            .then(|| self.instance_of(old, Class::CopperGolemStatue))
     }
 
     /// The post-state half of `Level.setBlock` for a cell already stored as `now`; false when it no longer reads `now`.

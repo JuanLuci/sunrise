@@ -54,6 +54,14 @@ use sunrise_world::registry::BlockStateId;
 #[allow(unused_imports)]
 pub use sunrise_gameplay_common::game::commands_common::*;
 
+/// The command that places a block with `place_state`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::game::server_side) enum Placing {
+    Setblock,
+    Fill,
+    Clone,
+}
+
 /// `Entity.setRotation` of a teleport: a non-finite yaw or NaN pitch keeps the old angle, and the pitch clamps.
 fn teleport_angles(old: [f32; 2], [yaw, pitch]: [f32; 2]) -> [f32; 2] {
     [
@@ -1355,7 +1363,7 @@ impl crate::game::ServerGame<'_> {
             .map_err(|_| err("argument.block.id.invalid", &[&input.id]))
     }
     /// Place a state like BlockInput.place: false when nothing changed.
-    /// `BlockInput.place` for a block of a command. `command`: `/setblock` and `/fill` place with
+    /// `BlockInput.place` for a block of a command. `by`: `/setblock` and `/fill` place with
     /// `UPDATE_CLIENTS | UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS`, so `Level.setBlock` notifies no neighbour,
     /// and send that notice themselves once the shape updates are done (`update_neighbours_on_block_set`):
     /// a block those shape updates pop off is gone before its neighbours are told of it.
@@ -1365,7 +1373,7 @@ impl crate::game::ServerGame<'_> {
         pos: [i32; 3],
         state: BlockStateId,
         strict: bool,
-        command: bool,
+        by: Placing,
     ) -> R<bool> {
         let previous = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         if previous == state {
@@ -1381,9 +1389,28 @@ impl crate::game::ServerGame<'_> {
         // The command clears the old block entity without its side effects
         // (UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS); the new block gets a fresh one.
         let key = (pos[0], pos[1], pos[2]);
-        if old != new {
+        let behaviours = self.common.res.behaviours();
+        // `/clone` empties the place first, so nothing is left to keep.
+        let kept = by != Placing::Clone && behaviours.keeps_block_entity(previous, state);
+        let mismatched =
+            by != Placing::Clone && behaviours.mismatches_block_entity(previous, state);
+        if old != new && !kept {
             self.jukebox_removed(lp, pos);
-            lp.common.lv.world.block_entities.remove(&key);
+            if let Some(entity) = lp.common.lv.world.block_entities.remove(&key)
+                && mismatched
+            {
+                let class = if by == Placing::Fill {
+                    "MutableBlockPos"
+                } else {
+                    "BlockPos"
+                };
+                let kind = sunrise_sim::save::block_entity_id(&entity, &old);
+                let state = self.state_string(state);
+                let line = sunrise_gameplay_common::game::spill_common::mismatched_block_entity(
+                    class, key, kind, &state,
+                );
+                log::warn!("{line}");
+            }
         }
         if strict {
             self.with_level(lp, |b, level, ticks| {
@@ -1398,7 +1425,7 @@ impl crate::game::ServerGame<'_> {
             });
             self.server_process_level_events(lp)
                 .map_err(|e| CommandError::new(Text::literal(e.to_string())))?;
-        } else if command {
+        } else if by != Placing::Clone {
             self.level_set_with_flags(
                 lp,
                 pos,
@@ -1414,8 +1441,9 @@ impl crate::game::ServerGame<'_> {
         // LevelChunk.setBlockState creates it when the block, not the state, is still
         // there after onPlace: a powered hopper turns itself `enabled=false`.
         let landed = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
-        let needs_entity =
-            !lp.common.lv.world.block_entities.stateful_entity(landed.0) && old != new;
+        let needs_entity = !lp.common.lv.world.block_entities.stateful_entity(landed.0)
+            && old != new
+            && !(kept && lp.common.lv.world.block_entities.contains_key(&key));
         if needs_entity
             && self.common.res.facts().get(landed).name == new
             && !self.sculk_place_entity(lp, landed)

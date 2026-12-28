@@ -114,6 +114,36 @@ fn a_block_that_pops_off_in_the_neighbours_notice_leaves_the_wire_a_cross() {
     });
 }
 
+/// A copper chest of another age keeps what the one under it held; a plain chest does not.
+#[test]
+#[ignore = "daily"]
+fn a_copper_chest_keeps_the_contents_of_the_one_it_replaces() {
+    let mut game_resources = None;
+    let mut game = game(&mut game_resources);
+    game.with_turn(|game, lp| {
+        let filled = "copper_chest{Items:[{Slot:0b,id:\"minecraft:stick\",count:3}]}";
+        for (how, kept) in [
+            ("setblock 5 100 2 exposed_copper_chest", true),
+            ("setblock 5 100 2 waxed_copper_chest strict", true),
+            ("fill 5 100 2 5 100 2 oxidized_copper_chest", true),
+            ("setblock 5 100 2 chest", false),
+        ] {
+            run(
+                game,
+                lp,
+                &[
+                    "setblock 5 100 2 air",
+                    &format!("setblock 5 100 2 {filled}"),
+                    how,
+                ],
+            );
+            let entity = lp.common.lv.world.block_entities.get(&(5, 100, 2));
+            let first = entity.and_then(|entity| entity.slots()[0].as_ref());
+            assert_eq!(first.map(|stack| stack.count), kept.then_some(3), "{how}");
+        }
+    });
+}
+
 /// With nothing to take it off again the torch stays, and the wire is the line it connected.
 #[test]
 #[ignore = "daily"]

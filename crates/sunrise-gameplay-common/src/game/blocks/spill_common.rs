@@ -936,6 +936,20 @@ impl mod_api::BlockRemovalEffects for RemovalEffects<'_> {
     }
 }
 
+/// What vanilla logs when a block kept a block entity of another type. `state` is the new
+/// block's, as `minecraft:copper_chest[facing=north]`.
+pub fn mismatched_block_entity(
+    class: &str,
+    (x, y, z): (i32, i32, i32),
+    kind: &str,
+    state: &str,
+) -> String {
+    let (block, properties) = state.split_at(state.find('[').unwrap_or(state.len()));
+    format!(
+        "Found mismatched block entity @ {class}{{x={x}, y={y}, z={z}}}: type = {kind}, state = Block{{{block}}}{properties}"
+    )
+}
+
 impl GameLevel<'_> {
     fn pop_resource(&mut self, pos: [i32; 3], stack: ItemStack) {
         if let Some(at) =
@@ -1271,6 +1285,18 @@ impl GameLevel<'_> {
         mut from: RemovalRow<'_>,
     ) -> RemovingBlockEntity {
         let key = (pos.x, pos.y, pos.z);
+        let now = self.world.block(pos.x, pos.y, pos.z);
+        let mismatched = self.behaviours.mismatches_block_entity(old, now);
+        if mismatched
+            && let Some(row) = from.row(&self.world.block_entities, key)
+            && let Some(block) = self.registry.state(old)
+            && let Ok(state) = now.try_into_api()
+            && let Some(state) = mod_api::LevelHost::state_string(self, state)
+        {
+            let kind = sunrise_sim::save::block_entity_id(row, &block.name);
+            log::warn!("{}", mismatched_block_entity("BlockPos", key, kind, &state));
+        }
+        let side_effects = side_effects && !mismatched;
         match &mut from {
             RemovalRow::Placed => {
                 self.unpack_loot(super::container_loot_level::LootTarget::Block(key), None);

@@ -1,5 +1,6 @@
 use super::{Dim, vehicle_teleport::TeleportMotion};
 use crate::game::commands::OtherEntity;
+use crate::game::commands::Placing;
 use crate::game::commands::R;
 use crate::game::commands::Target;
 use crate::game::commands::err;
@@ -265,7 +266,7 @@ impl crate::game::ServerGame<'_> {
             }
             if moving {
                 for (from, ..) in &copies {
-                    g.place_state(lp, *from, lp.common.lv.world.air, true, false)?;
+                    g.place_state(lp, *from, lp.common.lv.world.air, true, Placing::Clone)?;
                 }
             }
             Ok(copies)
@@ -283,7 +284,7 @@ impl crate::game::ServerGame<'_> {
             let mut count = 0;
             for (_, to, s, payload) in copies {
                 g.discard_clone_loot(lp, to);
-                g.place_state(lp, to, s, strict, false)?;
+                g.place_state(lp, to, s, strict, Placing::Clone)?;
                 // CloneCommands.clone counts a block only when Level.setBlock returned true.
                 if g.clone_writable(lp, to) && Some(s) != barrier {
                     count += 1;
@@ -461,7 +462,7 @@ impl crate::game::ServerGame<'_> {
                         target
                     };
                     let previous = lp.common.lv.world.block(x, y, z);
-                    let placed = self.place_state(lp, [x, y, z], target, strict, true)?;
+                    let placed = self.place_state(lp, [x, y, z], target, strict, Placing::Fill)?;
                     // BlockInput.place loads the tag into the block entity now
                     // there; a tag that changed it counts the block as placed.
                     // A hollow fill's core is plain air.
@@ -870,7 +871,7 @@ impl crate::game::ServerGame<'_> {
             let state = self.block_input_state(lp, pos, &b, state, ctx.has("strict"))?;
             // SetBlockCommand.setBlock reads the old state after a destroy.
             let old_state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
-            let placed = self.place_state(lp, pos, state, ctx.has("strict"), true)?;
+            let placed = self.place_state(lp, pos, state, ctx.has("strict"), Placing::Setblock)?;
             let loaded = match &b.nbt {
                 Some(nbt) => self.load_block_entity_nbt(lp, pos, nbt),
                 None => false,
