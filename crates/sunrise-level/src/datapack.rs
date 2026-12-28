@@ -197,7 +197,7 @@ pub struct DataPack {
     /// `file/<name>` in `/datapack` and level.dat.
     pub id: String,
     source: ResourceSource,
-    filter: Vec<Filter>,
+    filter: Option<Filter>,
     /// Presentation and selection supplied by an additional repository source.
     pub selection: Option<crate::pack_meta::PackInfo>,
 }
@@ -215,7 +215,7 @@ impl DataPack {
         Self {
             id,
             source: Self::with_overlays(source),
-            filter: Vec::new(),
+            filter: None,
             selection: None,
         }
     }
@@ -264,8 +264,8 @@ impl DataPack {
         }
         ResourceSource::indexed(files)
     }
-    /// Retain the pack's parsed `filter.block` section for this generation.
-    pub fn with_filter(mut self, filter: Vec<Filter>) -> Self {
+    /// Retain the pack's parsed `filter` section for this generation.
+    pub fn with_filter(mut self, filter: Option<Filter>) -> Self {
         self.filter = filter;
         self
     }
@@ -356,7 +356,12 @@ pub struct DataPacks {
     source: ResourceSource,
     /// The index in `layers` each copy of `source`'s stack of a name came from.
     owners: BTreeMap<String, Vec<usize>>, // LOOKUP
+    /// The names of the vanilla layer that a `filter` above it hides.
+    hidden: std::collections::BTreeSet<String>, // LOOKUP
 }
+
+/// The id of the game's own layer.
+const VANILLA: &str = "vanilla";
 
 impl Default for DataPacks {
     fn default() -> Self {
@@ -374,20 +379,26 @@ impl DataPacks {
     pub fn new(layers: &[&DataPack]) -> Self {
         let mut copies: BTreeMap<String, Vec<(usize, crate::resource_source::Resource)>> = // LOOKUP
             BTreeMap::new();
+        let vanilla = layers.iter().position(|pack| pack.id == VANILLA);
+        let mut hidden = std::collections::BTreeSet::new(); // LOOKUP
         for (index, pack) in layers.iter().enumerate() {
-            if !pack.filter.is_empty() {
+            if pack.filter.is_some() {
                 // ORDER-FREE: retain by name, order-free
-                copies.retain(|name, _| {
+                copies.retain(|name, found| {
                     let Some((namespace, path)) = name
                         .strip_prefix("data/")
                         .and_then(|rest| rest.split_once('/'))
                     else {
                         return true;
                     };
-                    !pack
+                    let kept = !pack
                         .filter
                         .iter()
-                        .any(|filter| filter.matches(namespace, path))
+                        .any(|filter| filter.matches(namespace, path));
+                    if !kept && found.iter().any(|(index, _)| Some(*index) == vanilla) {
+                        hidden.insert(name.clone());
+                    }
+                    kept
                 });
             }
             for name in pack.list("data/") {
@@ -421,6 +432,7 @@ impl DataPacks {
                 .collect(),
             source: ResourceSource::indexed_with_layers(files, stacks, None),
             owners,
+            hidden,
         }
     }
     /// Each layer's id and source, lowest first.
@@ -449,22 +461,27 @@ impl DataPacks {
     /// Table loaders already start with prepared vanilla data. Drop shadowed
     /// files, but replay a conflicting tag stack in full, clearing that
     /// prepared copy first so a lower replace cannot erase vanilla entries.
+    /// A tag that hides vanilla's by a `filter` clears the prepared copy too.
     fn table_stack(&self, id: &Identifier) -> Vec<(&str, crate::resource_source::Resource)> {
         let mut stack = self.stack(id);
-        if let Some(index) = stack.iter().position(|(layer, _)| *layer == "vanilla") {
-            if index > 0 && id.path().starts_with("tags/") {
-                stack.insert(
-                    0,
-                    (
-                        "vanilla",
-                        crate::resource_source::Resource::bytes(
-                            br#"{"replace":true,"values":[]}"#.to_vec(),
-                        ),
+        let tag = id.path().starts_with("tags/");
+        let vanilla = stack.iter().position(|(layer, _)| *layer == VANILLA);
+        let clear = match vanilla {
+            Some(index) => index > 0,
+            None => !self.hidden.is_empty() && self.hidden.contains(&Self::name(id)),
+        };
+        if tag && clear {
+            stack.insert(
+                0,
+                (
+                    VANILLA,
+                    crate::resource_source::Resource::bytes(
+                        br#"{"replace":true,"values":[]}"#.to_vec(),
                     ),
-                );
-            } else {
-                stack.drain(..=index);
-            }
+                ),
+            );
+        } else if let Some(index) = vanilla {
+            stack.drain(..=index);
         }
         stack
     }
@@ -580,7 +597,7 @@ pub fn discover_folder_with(
         {
             packs.push(
                 DataPack::from_source(format!("file/{name}"), ResourceSource::directory(path))
-                    .with_filter(filter_of(&meta)),
+                    .with_filter(filter_of(&format!("file/{name}"), &meta)),
             );
         } else if path
             .file_name()
@@ -595,7 +612,7 @@ pub fn discover_folder_with(
                     if !has_description(&meta, &name) || !accepted_overlays(&meta, &name) {
                         continue;
                     }
-                    filter_of(&meta)
+                    filter_of(&format!("file/{name}"), &meta)
                 }
                 Err(error) => {
                     log::error!("Failed to read the metadata of data pack {name}: {error}");
@@ -664,7 +681,7 @@ pub fn feature_packs(resources: &Path) -> Vec<DataPack> {
                 );
                 continue;
             };
-            pack.filter = filter_of(&meta);
+            pack.filter = filter_of(&pack.id, &meta);
             let name = format!("dataPack.{}.name", pack.id);
             pack.selection = Some(crate::pack_meta::PackInfo {
                 id: pack.id.clone(),
@@ -1256,7 +1273,7 @@ pub fn registry_files(
     kinds.dedup();
     let mut sources: BTreeMap<String, _> = BTreeMap::new(); // LOOKUP
     for pack in packs {
-        if !pack.filter.is_empty() {
+        if pack.filter.is_some() {
             // ORDER-FREE: retain by file, order-free
             sources.retain(|file, _| {
                 let (namespace, path) = file
@@ -1382,6 +1399,12 @@ impl DataStore {
                             .filter_map(|(id, source)| read_recipe_priority_layer(id, source)),
                     );
                 }
+            }
+        }
+        // ORDER-FREE: sorted keys
+        for name in &data.hidden {
+            if let Some(id) = content_id(name) {
+                s.files.entry(id).or_default();
             }
         }
         // `tags` walks the whole tags tree, so a name can be listed by more than one kind:
@@ -1876,7 +1899,7 @@ mod tests {
             {"namespace": "^test$", "path": "^function/[xz][.]mcfunction$"},
         ]}});
         let high = memory_pack("high", &[("data/test/function/x.mcfunction", "high x")])
-            .with_filter(filter_of(&meta));
+            .with_filter(filter_of("test", &meta));
         let data = DataPacks::new(&[&low, &high]);
         assert_eq!(
             texts(&data, &function("x")),
@@ -2088,8 +2111,12 @@ mod tests {
                 Resource::bytes(b"mod pack".to_vec()),
             ),
             (
-                "data/demo/test.txt".into(),
+                "data/demo/other.txt".into(),
                 Resource::bytes(b"unfiltered".to_vec()),
+            ),
+            (
+                "data/demo/test.txt".into(),
+                Resource::bytes(b"by two entries".to_vec()),
             ),
         ]));
         let vanilla = ResourceSource::indexed(BTreeMap::from([(
@@ -2115,6 +2142,7 @@ mod tests {
             for (id, expected) in [
                 ("demo:value/hidden.json", "lower world pack"),
                 ("demo:value/mod.json", "mod pack"),
+                ("demo:test.txt", "by two entries"),
                 ("minecraft:test.txt", "vanilla pack"),
             ] {
                 assert_eq!(read(&[low], id).as_deref(), Some(expected));
@@ -2125,7 +2153,7 @@ mod tests {
                 Some("higher world pack")
             );
             assert_eq!(
-                read(&[high, low], "demo:test.txt").as_deref(),
+                read(&[high, low], "demo:other.txt").as_deref(),
                 Some("unfiltered")
             );
         };
@@ -2225,6 +2253,46 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The tables start with the root's files: the names a filter hides reach them as ids without a
+    /// file, unless vanilla lies above the filter or another pack gives the file back.
+    #[test]
+    fn a_filter_above_vanilla_hides_the_roots_own_files() {
+        let predicate = ("data/minecraft/predicate/a.json", "{}");
+        let tag = ("data/minecraft/tags/item/t.json", r#"{"values":["stone"]}"#);
+        let vanilla = memory_pack("vanilla", &[predicate, tag]);
+        let meta = serde_json::json!({"filter": {"block": [
+            {"namespace": "minecraft", "path": "predicate/a|tags/item/t"}
+        ]}});
+        let filter = memory_pack("filter", &[]).with_filter(filter_of("test", &meta));
+        let back = memory_pack("back", &[predicate, tag]);
+        let files = |layers: &[&DataPack]| DataStore::load(&DataPacks::new(layers)).files;
+        let ids = ["predicate/minecraft:a", "tags/minecraft:item/t"];
+
+        let hidden = files(&[&vanilla, &filter]);
+        for id in ids {
+            assert_eq!(hidden.get(id), Some(&Vec::new()), "{id}");
+        }
+        let list: Vec<_> = hidden.into_iter().collect(); // ORDER-FREE: read by name
+        let overlay = sunrise_world::loot::PackOverlay::new(&list);
+        assert_eq!(overlay.kind("predicate").count(), 0);
+        assert_eq!(
+            overlay.hidden("predicate").collect::<Vec<_>>(),
+            ["minecraft:a"]
+        );
+        assert_eq!(overlay.tag_kind("item").count(), 0);
+        assert_eq!(
+            overlay.hidden_tags("item").collect::<Vec<_>>(),
+            ["minecraft:t"]
+        );
+
+        assert!(files(&[&filter, &vanilla]).is_empty());
+
+        let given = files(&[&vanilla, &filter, &back]);
+        assert_eq!(given[ids[0]], [predicate.1.as_bytes()]);
+        let cleared = br#"{"replace":true,"values":[]}"#.to_vec();
+        assert_eq!(given[ids[1]], [cleared, tag.1.as_bytes().to_vec()]);
+    }
+
     #[test]
     fn a_filter_hides_a_lower_packs_worldgen_file_from_the_generator() {
         let low = memory_pack(
@@ -2238,7 +2306,7 @@ mod tests {
         let meta = serde_json::json!({"filter": {"block": [
             {"namespace": "^test$", "path": "^(worldgen/noise|dimension)/hidden[.]json$"},
         ]}});
-        let high = memory_pack("high", &[]).with_filter(filter_of(&meta));
+        let high = memory_pack("high", &[]).with_filter(filter_of("test", &meta));
         let data = DataPacks::new(&[&low, &high]);
         let (o, warnings) = worldgen_overrides_over(
             &[],

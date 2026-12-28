@@ -105,6 +105,13 @@ pub fn sources_collecting(
             }
         }
     }
+    let hidden: std::collections::BTreeSet<_> = overlay // LOOKUP
+        .hidden("recipe")
+        .map(|id| id.strip_prefix("minecraft:").unwrap_or(id))
+        .collect();
+    if !hidden.is_empty() {
+        sources.retain(|(name, _)| !hidden.contains(name.as_str())); // ORDER-FREE: Vec retain, keeps the order
+    }
     // The world's packs' recipes over the game's own: the top pack's
     // file for each id replaces it (`SimpleJsonResourceReloadListener`
     // sees one resource per id, the resource stack's top).

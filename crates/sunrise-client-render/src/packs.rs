@@ -46,9 +46,8 @@ pub struct Pack {
     pub overlays: Vec<String>,
     /// The values of the pack's Polytone config entries.
     pub polytone_configs: sunrise_polytone::pack::Configs,
-    /// `filter.block` entries (namespace and path patterns) hiding resources
-    /// of the packs below this one.
-    pub filter: Vec<Filter>,
+    /// The `filter` section, hiding resources of the packs below this one.
+    pub filter: Option<Filter>,
     /// Presentation and selection supplied by an additional repository source.
     pub selection: Option<crate::pack_screen::PackInfo>,
 }
@@ -74,7 +73,7 @@ impl Pack {
             compatibility: crate::pack_screen::Compat::Compatible,
             overlays: Vec::new(),
             polytone_configs,
-            filter: Vec::new(),
+            filter: None,
             selection: None,
         }
     }
@@ -201,6 +200,7 @@ pub fn pack_for(id: String, title: Text, source: Source, format: (i64, i64)) -> 
     };
     let polytone_configs = polytone_configs(&source);
     Some(Pack {
+        filter: filter_of(&id, &meta),
         id,
         title,
         description: raw_description.resolve_legacy(),
@@ -210,7 +210,6 @@ pub fn pack_for(id: String, title: Text, source: Source, format: (i64, i64)) -> 
         compatibility: compatibility_for(&meta, format),
         overlays: overlays_of(&meta, &polytone_configs),
         polytone_configs,
-        filter: filter_of(&meta),
         source,
         selection: None,
     })
@@ -396,7 +395,7 @@ fn resolve(packs: &[Pack]) -> io::Result<ResolvedPacks> {
         // A pack's filter hides what the packs below it provide.
         files.retain(|name, _| !p.filter.iter().any(|f| f.blocks(name)));
         stacks.retain(|name, _| !p.filter.iter().any(|f| f.blocks(name)));
-        if !p.filter.is_empty() {
+        if p.filter.is_some() {
             layers.retain(|name, _| !p.filter.iter().any(|f| f.blocks(name)));
         }
         for (name, provided) in pack_files(p, source)? {
@@ -1422,9 +1421,12 @@ mod tests {
                     .collect(),
             );
             let mut pack = Pack::mod_layer("p".into(), Source::Opened(layer));
-            pack.filter = filter_of(&serde_json::json!({
-                "filter": {"block": [{"namespace": "minecraft", "path": path_pattern}]}
-            }));
+            pack.filter = filter_of(
+                "test",
+                &serde_json::json!({
+                    "filter": {"block": [{"namespace": "minecraft", "path": path_pattern}]}
+                }),
+            );
             resources(base.clone(), &[pack]).unwrap()
         };
 
@@ -1583,6 +1585,7 @@ mod tests {
         assert_eq!(originals(&over, plain), ["base", "one", "two", "one"]);
         // A filter on the top pack hides every copy below it.
         two.filter = filter_of(
+            "test",
             &serde_json::json!({"filter":{"block":[{"namespace":"demo","path":"plain\\.txt"}]}}),
         );
         let hidden =
@@ -1650,6 +1653,7 @@ mod tests {
         let mut jar = Pack::mod_layer("jar".into(), Source::Zip(archive_path.clone()));
         jar.overlays = vec!["new".into()];
         jar.filter = filter_of(
+            "test",
             &serde_json::json!({"filter":{"block":[{"namespace":"demo","path":"hidden\\.txt"}]}}),
         );
         let base = ResourceSource::directory(vanilla);
@@ -2570,8 +2574,11 @@ mod tests {
         write_widget_resources(base.path());
         let pack_dir = tempfile::tempdir().unwrap();
         let mut pack = Pack::mod_layer("filter".into(), Source::Dir(pack_dir.path().to_owned()));
-        pack.filter = filter_of(&serde_json::json!({"filter":{"block":[
-            {"namespace":"minecraft","path":"textures/gui/sprites/widget/checkbox\\.png"}]}}));
+        pack.filter = filter_of(
+            "test",
+            &serde_json::json!({"filter":{"block":[
+            {"namespace":"minecraft","path":"textures/gui/sprites/widget/checkbox\\.png"}]}}),
+        );
         let source = resources(ResourceSource::directory(base.path().to_owned()), &[pack]).unwrap();
         let atlas = crate::hud::HudAtlas::build(&source).unwrap();
         crate::hud::take_gui_sprite_misses();

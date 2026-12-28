@@ -1043,6 +1043,9 @@ impl SyncData {
                 let mut files = sunrise_world::damage_source::resource_files(resources, path)
                     .map_err(|e| e.to_string())?;
                 let packed: FxHashSet<_> = overlay.kind(path).map(|(id, _)| id).collect(); // LOOKUP
+                for id in overlay.hidden(path) {
+                    files.remove(id);
+                }
                 for (id, versions) in overlay.kind(path) {
                     files.insert(
                         id.into(),

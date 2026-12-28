@@ -352,7 +352,7 @@ mod tests {
             "filter": {"block": [{"namespace": namespace, "path": path}]}
         });
         DataPack::from_source("file/blocker".to_owned(), ResourceSource::default())
-            .with_filter(filter_of(&meta))
+            .with_filter(filter_of("test", &meta))
     }
 
     fn marker(data: &DataPacks, ns: &str, path: &str) -> Option<Tag> {

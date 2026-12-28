@@ -149,6 +149,9 @@ fn load_data_predicates(
             }
         }
     }
+    for id in overlay.hidden("predicate") {
+        out.remove(id);
+    }
     for (id, files) in overlay.kind("predicate") {
         match serde_json::from_slice::<Value>(sunrise_world::loot::PackOverlay::top(files)) {
             Ok(v) => {

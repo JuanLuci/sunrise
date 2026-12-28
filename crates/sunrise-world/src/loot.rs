@@ -73,6 +73,7 @@ pub struct RecipePriorityLayer {
 pub struct PackOverlay<'a> {
     /// Immutable enabled package IDs for this owning server data load.
     pub conditions: &'a crate::conditions::LoadConditions,
+    /// An id with no file is one of the root's that a pack's `filter` hides.
     pub files: &'a [(String, Vec<Vec<u8>>)],
     /// Recipe-priority layers, lowest pack first. Kept separately from path winners.
     pub priority_layers: &'a [RecipePriorityLayer],
@@ -103,10 +104,32 @@ impl<'a> PackOverlay<'a> {
         let prefix = format!("{kind}/");
         self.files
             .iter()
+            .filter(|(_, files)| !files.is_empty())
             .filter_map(move |(key, files)| Some((key.strip_prefix(&prefix)?, files)))
+    }
+    /// The root's own files under `<kind>/` that a pack's `filter` hides, with the prefix stripped.
+    pub fn hidden(&self, kind: &str) -> impl Iterator<Item = &str> {
+        let prefix = format!("{kind}/");
+        self.files
+            .iter()
+            .filter(|(_, files)| files.is_empty())
+            .filter_map(move |(key, _)| key.strip_prefix(&prefix))
+    }
+    /// Whether the packs add, replace or hide any file under `<kind>/`.
+    pub fn changes(&self, kind: &str) -> bool {
+        self.kind(kind).next().is_some() || self.hidden(kind).next().is_some()
     }
     /// The overlay's tag files of one registry over every namespace, keyed by the tag id `<ns>:<path>`.
     pub fn tag_kind(&self, registry: &str) -> impl Iterator<Item = (String, &Vec<Vec<u8>>)> {
+        self.tag_files(registry)
+            .filter(|(_, files)| !files.is_empty())
+    }
+    /// The root's own tags of one registry that a pack's `filter` hides, by tag id.
+    pub fn hidden_tags(&self, registry: &str) -> impl Iterator<Item = String> {
+        self.tag_files(registry)
+            .filter_map(|(id, files)| files.is_empty().then_some(id))
+    }
+    fn tag_files(&self, registry: &str) -> impl Iterator<Item = (String, &Vec<Vec<u8>>)> {
         let prefix = format!("{registry}/");
         self.files.iter().filter_map(move |(key, files)| {
             let rest = key.strip_prefix("tags/")?;
@@ -344,6 +367,9 @@ pub fn shared_tables(root: &Path, overlay: &PackOverlay) -> io::Result<Arc<LootT
         overlay
             .kind("loot_table")
             .for_each(|file| file.hash(&mut hasher));
+        overlay
+            .hidden("loot_table")
+            .for_each(|id| id.hash(&mut hasher));
         hasher.finish()
     };
     let held = |loaded: &mut Vec<(u64, Weak<LootTables>)>| {
