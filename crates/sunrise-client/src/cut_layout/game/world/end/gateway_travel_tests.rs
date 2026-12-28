@@ -262,3 +262,63 @@ fn a_gateway_outside_the_end_without_an_exit_leads_nowhere() {
         assert_eq!(entity(lp, 1).position(), Vec3::new(4.5, 200.2, 0.5));
     });
 }
+
+/// Pearls 1, 2 and 3 at rest at 4.5 `ys` 0.5. They joined in this order, but stand in the store
+/// last to first: it moved its last row into the gap of each of the two older pearls that died.
+fn pearls_out_of_store_order(game: &mut ServerGame<'_>, lp: &mut ServerTurn, ys: [f64; 3]) {
+    for uuid in [8, 9] {
+        summon(game, lp, uuid, "ender_pearl", 300.0, "Tags:[older]");
+    }
+    for (uuid, y) in (1..).zip(ys) {
+        summon(game, lp, uuid, "ender_pearl", y, "Motion:[0d,0d,0d]");
+    }
+    run(game, lp, "kill @e[tag=older]");
+    tick(game, lp, 1);
+    let ids = [3, 2, 1].map(|uuid| entity(lp, uuid).id);
+    let stored = lp.common.lv.store.iter_live_bases();
+    assert!(stored.map(|(_, base)| base.id).eq(ids));
+}
+
+/// `EndGatewayBlock.entityInside` shuts the gateway behind the first entity the level ticks, so
+/// the others follow in the order they joined.
+#[test]
+#[ignore = "daily"]
+fn entities_in_one_gateway_leave_in_the_order_they_joined_the_level() {
+    in_level(Dim::End, |game, lp| {
+        pearls_out_of_store_order(game, lp, [200.2; 3]);
+        gateway(game, lp, 200, 150);
+        let mut left = Vec::new();
+        for _ in 0..100 {
+            tick(game, lp, 1);
+            for uuid in 1..=3 {
+                if entity(lp, uuid).position().z < 0.0 && !left.contains(&uuid) {
+                    left.push(uuid);
+                }
+            }
+        }
+        assert_eq!(left, [1, 2, 3]);
+    });
+}
+
+/// A projectile goes through a portal in its own tick: the order is the level's across portals too.
+#[test]
+#[ignore = "daily"]
+fn projectiles_travel_in_the_order_they_joined_the_level() {
+    in_level(Dim::End, |game, lp| {
+        pearls_out_of_store_order(game, lp, [200.2, 220.2, 240.2]);
+        for y in [200, 220, 240] {
+            // The exit's chunk is not loaded, so the travellers wait for it in the order they left.
+            run(
+                game,
+                lp,
+                &format!(
+                    "setblock 4 {y} 0 minecraft:end_gateway{{Age:300L,ExactTeleport:1b,exit_portal:[I;4000,100,4000]}}"
+                ),
+            );
+        }
+        tick(game, lp, 1);
+        let waiting = &lp.lv.portal_states.gateway_arrivals;
+        let travellers: Vec<_> = waiting.iter().map(|arrival| arrival.traveller).collect();
+        assert_eq!(travellers, [1, 2, 3].map(|uuid| entity(lp, uuid).id.get()));
+    });
+}
