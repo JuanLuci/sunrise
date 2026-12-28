@@ -344,16 +344,25 @@ impl ServerGame<'_> {
         kind: CartKind,
         id: u32,
     ) -> ItemStack {
-        let mut stack = ItemStack::new(kind.item(), 1);
+        self.vehicle_drop(lp, kind.item(), id)
+    }
+
+    /// `item` with the custom name of the vehicle `id`, a cart or a boat.
+    pub(in crate::game) fn vehicle_drop(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        item: &str,
+        id: u32,
+    ) -> ItemStack {
+        let mut stack = ItemStack::new(item, 1);
         if let Some(name) = self
             .common
             .persist_raw(&lp.common, id)
             .and_then(|raw| raw.get("CustomName"))
         {
-            let text = sunrise_sim::entity_nbt::name_text(name);
-            stack.data_mut().custom_name = Some(sunrise_game_data::scoreboard::component_tag(
-                &text.component(),
-            ));
+            use sunrise_world::component_value::source::recoded_component_tag;
+            stack.data_mut().custom_name =
+                recoded_component_tag("minecraft:custom_name", name).ok();
         }
         stack
     }
