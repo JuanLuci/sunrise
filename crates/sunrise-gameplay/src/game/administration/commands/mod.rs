@@ -516,6 +516,12 @@ impl crate::game::ServerGame<'_> {
         {
             self.native_entity_teleport(lp, lp.common.lv.dim().id(), entity as u32, from, to);
         }
+        // `ItemEntity.teleport`: it joins the stacks where it lands at once.
+        if let Target::Item(id) = t
+            && let Some(key) = entity_key_of(&lp.common.lv.store, id)
+        {
+            self.merge_item_neighbours(lp, key, false);
+        }
     }
 
     /// `ServerPlayer.teleport` via `ServerGamePacketListenerImpl.teleport`: place the acting
