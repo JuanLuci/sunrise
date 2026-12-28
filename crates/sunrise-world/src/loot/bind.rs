@@ -1,5 +1,9 @@
 //! The one decode/bind path from loot JSON to the typed tree; every evaluator lane reads what this builds.
 use super::access::{HolderSetRef, LootRegisteredCondition, LootRegisteredFunction};
+use super::item_predicates::{
+    ComponentMatchers, DamageSourcePredicate, EntityItems, EntityPredicate, ItemPredicate,
+    PredicateReader, PredicateRegistries,
+};
 use super::kinds::*;
 use super::number::int_value;
 use super::schema::{
@@ -149,7 +153,7 @@ impl fmt::Display for BindError {
 
 impl std::error::Error for BindError {}
 
-fn fail(path: &str, kind: BindErrorKind) -> BindError {
+pub(super) fn fail(path: &str, kind: BindErrorKind) -> BindError {
     BindError {
         path: path.to_owned(),
         kind,
@@ -167,7 +171,7 @@ fn json_type(v: &Value) -> &'static str {
     }
 }
 
-fn wrong(path: &str, expected: &'static str, v: &Value) -> BindError {
+pub(super) fn wrong(path: &str, expected: &'static str, v: &Value) -> BindError {
     fail(
         path,
         BindErrorKind::WrongType {
@@ -284,6 +288,32 @@ pub trait GenerationSources {
     /// Whether `id` is a loot context parameter set a table `type` may name.
     fn has_param_set(&self, id: &Identifier) -> bool;
     fn registered(&self) -> Option<&dyn LootRegistry>;
+    /// Whether every registry is listed here, so a predicate that names something else fails to load. A
+    /// source of a few registries takes the names of a predicate as they are written.
+    fn lists_every_registry(&self) -> bool {
+        false
+    }
+}
+
+/// The names an item predicate may use, in the row tables and in the registries without one.
+struct LoadedNames<'a>(&'a dyn GenerationSources);
+
+impl PredicateRegistries for LoadedNames<'_> {
+    fn has_entry(&self, registry: RegistryKind, id: &Identifier) -> bool {
+        !self.0.lists_every_registry()
+            || match registry.row_registry() {
+                Some(rows) => self.0.rows().row(rows, id).is_some(),
+                None => self.0.has_entry(registry, id),
+            }
+    }
+
+    fn has_tag(&self, registry: RegistryKind, tag: &Identifier) -> bool {
+        !self.0.lists_every_registry()
+            || match registry.row_registry() {
+                Some(rows) => self.0.has_row_tag(rows, tag),
+                None => self.0.has_tag(registry, tag),
+            }
+    }
 }
 
 /// A decoded registered rule and the context parameters it declares it reads.
@@ -627,10 +657,10 @@ impl<'g> NeedsWalk<'g> {
             ConditionBody::RandomChance { chance } => self.node(NeedsNode::Float(*chance)),
             ConditionBody::EntityProperties { predicate, .. } => predicate
                 .as_ref()
-                .map_or(LootReadNeeds::NONE, entity_predicate_needs),
+                .map_or(LootReadNeeds::NONE, |p| entity_predicate_needs(&p.json)),
             ConditionBody::DamageSourceProperties { predicate } => predicate
                 .as_ref()
-                .map_or(LootReadNeeds::NONE, damage_predicate_needs),
+                .map_or(LootReadNeeds::NONE, |p| damage_predicate_needs(&p.json)),
             ConditionBody::EntityScores { scores, .. } => {
                 self.all(scores.iter().flat_map(|(_, range)| int_range(range)))
             }
@@ -1087,7 +1117,7 @@ pub struct Binder<'a> {
     visiting: Vec<(NamedFamily, String)>,
 }
 
-fn identifier(text: &str, p: &str) -> Result<Identifier, BindError> {
+pub(super) fn identifier(text: &str, p: &str) -> Result<Identifier, BindError> {
     Identifier::parse(text).map_err(|_| {
         fail(
             p,
@@ -1098,7 +1128,7 @@ fn identifier(text: &str, p: &str) -> Result<Identifier, BindError> {
     })
 }
 
-fn number(v: &Value, p: &str) -> Result<Number, BindError> {
+pub(super) fn number(v: &Value, p: &str) -> Result<Number, BindError> {
     match v {
         Value::Number(n) => Ok(n.clone()),
         Value::Bool(b) => Ok(Number::from(i32::from(*b))),
@@ -1386,6 +1416,49 @@ impl<'a> Binder<'a> {
         Ok(match self.nbt_of(v, p)? {
             Some(nbt) => with_nbt_text(v, nbt),
             None => v.clone(),
+        })
+    }
+
+    pub(super) fn b_item_predicate(
+        &mut self,
+        v: &Value,
+        p: &str,
+    ) -> Result<ItemPredicate, BindError> {
+        let json = self.b_json(v, p)?;
+        self.read_predicate(|reader| reader.item(&json, p))
+    }
+
+    pub(super) fn b_entity_predicate(
+        &mut self,
+        v: &Value,
+        p: &str,
+    ) -> Result<EntityPredicate, BindError> {
+        let json = self.b_json(v, p)?;
+        let items = self.read_predicate(|reader| reader.entity_items(&json, p))?;
+        Ok(EntityPredicate { json, items })
+    }
+
+    pub(super) fn b_damage_predicate(
+        &mut self,
+        v: &Value,
+        p: &str,
+    ) -> Result<DamageSourcePredicate, BindError> {
+        let json = self.b_json(v, p)?;
+        let items = |key: &str| match json.get(key) {
+            Some(entity) => self.read_predicate(|reader| reader.entity_items(entity, &at(p, key))),
+            None => Ok(EntityItems::default()),
+        };
+        let (direct, causing) = (items("direct_entity")?, items("source_entity")?);
+        Ok(DamageSourcePredicate {
+            json,
+            direct,
+            causing,
+        })
+    }
+
+    fn read_predicate<T>(&self, read: impl FnOnce(&PredicateReader<'_>) -> T) -> T {
+        read(&PredicateReader {
+            registries: &LoadedNames(self.sources),
         })
     }
 
@@ -2480,7 +2553,11 @@ impl<'a> Binder<'a> {
     }
 
     /// `DataComponentMatchers`: its `components` and `predicates` maps, or `None` when both are absent or empty.
-    fn b_component_matchers(&mut self, obj: &Obj, p: &str) -> Result<Option<Value>, BindError> {
+    fn b_component_matchers(
+        &mut self,
+        obj: &Obj,
+        p: &str,
+    ) -> Result<Option<ComponentMatchers>, BindError> {
         let mut matchers = Obj::new();
         for name in ["components", "predicates"] {
             if let Some(v) = opt(obj, name) {
@@ -2490,7 +2567,11 @@ impl<'a> Binder<'a> {
                 }
             }
         }
-        Ok((!matchers.is_empty()).then_some(Value::Object(matchers)))
+        if matchers.is_empty() {
+            return Ok(None);
+        }
+        self.read_predicate(|reader| reader.matchers(&matchers, p))
+            .map(Some)
     }
 
     /// `RegistryCodecs.holderSet(BLOCK)`: `#tag`, one id or a list of ids, each bound to its row.

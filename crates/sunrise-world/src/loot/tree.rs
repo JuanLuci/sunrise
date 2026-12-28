@@ -1,5 +1,6 @@
 //! The bound loot tree: arenas of typed nodes addressed by ids, shared by every evaluator lane.
 use super::access::{HolderSetRef, LootRegisteredCondition, LootRegisteredFunction};
+use super::item_predicates::ComponentMatchers;
 use super::kinds::{ContextArg, EnchantmentTarget, EntityTarget, RegistryKind};
 use super::schema::{
     ConditionBody, EntryBody, FloatBody, FunctionBody, IntBody, LevelValueBody, SlotSourceBody,
@@ -288,7 +289,7 @@ pub struct BlockPredicate {
     pub blocks: Option<BlockSet>,
     pub state: Box<[StatePropertyMatcher]>,
     pub nbt: Option<Compound>,
-    pub components: Option<Value>,
+    pub components: Option<ComponentMatchers>,
 }
 
 impl BlockPredicate {
