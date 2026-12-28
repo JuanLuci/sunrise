@@ -158,6 +158,10 @@ pub(in crate::game::server_side) trait ServerEntity: Entity {
     fn base_ticked(&self) -> bool {
         true
     }
+    /// Whether its move also ran the portal step in a portal it met (`AbstractArrow.stepMoveAndHit`), before the one of its base tick.
+    fn portal_in_move(&self) -> bool {
+        false
+    }
 }
 
 /// Whether this projectile still lives its list's tick: an arrow's state was
@@ -3100,6 +3104,9 @@ impl ServerEntity for Projectile {
             .as_ref()
             .is_none_or(|arrow| arrow.in_ground_time == 0)
     }
+    fn portal_in_move(&self) -> bool {
+        self.arrow.as_ref().is_some_and(|arrow| !arrow.no_physics)
+    }
 }
 
 impl ServerEntity for Rocket {
@@ -3179,6 +3186,9 @@ impl ServerEntity for ThrownTrident {
     }
     fn base_ticked(&self) -> bool {
         self.in_ground_time == 0
+    }
+    fn portal_in_move(&self) -> bool {
+        !self.no_physics
     }
 }
 

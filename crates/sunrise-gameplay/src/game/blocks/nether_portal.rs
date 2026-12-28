@@ -141,6 +141,7 @@ trait MobPortal {
     fn portal_from(&self) -> Option<Vec3>;
     fn portal_moves(&self, from: Vec3, to: Vec3) -> PortalMoves;
     fn base_ticked(&self) -> bool;
+    fn portal_in_move(&self) -> bool;
     fn portal_size(&self) -> Option<(f32, f32)>;
     fn sweeps_portals(&self) -> bool;
     fn crosses_levels(&self) -> bool;
@@ -176,6 +177,9 @@ impl MobPortal for sunrise_sim::mobs::MobRead<'_> {
     }
     fn base_ticked(&self) -> bool {
         true
+    }
+    fn portal_in_move(&self) -> bool {
+        false
     }
     fn portal_size(&self) -> Option<(f32, f32)> {
         Some((self.mob.width(), self.mob.height()))
@@ -1527,7 +1531,7 @@ impl crate::game::ServerGame<'_> {
         let Some(family) = family_of(base) else {
             return;
         };
-        let Some((sweeps, from_before, base_ticked)) = server_entity!(
+        let Some((sweeps, from_before, base_ticked, in_move)) = server_entity!(
             &lp.common.lv.bodies,
             &lp.common.lv.store,
             family,
@@ -1537,6 +1541,7 @@ impl crate::game::ServerGame<'_> {
                     e.sweeps_portals(),
                     e.portal_from().is_none(),
                     e.base_ticked(),
+                    e.portal_in_move(),
                 )
             }
         ) else {
@@ -1580,7 +1585,13 @@ impl crate::game::ServerGame<'_> {
             lp.lv.portal_states.entities.remove(&id);
         }
         match (leaving, portal) {
-            (Some(entry), Some(PortalBlock::Gateway)) => self.send_through_gateway(lp, id, entry),
+            (Some(entry), Some(PortalBlock::Gateway)) => {
+                self.send_through_gateway(lp, id, entry);
+                // Its move sent it, still in this level, and its base tick counts the new cooldown down at once.
+                if in_move && let Some(state) = lp.lv.portal_states.entities.get_mut(&id) {
+                    state.handle(false, 0, delay);
+                }
+            }
             (Some(entry), _) => self.leave_through_portal(lp, key, id, entry),
             (None, _) => {}
         }
