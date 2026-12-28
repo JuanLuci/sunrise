@@ -249,6 +249,7 @@ impl crate::game::ServerGame<'_> {
         // RandomizableContainerBlockEntity.canOpen: no spectator while a table waits, before
         // the lock is asked; ServerPlayer.openMenu tells them in red on the action bar.
         if spectator && (loot || (from_use && self.block_loot_pending(lp, pos))) {
+            self.guest_close_before_menu(lp, conn);
             let Some(host) = self.server.lan.as_ref() else {
                 return MenuOpen::Refused;
             };
@@ -334,16 +335,6 @@ impl crate::game::ServerGame<'_> {
                     return MenuOpen::Stale;
                 }
                 if locked {
-                    let Some(host) = game.server.lan.as_mut() else {
-                        return MenuOpen::Refused;
-                    };
-                    host.hub.send_to(
-                        conn,
-                        &C::SystemChat(play::SystemChat {
-                            content: sunrise_level::containers::locked_message(&title),
-                            overlay: true,
-                        }),
-                    );
                     // `ChestBlock`: the double chest sounds between its halves, from
                     // the first one's centre plus half a block toward the other.
                     let at = match &slots {
@@ -363,8 +354,7 @@ impl crate::game::ServerGame<'_> {
                         ],
                         _ => [0.0; 3],
                     };
-                    let name = "minecraft:block.chest.locked";
-                    game.send_level_sound(lp, LevelSound::new(name, at, 1.0, 1.0), None);
+                    game.guest_refuse_locked(lp, conn, &title, at);
                     *refused_by_lock = true;
                     return MenuOpen::Refused;
                 }
@@ -648,6 +638,10 @@ impl crate::game::ServerGame<'_> {
                 && self.boat_loot_pending(lp, id)
         });
         let denied = if spectator_pending {
+            self.guest_close_before_menu(lp, conn);
+            let Some(host) = self.server.lan.as_ref() else {
+                return MenuOpen::Refused;
+            };
             // ServerPlayer.openMenu: the refused spectator's action bar, red.
             let message =
                 sunrise_game_data::text::Text::translate("container.spectatorCantOpen", &[])
@@ -810,6 +804,40 @@ impl crate::game::ServerGame<'_> {
         } else {
             self.resume_menu_opens(lp, hold);
         }
+    }
+
+    /// `ServerPlayer.openMenu` closes the open window before it asks for the menu, so a
+    /// container that then refuses has closed it too.
+    pub(in crate::game) fn guest_close_before_menu(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) {
+        self.guest_replace_menu(lp, conn, true, |_, _lp| ());
+    }
+
+    /// The message and the sound of a container whose lock kept the player out, after the
+    /// open window closed.
+    pub(in crate::game) fn guest_refuse_locked(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+        title: &sunrise_core::nbt::Tag,
+        at: [f64; 3],
+    ) {
+        self.guest_close_before_menu(lp, conn);
+        let Some(host) = self.server.lan.as_mut() else {
+            return;
+        };
+        host.hub.send_to(
+            conn,
+            &C::SystemChat(play::SystemChat {
+                content: sunrise_level::containers::locked_message(title),
+                overlay: true,
+            }),
+        );
+        let name = "minecraft:block.chest.locked";
+        self.send_level_sound(lp, LevelSound::new(name, at, 1.0, 1.0), None);
     }
 
     pub(in crate::game) fn guest_replace_menu<R>(

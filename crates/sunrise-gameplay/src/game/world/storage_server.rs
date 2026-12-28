@@ -93,6 +93,9 @@ impl ServerGame<'_> {
             .and_then(|c| c.saved.as_ref())
             .is_some_and(|s| s.pending_loot.contains_key(&key))
         {
+            if let Some(conn) = self.server.players.actor_conn() {
+                self.guest_close_before_menu(lp, conn);
+            }
             self.server_send_overlay_message(
                 lp,
                 Text::translate("container.spectatorCantOpen", &[])
