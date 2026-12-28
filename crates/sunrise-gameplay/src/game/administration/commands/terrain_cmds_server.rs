@@ -44,7 +44,7 @@ impl crate::game::ServerGame<'_> {
                 let (generation, table_id) = if inline {
                     let (tag, _) = sunrise_core::nbt::parse_snbt(&table)
                         .map_err(|e| err("argument.nbt.invalid", &[&e]))?;
-                    let json = sunrise_game_data::scoreboard::tag_to_json(&tag);
+                    let json = sunrise_game_data::scoreboard::codec_tag_to_json(&tag);
                     bound = self
                         .bind_command_loot(lp, InlineKind::Table, &json, "loot_table")
                         .map_err(|e| err("argument.nbt.invalid", &[&e]))?;

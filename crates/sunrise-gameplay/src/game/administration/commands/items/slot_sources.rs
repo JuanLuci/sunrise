@@ -22,8 +22,8 @@ pub(in crate::game) fn limit(source: &Value) -> usize {
     };
     usize::try_from(value).unwrap_or(0)
 }
-/// A typed source as the consumers read it. `tag_to_json` reads a byte as a
-/// boolean; a limit keeps its number (`limit:1b`).
+/// A typed source as the consumers read it. `codec_tag_to_json` reads `0b` and `1b` as
+/// booleans; a limit keeps its number.
 pub(in crate::game) fn typed_source(tag: &Tag) -> Value {
     fn keep_byte_limits(tag: &Tag, value: &mut Value) {
         match tag {
@@ -45,7 +45,7 @@ pub(in crate::game) fn typed_source(tag: &Tag) -> Value {
             _ => {}
         }
     }
-    let mut value = sunrise_game_data::scoreboard::tag_to_json(tag);
+    let mut value = sunrise_game_data::scoreboard::codec_tag_to_json(tag);
     keep_byte_limits(tag, &mut value);
     value
 }

@@ -125,7 +125,7 @@ impl ServerGame<'_> {
         if first == '{' || first == '[' || first == '-' || first.is_ascii_digit() || first == '"' {
             let (tag, _) = sunrise_core::nbt::parse_snbt(&raw)
                 .map_err(|e| err("argument.nbt.invalid", &[&e]))?;
-            return Ok((None, sunrise_game_data::scoreboard::tag_to_json(&tag)));
+            return Ok((None, sunrise_game_data::scoreboard::codec_tag_to_json(&tag)));
         }
         let id = if raw.contains(':') {
             raw
