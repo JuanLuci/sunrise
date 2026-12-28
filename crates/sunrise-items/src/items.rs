@@ -890,6 +890,8 @@ pub struct Items {
     pub game_event_tags: Arc<HashMap<String, HashSet<String>>>,
     /// The bound loot data generation that tables, predicates and modifiers roll from.
     loot_generation: Arc<sunrise_world::loot::bind::LootGeneration>,
+    /// The loot tables the game's own blocks name, whether the world's data has them or not.
+    block_tables: Arc<FxHashSet<Box<str>>>, // LOOKUP
     /// The `jukebox_song` registry.
     pub songs: Arc<HashMap<String, Song>>,
     /// The `instrument` registry (goat horns).
@@ -1029,6 +1031,7 @@ impl Default for Items {
             entity_type_tags: Default::default(),
             game_event_tags: Default::default(),
             loot_generation: sunrise_world::loot::default_generation(),
+            block_tables: Default::default(),
             songs: Default::default(),
             instruments: Default::default(),
             enchantments: Default::default(),
@@ -1114,6 +1117,7 @@ impl Items {
             entity_type_tags: Arc::clone(&self.entity_type_tags),
             game_event_tags: Arc::clone(&self.game_event_tags),
             loot_generation: Arc::clone(&self.loot_generation),
+            block_tables: Arc::clone(&self.block_tables),
             songs: Arc::clone(&self.songs),
             instruments: Arc::clone(&self.instruments),
             enchantments: Arc::clone(&self.enchantments),
@@ -2036,6 +2040,12 @@ impl Items {
         let data = sunrise_world::loot::LootData::load(root, overlay, defaults, |_| {}, &sources)?;
         self.component_defaults = data.component_defaults().clone();
         self.loot_generation = data.generation_arc();
+        self.block_tables = Arc::new(
+            self.loot_table_ids()
+                .filter(|id| id.contains(":blocks/"))
+                .map(Box::from)
+                .collect(),
+        );
         Ok(())
     }
 
@@ -2045,6 +2055,10 @@ impl Items {
         generation: Arc<sunrise_world::loot::bind::LootGeneration>,
     ) {
         self.loot_generation = generation;
+    }
+    /// Take the tables the game's own blocks name from `base`, which was loaded with the game's data.
+    pub fn set_block_tables(&mut self, base: &Items) {
+        self.block_tables = Arc::clone(&base.block_tables);
     }
     /// The bound loot data generation that tables, predicates and modifiers roll from.
     pub fn loot_generation(&self) -> &sunrise_world::loot::bind::LootGeneration {
@@ -2494,7 +2508,8 @@ impl Items {
         self.loot_generation.table_ids().map(|(id, _)| id)
     }
     /// The id of the block's loot table (`minecraft:blocks/stone`), when it
-    /// has one. `Blocks.wallVariant`: wall signs, banners, heads, fans and
+    /// has one. A block knows its table's name even when no table of that name
+    /// is loaded; a block of a mod always has one. `Blocks.wallVariant`: wall signs, banners, heads, fans and
     /// torches use the standing block's table.
     pub fn block_loot_table(
         &self,
@@ -2507,14 +2522,18 @@ impl Items {
             .split_once(':')
             .unwrap_or(("minecraft", &block.name));
         let own = format!("{namespace}:blocks/{name}");
-        if self.has_loot_table(&own) {
+        let named = |id: &str| self.has_loot_table(id) || self.block_tables.contains(id);
+        if named(&own) {
             return Some(own);
         }
         let standing = name.replacen("_wall_", "_", 1);
         let standing = standing.strip_prefix("wall_").unwrap_or(&standing);
         let standing = standing.replacen("wall_", "", 1);
         let standing = format!("{namespace}:blocks/{standing}");
-        self.has_loot_table(&standing).then_some(standing)
+        if named(&standing) {
+            return Some(standing);
+        }
+        (namespace != "minecraft").then_some(own)
     }
     /// The server random sequence a loot table draws from (`random_sequence`).
     pub fn loot_sequence(&self, id: &str) -> Option<&str> {
@@ -3872,6 +3891,31 @@ mod tests {
             Some("minecraft:blocks/cobblestone_wall")
         );
         assert_eq!(table(0), None);
+    }
+
+    #[test]
+    fn a_block_names_its_table_when_the_data_has_none() {
+        let facts = br#"{"defaults":{"minecraft:bedrock":0,"minecraft:dirt":1,"minecraft:wall_torch":2,"test:crate":3},
+            "states":[
+            ["a",false,false,"","minecraft:bedrock"],
+            ["b",false,false,"","minecraft:dirt"],
+            ["c",false,false,"","minecraft:wall_torch"],
+            ["d",false,false,"","test:crate"]
+        ]}"#;
+        let registry = BlockRegistry::from_facts_json(&facts[..]).unwrap();
+        let base = items_with_tables(
+            "named-tables",
+            &["minecraft:blocks/dirt", "minecraft:blocks/torch"],
+        );
+        let mut world = base.clone();
+        world.set_loot_generation(sunrise_world::loot::default_generation());
+        for items in [base, world] {
+            let table = |state| items.block_loot_table(&registry, BlockStateId(state));
+            assert_eq!(table(0), None);
+            assert_eq!(table(1).as_deref(), Some("minecraft:blocks/dirt"));
+            assert_eq!(table(2).as_deref(), Some("minecraft:blocks/torch"));
+            assert_eq!(table(3).as_deref(), Some("test:blocks/crate"));
+        }
     }
 
     #[test]
