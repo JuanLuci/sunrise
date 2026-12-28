@@ -1,0 +1,25 @@
+# Throwaway: compiles the fork's command fix and builds the Windows game, to compare with vanilla on a PC. Delete the branch after.
+name: ci-tudo
+on:
+  push:
+    branches: [ci-tudo]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  SUNRISE_TELEMETRY_URL: "off"
+jobs:
+  world:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
+          rustup toolchain install 1.99.1 --profile minimal --component clippy
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+      - run: cargo +1.99.1 test --locked --no-fail-fast -p sunrise-core -p sunrise-world -p sunrise-items -p sunrise-game-data -p sunrise-sim -p sunrise-command -p sunrise-protocol -p sunrise-gameplay-common -p sunrise-gameplay -p sunrise-client-gameplay -p sunrise-client || true
+      - run: cargo +1.99.1 clippy --locked --all-targets -p sunrise-world -p sunrise-items -p sunrise-sim -- -D warnings
