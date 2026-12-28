@@ -1,5 +1,9 @@
 //! The one decode/bind path from loot JSON to the typed tree; every evaluator lane reads what this builds.
 use super::access::{HolderSetRef, LootRegisteredCondition, LootRegisteredFunction};
+use super::item_predicates::{
+    ComponentMatchers, DamageSourcePredicate, EntityItems, EntityPredicate, ItemPredicate,
+    PredicateReader, PredicateRegistries,
+};
 use super::kinds::*;
 use super::number::int_value;
 use super::schema::{
@@ -7,6 +11,7 @@ use super::schema::{
     VALUE_EFFECT_COMPONENTS, ValueEffectBody, ValueEffectShape,
 };
 use super::tree::*;
+use super::typed::{TypedSource, nbt_text, with_nbt_text};
 use crate::component_value::types::builtin_component_id;
 use crate::nbt_path::NbtPath as ParsedNbtPath;
 use crate::rows::{BlockRow, ItemRow, RegistryRows, RowRegistry};
@@ -148,7 +153,7 @@ impl fmt::Display for BindError {
 
 impl std::error::Error for BindError {}
 
-fn fail(path: &str, kind: BindErrorKind) -> BindError {
+pub(super) fn fail(path: &str, kind: BindErrorKind) -> BindError {
     BindError {
         path: path.to_owned(),
         kind,
@@ -166,7 +171,7 @@ fn json_type(v: &Value) -> &'static str {
     }
 }
 
-fn wrong(path: &str, expected: &'static str, v: &Value) -> BindError {
+pub(super) fn wrong(path: &str, expected: &'static str, v: &Value) -> BindError {
     fail(
         path,
         BindErrorKind::WrongType {
@@ -283,6 +288,32 @@ pub trait GenerationSources {
     /// Whether `id` is a loot context parameter set a table `type` may name.
     fn has_param_set(&self, id: &Identifier) -> bool;
     fn registered(&self) -> Option<&dyn LootRegistry>;
+    /// Whether every registry is listed here, so a predicate that names something else fails to load. A
+    /// source of a few registries takes the names of a predicate as they are written.
+    fn lists_every_registry(&self) -> bool {
+        false
+    }
+}
+
+/// The names an item predicate may use, in the row tables and in the registries without one.
+struct LoadedNames<'a>(&'a dyn GenerationSources);
+
+impl PredicateRegistries for LoadedNames<'_> {
+    fn has_entry(&self, registry: RegistryKind, id: &Identifier) -> bool {
+        !self.0.lists_every_registry()
+            || match registry.row_registry() {
+                Some(rows) => self.0.rows().row(rows, id).is_some(),
+                None => self.0.has_entry(registry, id),
+            }
+    }
+
+    fn has_tag(&self, registry: RegistryKind, tag: &Identifier) -> bool {
+        !self.0.lists_every_registry()
+            || match registry.row_registry() {
+                Some(rows) => self.0.has_row_tag(rows, tag),
+                None => self.0.has_tag(registry, tag),
+            }
+    }
 }
 
 /// A decoded registered rule and the context parameters it declares it reads.
@@ -626,10 +657,10 @@ impl<'g> NeedsWalk<'g> {
             ConditionBody::RandomChance { chance } => self.node(NeedsNode::Float(*chance)),
             ConditionBody::EntityProperties { predicate, .. } => predicate
                 .as_ref()
-                .map_or(LootReadNeeds::NONE, entity_predicate_needs),
+                .map_or(LootReadNeeds::NONE, |p| entity_predicate_needs(&p.json)),
             ConditionBody::DamageSourceProperties { predicate } => predicate
                 .as_ref()
-                .map_or(LootReadNeeds::NONE, damage_predicate_needs),
+                .map_or(LootReadNeeds::NONE, |p| damage_predicate_needs(&p.json)),
             ConditionBody::EntityScores { scores, .. } => {
                 self.all(scores.iter().flat_map(|(_, range)| int_range(range)))
             }
@@ -997,11 +1028,23 @@ impl LootGeneration {
         Ok((binder.into_generation(), id))
     }
 
-    /// Binds one value (a command argument) on top of this generation without changing it.
+    /// Binds one JSON value on top of this generation without changing it.
     pub fn bind_inline(
         &self,
         kind: InlineKind,
         value: &Value,
+        sources: &dyn GenerationSources,
+        path: &str,
+    ) -> Result<InlineNode, BindError> {
+        self.bind_typed(kind, value, None, sources, path)
+    }
+
+    /// `bind_inline` of a command argument: `nbt` is the tag `value` was converted from when it was typed in place.
+    pub fn bind_typed(
+        &self,
+        kind: InlineKind,
+        value: &Value,
+        nbt: Option<&Tag>,
         sources: &dyn GenerationSources,
         path: &str,
     ) -> Result<InlineNode, BindError> {
@@ -1019,6 +1062,7 @@ impl LootGeneration {
             Some(Arc::clone(&self.names)),
             self.arenas.derive(),
         );
+        binder.typed = nbt.map(|nbt| TypedSource::new(value, nbt));
         let root = match kind {
             InlineKind::Condition => InlineRoot::Condition(binder.b_condition(value, path)?),
             InlineKind::Modifier => InlineRoot::Modifier(binder.b_modifier(value, path)?),
@@ -1064,6 +1108,8 @@ struct Mark {
 pub struct Binder<'a> {
     sources: &'a dyn GenerationSources,
     raw: Option<&'a NamedValues>,
+    /// The NBT behind a value typed in a command; `None` for a pack's JSON.
+    typed: Option<TypedSource<'a>>,
     arenas: Arenas,
     base: Option<Arc<NameMaps>>,
     local: NameMaps,
@@ -1071,7 +1117,7 @@ pub struct Binder<'a> {
     visiting: Vec<(NamedFamily, String)>,
 }
 
-fn identifier(text: &str, p: &str) -> Result<Identifier, BindError> {
+pub(super) fn identifier(text: &str, p: &str) -> Result<Identifier, BindError> {
     Identifier::parse(text).map_err(|_| {
         fail(
             p,
@@ -1082,7 +1128,7 @@ fn identifier(text: &str, p: &str) -> Result<Identifier, BindError> {
     })
 }
 
-fn number(v: &Value, p: &str) -> Result<Number, BindError> {
+pub(super) fn number(v: &Value, p: &str) -> Result<Number, BindError> {
     match v {
         Value::Number(n) => Ok(n.clone()),
         Value::Bool(b) => Ok(Number::from(i32::from(*b))),
@@ -1134,6 +1180,7 @@ impl<'a> Binder<'a> {
         Self {
             sources,
             raw,
+            typed: None,
             arenas,
             base,
             local: NameMaps::default(),
@@ -1244,9 +1291,28 @@ impl<'a> Binder<'a> {
         v.as_object().ok_or_else(|| wrong(p, "an object", v))
     }
 
+    /// The NBT of `v` when a command typed it. A value the binder made itself has none, which is a mistake in the binder.
+    fn nbt_of(&self, v: &Value, p: &str) -> Result<Option<&'a Tag>, BindError> {
+        let Some(typed) = &self.typed else {
+            return Ok(None);
+        };
+        let nbt = typed.find(v);
+        debug_assert!(nbt.is_some(), "{p} is read apart from its NBT");
+        nbt.map(Some).ok_or_else(|| {
+            fail(
+                p,
+                BindErrorKind::Unsupported {
+                    what: "a typed value apart from its NBT",
+                },
+            )
+        })
+    }
+
     pub(super) fn b_bool(&mut self, v: &Value, p: &str) -> Result<bool, BindError> {
         match v {
             Value::Bool(b) => Ok(*b),
+            // `NbtOps.getBooleanValue`: every number but zero.
+            Value::Number(n) if self.typed.is_some() => Ok(n.as_f64() != Some(0.0)),
             Value::Number(n) => Ok((int_value(n) as i8) != 0),
             other => Err(wrong(p, "a boolean", other)),
         }
@@ -1346,8 +1412,62 @@ impl<'a> Binder<'a> {
         }
     }
 
-    pub(super) fn b_json(&mut self, v: &Value, _p: &str) -> Result<Value, BindError> {
-        Ok(v.clone())
+    pub(super) fn b_json(&mut self, v: &Value, p: &str) -> Result<Value, BindError> {
+        Ok(match self.nbt_of(v, p)? {
+            Some(nbt) => with_nbt_text(v, nbt),
+            None => v.clone(),
+        })
+    }
+
+    pub(super) fn b_item_predicate(
+        &mut self,
+        v: &Value,
+        p: &str,
+    ) -> Result<ItemPredicate, BindError> {
+        let json = self.b_json(v, p)?;
+        self.read_predicate(|reader| reader.item(&json, p))
+    }
+
+    pub(super) fn b_entity_predicate(
+        &mut self,
+        v: &Value,
+        p: &str,
+    ) -> Result<EntityPredicate, BindError> {
+        let json = self.b_json(v, p)?;
+        let items = self.read_predicate(|reader| reader.entity_items(&json, p))?;
+        Ok(EntityPredicate { json, items })
+    }
+
+    pub(super) fn b_damage_predicate(
+        &mut self,
+        v: &Value,
+        p: &str,
+    ) -> Result<DamageSourcePredicate, BindError> {
+        let json = self.b_json(v, p)?;
+        let items = |key: &str| match json.get(key) {
+            Some(entity) => self.read_predicate(|reader| reader.entity_items(entity, &at(p, key))),
+            None => Ok(EntityItems::default()),
+        };
+        let (direct, causing) = (items("direct_entity")?, items("source_entity")?);
+        Ok(DamageSourcePredicate {
+            json,
+            direct,
+            causing,
+        })
+    }
+
+    fn read_predicate<T>(&self, read: impl FnOnce(&PredicateReader<'_>) -> T) -> T {
+        read(&PredicateReader {
+            registries: &LoadedNames(self.sources),
+        })
+    }
+
+    /// `TagParser.LENIENT_CODEC`, kept as written: a compound, or SNBT text.
+    pub(super) fn b_nbt(&mut self, v: &Value, p: &str) -> Result<Value, BindError> {
+        Ok(match self.nbt_of(v, p)? {
+            Some(nbt) => nbt_text(v, nbt),
+            None => v.clone(),
+        })
     }
 
     /// `DataComponentPatch.CODEC`: each key, `!` or not, names a registered component type.
@@ -1368,10 +1488,16 @@ impl<'a> Binder<'a> {
             let edit = if removed.is_some() {
                 ComponentEdit::Remove
             } else if builtin_component_id(id.as_str()).is_some() {
-                ComponentEdit::Vanilla(value.clone())
+                match self.nbt_of(value, &path)? {
+                    Some(nbt) => ComponentEdit::Typed(nbt.clone()),
+                    None => ComponentEdit::Vanilla(value.clone()),
+                }
             } else {
                 let refused = |reason| fail(&path, BindErrorKind::InvalidComponent { reason });
-                let tag = json_to_tag(value).map_err(|error| refused(error.to_string()))?;
+                let tag = match self.nbt_of(value, &path)? {
+                    Some(nbt) => nbt.clone(),
+                    None => json_to_tag(value).map_err(|error| refused(error.to_string()))?,
+                };
                 validate_component_value(&tag).map_err(refused)?;
                 ComponentEdit::Mod(tag)
             };
@@ -2427,17 +2553,25 @@ impl<'a> Binder<'a> {
     }
 
     /// `DataComponentMatchers`: its `components` and `predicates` maps, or `None` when both are absent or empty.
-    fn b_component_matchers(&mut self, obj: &Obj, p: &str) -> Result<Option<Value>, BindError> {
+    fn b_component_matchers(
+        &mut self,
+        obj: &Obj,
+        p: &str,
+    ) -> Result<Option<ComponentMatchers>, BindError> {
         let mut matchers = Obj::new();
         for name in ["components", "predicates"] {
             if let Some(v) = opt(obj, name) {
-                let map = self.b_obj(v, &at(p, name))?;
-                if !map.is_empty() {
-                    matchers.insert(name.to_owned(), v.clone());
+                let path = at(p, name);
+                if !self.b_obj(v, &path)?.is_empty() {
+                    matchers.insert(name.to_owned(), self.b_json(v, &path)?);
                 }
             }
         }
-        Ok((!matchers.is_empty()).then_some(Value::Object(matchers)))
+        if matchers.is_empty() {
+            return Ok(None);
+        }
+        self.read_predicate(|reader| reader.matchers(&matchers, p))
+            .map(Some)
     }
 
     /// `RegistryCodecs.holderSet(BLOCK)`: `#tag`, one id or a list of ids, each bound to its row.
@@ -2514,14 +2648,17 @@ impl<'a> Binder<'a> {
                     _ => Err(invalid(format!("Expected compound tag, got {text}"))),
                 }
             }
-            Value::Object(obj) => json_to_compound(obj).map_err(|error| {
-                fail(
-                    p,
-                    BindErrorKind::OutOfRange {
-                        detail: error.to_string(),
-                    },
-                )
-            }),
+            Value::Object(obj) => match self.nbt_of(v, p)? {
+                Some(Tag::Compound(nbt)) => Ok(nbt.clone()),
+                _ => json_to_compound(obj).map_err(|error| {
+                    fail(
+                        p,
+                        BindErrorKind::OutOfRange {
+                            detail: error.to_string(),
+                        },
+                    )
+                }),
+            },
             other => Err(wrong(p, "an SNBT string or a compound", other)),
         }
     }

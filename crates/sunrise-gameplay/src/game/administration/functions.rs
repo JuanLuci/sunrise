@@ -1790,12 +1790,14 @@ impl crate::game::ServerGame<'_> {
         self.ensure_datapacks(lp);
         // ResourceOrIdArgument retains either an inline value or a named id.
         // Both use the same evaluator and command-source context below.
-        let json = if id.starts_with('{') {
+        let (json, nbt) = if id.starts_with('{') {
             let (tag, _) = sunrise_core::nbt::parse_snbt(id)
                 .map_err(|e| err("argument.nbt.invalid", &[&e]))?;
-            sunrise_game_data::scoreboard::tag_to_json(&tag)
+            let json = sunrise_game_data::scoreboard::codec_tag_to_json(&tag);
+            (json, Some(tag))
         } else {
-            self.server
+            let named = self
+                .server
                 .fns
                 .0
                 .store
@@ -1812,10 +1814,11 @@ impl crate::game::ServerGame<'_> {
                         "argument.resource_or_id.no_such_element",
                         &[&id, &"minecraft:predicate"],
                     )
-                })?
+                })?;
+            (named, None)
         };
         let node = self
-            .bind_command_loot(lp, InlineKind::Condition, &json, "predicate")
+            .bind_command_loot(lp, InlineKind::Condition, &json, nbt.as_ref(), "predicate")
             .map_err(|e| err("argument.nbt.invalid", &[&e]))?;
         let source = self
             .server

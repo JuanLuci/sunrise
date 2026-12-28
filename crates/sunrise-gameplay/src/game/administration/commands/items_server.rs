@@ -8,6 +8,7 @@ use crate::game::commands::{body_by_id, body_by_id_mut, entity_key_of};
 use crate::game::loot_facts::{level_id_for_loan, loot_operands};
 use crate::game::server_side::ServerTurn;
 use crate::game::server_side::level_loan::LevelLoanScope;
+use sunrise_core::nbt::Tag;
 use sunrise_core::random::LevelRandom;
 use sunrise_game_data::text::Text;
 use sunrise_items::items::ItemStack;
@@ -33,9 +34,15 @@ impl crate::game::ServerGame<'_> {
     }
     /// The modifier argument bound on top of the live generation.
     fn bind_item_modifier(&mut self, lp: &ServerTurn, ctx: &Context) -> R<InlineNode> {
-        let modifier = self.item_modifier_arg(ctx, "modifier")?;
-        self.bind_command_loot(lp, InlineKind::Modifier, &modifier, "modifier")
-            .map_err(|e| err("argument.nbt.invalid", &[&e]))
+        let (modifier, nbt) = self.item_modifier_arg(ctx, "modifier")?;
+        self.bind_command_loot(
+            lp,
+            InlineKind::Modifier,
+            &modifier,
+            nbt.as_ref(),
+            "modifier",
+        )
+        .map_err(|e| err("argument.nbt.invalid", &[&e]))
     }
     /// One bound item modifier on `stack`, drawing from the lent level random; `None` when the stack ends up empty.
     fn modify_stack(
@@ -567,18 +574,18 @@ impl crate::game::ServerGame<'_> {
         Ok(total)
     }
     /// `ResourceOrIdArgument.getItemModifier`: an inline modifier (SNBT) or
-    /// a registered one.
+    /// a registered one, and the inline one's tag.
     pub(in crate::game::server_side) fn item_modifier_arg(
         &mut self,
         ctx: &Context,
         name: &str,
-    ) -> R<serde_json::Value> {
+    ) -> R<(serde_json::Value, Option<Tag>)> {
         let raw = match ctx.get(name) {
             Some(Arg::Resource(s) | Arg::Str(s)) => s.clone(),
             _ => return Err(err("command.failed", &[])),
         };
         if raw.starts_with('{') || raw.starts_with('[') {
-            return Self::parse_inline_item_modifier(&raw);
+            return Self::parse_inline_item_modifier(&raw).map(|(value, nbt)| (value, Some(nbt)));
         }
         let id = if raw.contains(':') {
             raw
@@ -592,6 +599,7 @@ impl crate::game::ServerGame<'_> {
             .item_modifiers
             .get(&id)
             .cloned()
+            .map(|value| (value, None))
             .ok_or_else(|| {
                 err(
                     "argument.resource_or_id.no_such_element",
