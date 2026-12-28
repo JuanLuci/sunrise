@@ -222,8 +222,8 @@ impl<'a> ItemCaps<'a> {
     }
 
     /// The candidate's stack with its pending removal markers resolved against the prototype.
-    fn resolved(&self, c: &LootCandidate) -> ItemStack {
-        c.clone().into_item_stack(self.items)
+    fn resolved<'c>(&self, c: &'c LootCandidate) -> Cow<'c, ItemStack> {
+        c.resolved(self.items)
     }
 
     /// The enchantments a holder set names, or `default` when the function leaves it out.
@@ -516,7 +516,7 @@ impl<'a> LootItems for ItemCaps<'a> {
         c: &LootCandidate,
         options: Option<&HolderSetNode>,
         only_compatible: bool,
-    ) -> Result<Vec<(String, i32, i32)>, LootError> {
+    ) -> Result<Vec<(Arc<str>, i32, i32)>, LootError> {
         let enchantments = &self.items.enchantments;
         let pool = self.enchantment_pool(options, |e| {
             e.list.iter().map(|e| Arc::clone(&e.id)).collect()
@@ -532,7 +532,7 @@ impl<'a> LootItems for ItemCaps<'a> {
                 continue;
             }
             let max = i32::try_from(definition.max_level).unwrap_or(i32::MAX);
-            out.push((id.to_string(), 1, max));
+            out.push((id, 1, max));
         }
         Ok(out)
     }
@@ -541,6 +541,21 @@ impl<'a> LootItems for ItemCaps<'a> {
     fn stack_components(&self, s: &dyn LootStackAccess) -> Result<Compound, LootError> {
         let stack = self.from_view(s)?.into_item_stack(self.items);
         Ok(crate::item_data::effective_components(&stack, self.items))
+    }
+
+    fn stack_components_named(
+        &self,
+        s: &dyn LootStackAccess,
+        names: &[Box<str>],
+    ) -> Result<Compound, LootError> {
+        let named = |stack: &ItemStack| {
+            crate::item_data::effective_components_named(stack, self.items, names)
+        };
+        let own = s.as_any().and_then(|own| own.downcast_ref());
+        Ok(match own {
+            Some(candidate) => named(&self.resolved(candidate)),
+            None => named(&self.from_view(s)?.into_item_stack(self.items)),
+        })
     }
 
     fn item_prototype(&self, item: &str) -> Option<&Compound> {

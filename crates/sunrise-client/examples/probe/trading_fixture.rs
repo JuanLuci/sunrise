@@ -11,7 +11,8 @@ use sunrise_client::{
     items::{ItemStack, Items},
     menu::{Env, Input, Kind, Menu},
     merchant::{
-        self, Event, ItemCost, MerchantOffer, Session, TradeContext, TradeEnv, Trader, Trades,
+        self, DetachedLoot, Event, ItemCost, MerchantOffer, Session, TradeContext, TradeEnv,
+        Trader, Trades,
     },
     random_sequences::RandomSequences,
 };
@@ -102,6 +103,7 @@ struct World<'a> {
     items: &'a Items,
     enchantments: &'a Enchantments,
     trades: &'a Trades,
+    loot: DetachedLoot<'a>,
     sequences: RandomSequences,
     seed: i64,
 }
@@ -128,12 +130,12 @@ impl World<'_> {
         let Some(sequence) = self.trades.sequence(set) else {
             return;
         };
+        self.loot.move_to(origin);
         let ctx = TradeContext {
             items: self.items,
             enchantments: self.enchantments,
             variant,
-            origin,
-            maps: None,
+            loot: &self.loot,
         };
         let random = self.sequences.get(&sequence, self.seed);
         offers.extend(self.trades.offers_from_set(&ctx, set, random));
@@ -267,12 +269,14 @@ pub fn main() -> sunrise_client::Result<()> {
             Some((name, rest.strip_prefix("snbt ")?))
         })
         .collect();
+    let loot = DetachedLoot::new(&items, &trades, [0.0; 3])?;
     let mut world = World {
         items: &items,
         enchantments: &enchantments,
         trades: &trades,
         sequences: RandomSequences::default(),
         seed: 0,
+        loot: DetachedLoot::new(&items, &trades, [0.0; 3])?,
     };
     let mut out = String::new();
     for line in input.lines().filter(|l| !l.trim().is_empty()) {
@@ -428,7 +432,7 @@ pub fn main() -> sunrise_client::Result<()> {
                 let env_trade = TradeEnv {
                     trades: &trades,
                     enchantments: &enchantments,
-                    maps: None,
+                    loot: &loot,
                 };
                 let env = Env {
                     crafting_remainder: None,

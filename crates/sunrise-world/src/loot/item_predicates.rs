@@ -210,6 +210,8 @@ impl ExactComponent {
 pub struct ComponentMatchers {
     exact: Box<[ExactComponent]>,
     partial: Box<[ComponentTest]>,
+    /// The components both parts read.
+    names: Box<[Box<str>]>,
 }
 
 /// `ItemPredicate`.
@@ -396,9 +398,14 @@ impl PredicateReader<'_> {
                 .map(|(key, test)| self.component_test(key, test, &at(p, key)))
                 .collect()
         })?;
+        let exact: Box<[ExactComponent]> = exact.unwrap_or_default();
+        let partial: Box<[ComponentTest]> = partial.unwrap_or_default();
+        let mut names: Vec<Box<str>> = exact.iter().map(|component| component.id.clone()).collect();
+        names.extend(partial.iter().flat_map(ComponentTest::names).map(Box::from));
         Ok(ComponentMatchers {
-            exact: exact.unwrap_or_default(),
-            partial: partial.unwrap_or_default(),
+            exact,
+            partial,
+            names: names.into(),
         })
     }
 
@@ -805,6 +812,28 @@ fn full_id(id: &str) -> String {
 }
 
 impl ComponentTest {
+    /// The components the test reads.
+    fn names(&self) -> impl Iterator<Item = &str> {
+        let (name, other) = match self {
+            Self::Any(id) => (&**id, None),
+            Self::Damage { .. } => ("minecraft:damage", Some("minecraft:max_damage")),
+            Self::Enchantments { component, .. } | Self::Stacks { component, .. } => {
+                (*component, None)
+            }
+            Self::Potion { .. } => ("minecraft:potion_contents", None),
+            Self::CustomData(_) => ("minecraft:custom_data", None),
+            Self::Explosion(_) => ("minecraft:firework_explosion", None),
+            Self::Fireworks { .. } => ("minecraft:fireworks", None),
+            Self::WritableBook(_) => ("minecraft:writable_book_content", None),
+            Self::WrittenBook { .. } => ("minecraft:written_book_content", None),
+            Self::Attributes(_) => ("minecraft:attribute_modifiers", None),
+            Self::Trim { .. } => ("minecraft:trim", None),
+            Self::Jukebox(_) => ("minecraft:jukebox_playable", None),
+            Self::VillagerType(_) => ("minecraft:villager/variant", None),
+        };
+        std::iter::once(name).chain(other)
+    }
+
     fn holds(&self, components: &Compound, world: &dyn PredicateWorld) -> bool {
         let decoded = |id: &str| {
             let tag = components.get_str(id)?;
@@ -938,6 +967,11 @@ fn attribute_holds(want: &AttributeTest, have: &Decoded, world: &dyn PredicateWo
 impl ComponentMatchers {
     pub fn is_empty(&self) -> bool {
         self.exact.is_empty() && self.partial.is_empty()
+    }
+
+    /// The components a test reads; `holds` needs no other.
+    pub fn names(&self) -> &[Box<str>] {
+        &self.names
     }
 
     /// Both parts over effective components.

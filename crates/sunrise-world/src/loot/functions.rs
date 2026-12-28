@@ -148,7 +148,7 @@ pub(super) fn stack_holds<I: LootItems>(
     if super::pool::stack_is_empty(stack) {
         return Ok(matchers.holds(&Compound::new(), &world));
     }
-    let mut components = items.stack_components(stack)?;
+    let mut components = items.stack_components_named(stack, matchers.names())?;
     // A filled map that is not numbered yet.
     if stack.map() && components.get_str(MAP_ID).is_none() {
         components.insert(MAP_ID.into(), Tag::Int(-1));

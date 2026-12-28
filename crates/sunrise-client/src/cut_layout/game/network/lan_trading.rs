@@ -500,10 +500,12 @@ pub(crate) mod tests {
                     .take()
                     .unwrap();
                 let items = game.items();
+                let loot =
+                    merchant::DetachedLoot::new(items, &game.stations().trades, [0.0; 3]).unwrap();
                 let trade_env = merchant::TradeEnv {
                     trades: &game.stations().trades,
                     enchantments: &game.stations().enchantments,
-                    maps: None,
+                    loot: &loot,
                 };
                 let session = &mut gm.merchant.session;
                 session.origin = [0.0; 3];

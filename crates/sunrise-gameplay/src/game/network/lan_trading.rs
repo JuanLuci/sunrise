@@ -6,7 +6,9 @@ use super::lan_crafting::{
     NO_RECORD, conn_player, conn_player_mut, mode_record_view, progress_record_view, record_view,
 };
 use super::stacked_on_other::Pickup;
-use super::trading::{mob_key, mob_ref};
+use super::trading::{MerchantLoot, mob_key, mob_ref};
+use crate::game::loot_facts::RollCapture;
+use crate::game::loot_rolls::Subject;
 use sunrise_gameplay_common::game::{
     commands_common::entity_uuid_of,
     lan_actions::guest_within_entity_range,
@@ -334,12 +336,22 @@ impl crate::game::ServerGame<'_> {
         if window.is_some_and(|window| window != gm.window) {
             return false;
         }
+        let mob = gm.merchant.mob.and_then(|id| mob_key(lp, id));
+        let (mob, capture) = self.merchant_subject(lp, mob);
+        let Some(gm) = self
+            .guest_menus(lp, conn)
+            .and_then(|menus| menus.merchant.as_ref())
+        else {
+            return false;
+        };
         let probe = matches!(run, MerchantRun::Probe);
         let refused = match &run {
             MerchantRun::Decided(Some(stacked)) => Some(&stacked.refused),
             _ => None,
         };
-        let Some((mut menu, made)) = self.read_merchant_menu(lp, conn, gm, run, op) else {
+        let Some((mut menu, made)) =
+            self.read_merchant_menu(lp, conn, gm, (mob, &capture), run, op)
+        else {
             return false;
         };
         if probe || refused.is_some_and(std::cell::Cell::get) {
@@ -420,6 +432,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         conn: u32,
         gm: &GuestMerchant,
+        (merchant, capture): (Option<Subject>, &RollCapture),
         run: MerchantRun<'_>,
         op: impl FnOnce(&mut Menu, &Env),
     ) -> Option<(Menu, super::trading::MadeMaps)> {
@@ -438,15 +451,24 @@ impl crate::game::ServerGame<'_> {
             made: Default::default(),
             next_id: std::cell::Cell::new(next_map),
         };
-        let trade_env = merchant::TradeEnv {
-            trades: &self.stations().trades,
-            enchantments: &self.stations().enchantments,
+        let loot = MerchantLoot {
+            common: &self.common,
+            tables: self.server.world_tables.0.as_ref(),
+            lp,
+            merchant,
+            capture,
+            origin: session.origin,
             // A level-up offer can locate and record a structure even on a detached menu.
             maps: if matches!(run, MerchantRun::Probe) {
                 None
             } else {
                 Some(&maps)
             },
+        };
+        let trade_env = merchant::TradeEnv {
+            trades: &self.stations().trades,
+            enchantments: &self.stations().enchantments,
+            loot: &loot,
         };
         let host = self.server.lan.as_ref()?;
         let g = host.hub.guest(conn)?;
