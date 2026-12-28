@@ -88,7 +88,7 @@ impl ServerGame<'_> {
         mut tag: sunrise_core::nbt::Tag,
     ) {
         let Some((item, at, spawn_item_after)) =
-            sunrise_sim::entity_nbt::ominous_item_spawner_from_nbt(&tag)
+            sunrise_sim::entity_nbt::ominous_item_spawner_from_nbt(&tag, self.common.res.items())
         else {
             return;
         };

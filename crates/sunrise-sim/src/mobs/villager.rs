@@ -624,11 +624,15 @@ pub(crate) fn add_to_container(
 /// at the type's limit for it; what does not fit is dropped.
 pub(crate) fn load_container(
     m: &Mob,
-    items: &[sunrise_core::nbt::Tag],
+    saved: &[sunrise_core::nbt::Tag],
     slots: usize,
+    items: &Items,
 ) -> Vec<ItemStack> {
     let mut inventory = Vec::new();
-    for stack in items.iter().filter_map(crate::save::item_from_nbt) {
+    for stack in saved
+        .iter()
+        .filter_map(|tag| crate::save::item_from_nbt(tag, items))
+    {
         let max = m.kind.inventory_stack_limit(&stack);
         let _ = add_to_container(&mut inventory, stack, max, slots);
     }
@@ -1220,7 +1224,7 @@ pub fn write_memories(m: &Mob, memories: &mut Vec<(&'static str, sunrise_core::n
     });
 }
 
-pub fn read_nbt(m: &mut Mob, tag: &sunrise_core::nbt::Tag) {
+pub fn read_nbt(m: &mut Mob, tag: &sunrise_core::nbt::Tag, items: &Items) {
     use sunrise_core::nbt::Tag;
     fn int(t: Option<&Tag>) -> Option<i64> {
         match t {
@@ -1300,8 +1304,8 @@ pub fn read_nbt(m: &mut Mob, tag: &sunrise_core::nbt::Tag) {
     };
     let asleep = e.sleeping_pos.is_some();
     // InventoryCarrier.readInventoryFromTag -> SimpleContainer.fromItemList.
-    if let Some(Tag::List(items)) = tag.get("Inventory") {
-        let inventory = load_container(m, items, INVENTORY_SLOTS);
+    if let Some(Tag::List(saved)) = tag.get("Inventory") {
+        let inventory = load_container(m, saved, INVENTORY_SLOTS, items);
         ext_mut(m).inventory = inventory;
     }
     if asleep {
@@ -1518,7 +1522,11 @@ mod tests {
             (Tag::Byte(12), 12),
         ] {
             let (mut loaded, _) = villager();
-            read_nbt(&mut loaded, &Tag::compound([("FoodLevel", saved)]));
+            read_nbt(
+                &mut loaded,
+                &Tag::compound([("FoodLevel", saved)]),
+                &Default::default(),
+            );
             assert_eq!(ext(&loaded).unwrap().food_level, expected);
         }
     }
@@ -1538,7 +1546,7 @@ mod tests {
             Tag::compound([("memories", Tag::compound(entries))]),
         )]);
         let (mut loaded, _) = villager();
-        read_nbt(&mut loaded, &tag);
+        read_nbt(&mut loaded, &tag, &Default::default());
         super::super::villager_brain::init(&mut loaded, 500, 0, 1);
         let mm = &mut ext_mut(&mut loaded).brain.as_mut().unwrap().mem;
         assert_eq!(
@@ -1663,13 +1671,13 @@ mod tests {
             )
         };
         let (mut loaded, _) = villager();
-        read_nbt(&mut loaded, &save(&m));
+        read_nbt(&mut loaded, &save(&m), &Default::default());
         assert!(sleeping(&loaded));
         assert_eq!(sleeping_pos(&loaded), Some([3, 64, -7]));
         let (mut awake, _) = villager();
         let saved = save(&awake);
         assert!(saved.get("sleeping_pos").is_none());
-        read_nbt(&mut awake, &saved);
+        read_nbt(&mut awake, &saved, &Default::default());
         assert!(!sleeping(&awake));
     }
     #[test]

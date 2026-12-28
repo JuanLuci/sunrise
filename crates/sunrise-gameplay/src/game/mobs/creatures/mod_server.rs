@@ -3176,6 +3176,8 @@ impl crate::game::ServerGame<'_> {
                         "minecraft:instrument",
                         Some(sunrise_core::nbt::Tag::String(instrument.into())),
                     );
+                    // The horn's own instrument is no patch.
+                    horn.settle(self.common.res.items());
                     // Goat.dropHorn's ItemEntity constructor leaves pickupDelay at
                     // 0 (no setDefaultPickUpDelay).
                     self.spawn_item(lp, horn, at, motion, 0);

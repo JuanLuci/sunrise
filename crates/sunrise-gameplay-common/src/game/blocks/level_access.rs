@@ -1621,9 +1621,12 @@ impl LevelAccess for GameLevel<'_> {
         let previous = self.world.block_entities.get(&key);
         let previous_present = previous.is_some();
         let previous_fits = previous.is_some_and(|existing| existing.fits(name));
-        if let Some((key, mut entity)) =
-            sunrise_sim::save::decode_block_entity_replacing(&tag, name, previous)
-        {
+        if let Some((key, mut entity)) = sunrise_sim::save::decode_block_entity_replacing(
+            &tag,
+            name,
+            previous,
+            &self.world.item_catalog,
+        ) {
             if let BlockEntity::Sign(sign) = &mut entity {
                 let state = self.world.block(pos.x, pos.y, pos.z);
                 self.apply_sign_defaults_for_missing_sides(state, sign, &tag);
@@ -1731,6 +1734,7 @@ mod placed_block_entity_type_tests {
         let (pos, entity) = sunrise_sim::save::decode_block_entity_for_block(
             &Tag::Compound(nbt),
             "minecraft:suspicious_sand",
+            &Default::default(),
         )
         .expect("the brushable block entity decodes");
         assert_eq!(pos, (1, 64, 2));
@@ -1756,6 +1760,7 @@ mod placed_block_entity_type_tests {
         let (pos, entity) = sunrise_sim::save::decode_block_entity_for_block(
             &Tag::Compound(nbt),
             "minecraft:suspicious_sand",
+            &Default::default(),
         )
         .expect("the brushable block entity decodes despite the foreign processor id");
         assert_eq!(pos, (1, 64, 2));
@@ -1782,6 +1787,7 @@ mod placed_block_entity_type_tests {
             sunrise_sim::save::decode_block_entity_for_block(
                 &Tag::Compound(foreign),
                 "minecraft:stone",
+                &Default::default(),
             )
             .is_none()
         );
@@ -1799,6 +1805,7 @@ mod placed_block_entity_type_tests {
         let (_, entity) = sunrise_sim::save::decode_block_entity_for_block(
             &Tag::Compound(nbt),
             "minecraft:suspicious_gravel",
+            &Default::default(),
         )
         .expect("the brushable block entity decodes");
         let BlockEntity::Brushable(brushable) = entity else {
@@ -1820,6 +1827,7 @@ mod placed_block_entity_type_tests {
         let (_, entity) = sunrise_sim::save::decode_block_entity_for_block(
             &Tag::Compound(nbt),
             "minecraft:waxed_oxidized_copper_chest",
+            &Default::default(),
         )
         .expect("copper chest decodes");
         assert!(matches!(entity, BlockEntity::Chest(slots) if slots.len() == 27));

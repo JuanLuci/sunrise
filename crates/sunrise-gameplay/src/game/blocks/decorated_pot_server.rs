@@ -241,7 +241,9 @@ impl ServerGame<'_> {
         let Some(mut tag) = self.pot_tag(lp, pos) else {
             return Some(Answer::Pass);
         };
-        let mut pot_item = tag.get("item").and_then(save::item_from_nbt);
+        let mut pot_item = tag
+            .get("item")
+            .and_then(|tag| save::item_from_nbt(tag, self.common.res.items()));
         let insertable = held.filter(|stack| match &pot_item {
             None => true,
             Some(p) => p.same_item_same_components(stack) && p.count < self.common.max_stack(p),

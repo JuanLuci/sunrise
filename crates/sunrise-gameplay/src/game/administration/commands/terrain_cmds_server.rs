@@ -185,7 +185,9 @@ impl crate::game::ServerGame<'_> {
                 let recorded = if !lp.common.lv.world.block_entities.contains_key(&key)
                     && let Some(saved) = self.block_entity_nbt(lp, p)
                 {
-                    self.common.pending.record_saved(p, &saved, state);
+                    self.common
+                        .pending
+                        .record_saved(p, &saved, state, self.common.res.items());
                     true
                 } else {
                     false
@@ -412,12 +414,14 @@ impl crate::game::ServerGame<'_> {
                 Some(Err(e)) => return Err(CommandError::new(Text::literal(e))),
                 None => (0, None),
             };
-            return Ok(Some(ItemStack {
+            let mut tool = ItemStack {
                 item: p.id.as_str().into(),
                 count: 1,
                 damage,
                 extra,
-            }));
+            };
+            tool.settle(self.items());
+            return Ok(Some(tool));
         }
         let entity = self
             .server

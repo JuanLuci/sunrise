@@ -602,7 +602,8 @@ mod item_display_saved_transform_tests {
         assert_eq!([o.yaw, o.pitch], [12.5, -20.0]);
         let id = o.id;
         let saved = game.command_target_nbt(lp, Target::Other(id)).unwrap();
-        let stack = sunrise_sim::save::item_from_nbt(saved.get("item").unwrap()).unwrap();
+        let stack =
+            sunrise_sim::save::item_from_nbt_as_written(saved.get("item").unwrap()).unwrap();
         assert_eq!(&*stack.item, "minecraft:diamond");
         assert_eq!(stack.count, 2);
         assert_eq!(
@@ -1482,7 +1483,7 @@ mod mob_inventory_merge_tests {
             return Vec::new();
         };
         list.iter()
-            .filter_map(sunrise_sim::save::item_from_nbt)
+            .filter_map(sunrise_sim::save::item_from_nbt_as_written)
             .map(|s| {
                 let saved = sunrise_sim::save::item_to_nbt(&s, &Default::default());
                 let data = match saved

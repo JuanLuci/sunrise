@@ -3288,9 +3288,10 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let owner = host.owner.as_ref();
+        let items = self.common.res.shared_items();
         let mut records =
             ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-        let (player, mut body, mut progress, mut mode) =
+        let (mut player, mut body, mut progress, mut mode) =
             records.all(key).expect("a joining guest has a record");
         let Some(admission) = host.hub.update_guest(conn, |g| {
             if let Some(ownership) = root.ownership() {
@@ -3313,7 +3314,7 @@ impl crate::game::ServerGame<'_> {
                 Some(o) => playerdata::load_owner_checked(
                     root,
                     g,
-                    player,
+                    player.reborrow(),
                     &mut body,
                     &mut progress,
                     mode.reborrow(),
@@ -3322,7 +3323,7 @@ impl crate::game::ServerGame<'_> {
                 None => playerdata::load_checked(
                     root,
                     g,
-                    player,
+                    player.reborrow(),
                     &mut body,
                     &mut progress,
                     mode.reborrow(),
@@ -3340,6 +3341,7 @@ impl crate::game::ServerGame<'_> {
                     false
                 }
             };
+            player.settle_stacks(&items);
             // `PrepareSpawnTask.start`: a saved level the world no longer has is the world
             // spawn's (the Overworld when that one is gone too); the saved position and
             // rotation stay.

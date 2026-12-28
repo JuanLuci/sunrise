@@ -164,7 +164,7 @@ fn read_block_kind(registry: &BlockRegistry, tag: &Tag) -> DisplayKindSlots {
 }
 
 /// `ItemDisplay.readAdditionalSaveData`: `item` (empty when absent) and the `item_display` context.
-fn read_item_kind(tag: &Tag) -> DisplayKindSlots {
+fn read_item_kind(tag: &Tag, items: &sunrise_items::items::Items) -> DisplayKindSlots {
     let mut slots = DisplayBody::with_item()
         .item()
         .cloned()
@@ -178,7 +178,7 @@ fn read_item_kind(tag: &Tag) -> DisplayKindSlots {
     }
     let stack = tag
         .get("item")
-        .and_then(item_from_nbt)
+        .and_then(|tag| item_from_nbt(tag, items))
         .filter(|item| item.count != 0 && &*item.item != "minecraft:air");
     DisplayKindSlots::Item { slots, stack }
 }
@@ -189,7 +189,7 @@ impl crate::game::ServerGame<'_> {
         let slots = match kind {
             "minecraft:text_display" => DisplayKindSlots::Text(read_text_slots(tag)),
             "minecraft:block_display" => read_block_kind(self.common.pack.assets.registry, tag),
-            "minecraft:item_display" => read_item_kind(tag),
+            "minecraft:item_display" => read_item_kind(tag, self.common.res.items()),
             _ => return None,
         };
         Some(DisplayNbt {

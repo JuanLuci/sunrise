@@ -810,7 +810,7 @@ impl TryIntoEngine for mod_api::ItemCost {
         if self.stack.count() > maximum {
             return Err(StackWriteError::CountExceeded { maximum });
         }
-        let stack = self.stack.try_into_engine_preserving_count(items)?;
+        let stack = stack_count::cost_stack(&self.stack, items)?;
         if &*stack.item == "minecraft:air" {
             return Err(StackWriteError::EmptyEngineStack);
         }
@@ -2129,6 +2129,9 @@ pub mod stack_limit_tests {
                 "read {patch:?}"
             );
             let back = api.try_into_engine(&items).unwrap();
+            // A write leaves out what the item says itself.
+            let mut original = original;
+            original.settle(&items);
             assert_eq!(
                 sunrise_items::item_data::component_snapshot(&original),
                 sunrise_items::item_data::component_snapshot(&back),

@@ -477,6 +477,7 @@ impl crate::game::ClientGame<'_> {
         world.fast_lava = facts.fast_lava;
         world.infiniburn = Some(self.resolve_level_infiniburn(&facts));
         world.golem_heads = Some(self.resolve_golem_heads());
+        world.item_catalog = self.common.res.shared_items();
         let mut world = ViewedWorld::new(
             spawn.dimension.clone(),
             format.chunk_format,

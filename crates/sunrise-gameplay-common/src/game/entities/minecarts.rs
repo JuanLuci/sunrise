@@ -695,14 +695,22 @@ impl Minecart {
         tag
     }
     /// A cart read from `tag`, with the saved position and velocity for its base.
-    pub fn from_nbt(tag: &sunrise_core::nbt::Tag, kind: CartKind) -> Option<(Self, Vec3, Vec3)> {
+    pub fn from_nbt(
+        tag: &sunrise_core::nbt::Tag,
+        kind: CartKind,
+        items: &sunrise_items::items::Items,
+    ) -> Option<(Self, Vec3, Vec3)> {
         let (position, _, _) = sunrise_sim::entity_nbt::boat_from_nbt(tag)?;
         let mut c = Self::new(kind, position);
-        let (position, velocity) = c.load(tag)?;
+        let (position, velocity) = c.load(tag, items)?;
         Some((c, position, velocity))
     }
     /// `Entity.load` on this cart; returns the saved position and velocity for its base, `None` without a position.
-    pub fn load(&mut self, tag: &sunrise_core::nbt::Tag) -> Option<(Vec3, Vec3)> {
+    pub fn load(
+        &mut self,
+        tag: &sunrise_core::nbt::Tag,
+        items: &sunrise_items::items::Items,
+    ) -> Option<(Vec3, Vec3)> {
         use sunrise_core::nbt::Tag;
         let (position, velocity, yaw) = sunrise_sim::entity_nbt::boat_from_nbt(tag)?;
         let kind = self.kind;
@@ -739,7 +747,7 @@ impl Minecart {
             c.items = if c.loot.is_some() {
                 vec![None; kind.slots()]
             } else {
-                sunrise_sim::save::decode_items(tag.get("Items"), kind.slots())
+                sunrise_sim::save::decode_items(tag.get("Items"), kind.slots(), items)
             };
         }
         c.enabled = flag("Enabled", true);
@@ -828,7 +836,8 @@ pub(in crate::game) mod tnt_cart_power_tests {
         let raw = parse_snbt("{Pos:[1d,200d,1d],explosion_power:200f,explosion_speed_factor:-2d}")
             .unwrap()
             .0;
-        let (mut cart, position, velocity) = Minecart::from_nbt(&raw, CartKind::Tnt).unwrap();
+        let (mut cart, position, velocity) =
+            Minecart::from_nbt(&raw, CartKind::Tnt, &Default::default()).unwrap();
         assert_eq!(cart.explosion_power, 128.0);
         assert_eq!(cart.explosion_speed_factor, 0.0);
         let saved = cart.to_nbt(
@@ -855,7 +864,8 @@ pub(in crate::game) mod tnt_cart_power_tests {
         );
         assert!(saved.get("explosion_power").is_none());
         assert!(saved.get("explosion_speed_factor").is_none());
-        let (restored, _, _) = Minecart::from_nbt(&saved, CartKind::Tnt).unwrap();
+        let (restored, _, _) =
+            Minecart::from_nbt(&saved, CartKind::Tnt, &Default::default()).unwrap();
         assert_eq!(restored.explosion_power, DEFAULT_EXPLOSION_POWER);
         assert_eq!(
             restored.explosion_speed_factor,
@@ -896,8 +906,14 @@ pub(in crate::game) mod cart_fire_tests {
     fn a_cart_saves_the_fire_it_loaded() {
         use sunrise_core::nbt::{Tag, parse_snbt};
         let at = Vec3::new(7.5, 0.0, 7.5);
-        let cart =
-            |snbt: &str| Minecart::from_nbt(&parse_snbt(snbt).unwrap().0, CartKind::Tnt).unwrap();
+        let cart = |snbt: &str| {
+            Minecart::from_nbt(
+                &parse_snbt(snbt).unwrap().0,
+                CartKind::Tnt,
+                &Default::default(),
+            )
+            .unwrap()
+        };
         // The #7488 summon: `Fire:32767s` reads back as it was given.
         assert_eq!(cart("{Pos:[7.5d,0d,7.5d],Fire:32767s}").0.fire_ticks, 32767);
         // `getShortOr`'s default, a negative cooldown, and its short narrowing.
@@ -911,7 +927,7 @@ pub(in crate::game) mod cart_fire_tests {
             let tag = minecart.to_nbt((at, Vec3::ZERO), [0; 4], None, &Default::default());
             assert_eq!(tag.get("Fire"), Some(&Tag::Short(saved)), "saved {ticks}");
             assert_eq!(
-                Minecart::from_nbt(&tag, CartKind::Tnt)
+                Minecart::from_nbt(&tag, CartKind::Tnt, &Default::default())
                     .unwrap()
                     .0
                     .fire_ticks,

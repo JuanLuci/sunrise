@@ -6,7 +6,7 @@
 use crate::{
     Result,
     item_data::StackData,
-    items::{ItemStack, Items},
+    items::{ItemStack, Items, StackDefaults},
 };
 use mod_api::IngredientPredicate;
 use sunrise_core::{
@@ -105,18 +105,24 @@ pub(crate) fn template_count(v: &Value) -> Option<u32> {
     }
 }
 impl Template {
-    pub(crate) fn parse(v: &Value) -> Option<Self> {
+    pub(crate) fn parse(v: &Value, items: &Items) -> Option<Self> {
         if !v.is_object() && !v.is_string() {
             return None;
         }
         sunrise_world::item_defaults::validate_stack(v).ok()?;
         let components = v.get("components").map(json_tag);
-        let (damage, extra) = crate::item_data::decode_components(components.as_ref());
+        let item: Option<Arc<str>> = sunrise_world::loot::recipe_result_id(v).map(Arc::from);
+        let made = ItemStack::from_patch(
+            item.as_deref().unwrap_or("minecraft:air"),
+            1,
+            components.as_ref(),
+            items,
+        );
         Some(Self {
-            item: sunrise_world::loot::recipe_result_id(v).map(Arc::from),
+            item,
             count: template_count(v)?,
-            damage,
-            extra,
+            damage: made.damage,
+            extra: made.extra,
             components,
         })
     }
@@ -141,7 +147,12 @@ impl Template {
     }
     /// `TransmuteRecipe.createWithOriginalComponents`: the input's component
     /// patch on the result item, then the template's own components over it.
-    pub(crate) fn over(&self, input: &ItemStack, extra_count: u32) -> ItemStack {
+    pub(crate) fn over(
+        &self,
+        input: &ItemStack,
+        extra_count: u32,
+        defaults: &StackDefaults,
+    ) -> ItemStack {
         let original = assembly_components(input);
         let result = self
             .components
@@ -184,6 +195,7 @@ impl Template {
             data.bundle_selected = input.bundle_selected;
         }
         out.tidy();
+        defaults.settle(&mut out);
         out
     }
 }
@@ -790,7 +802,7 @@ impl Special {
                 if count != 1 {
                     return true;
                 }
-                let made = result.over(found, 0);
+                let made = result.over(found, 0, &ctx.recipes.stack_defaults);
                 made.count <= ctx.max_stack(&made.item) && !made.same_item_same_components(found)
             }
             Self::Dye { target, dye, .. } => {
@@ -993,7 +1005,7 @@ impl Special {
                     .iter()
                     .find(|s| (1..=banner::MAX_LAYERS).contains(&s.banner_layers().len()))?;
                 // TransmuteRecipe.createWithOriginalComponents: the source's components.
-                result.over(source, 0)
+                result.over(source, 0, &ctx.recipes.stack_defaults)
             }
             Self::ShieldDecoration {
                 banner: ing,
@@ -1009,7 +1021,7 @@ impl Special {
                     }
                 }
                 let (banner_stack, shield) = (banner_stack?, shield?);
-                let mut out = result.over(shield, 0);
+                let mut out = result.over(shield, 0, &ctx.recipes.stack_defaults);
                 let data = out.data_mut();
                 data.set_other("!minecraft:base_color", None);
                 data.set_other("!minecraft:banner_patterns", None);
@@ -1034,10 +1046,10 @@ impl Special {
                             materials += 1;
                         }
                     }
-                    result.over(found?, materials)
+                    result.over(found?, materials, &ctx.recipes.stack_defaults)
                 } else {
                     let s = stacks.iter().find(|s| base.test_in(ctx.context, s))?;
-                    result.over(s, 0)
+                    result.over(s, 0, &ctx.recipes.stack_defaults)
                 }
             }
             Self::Dye {
@@ -1066,7 +1078,7 @@ impl Special {
                     return None;
                 }
                 let current = target_stack.data().and_then(|d| d.dyed_color);
-                let mut out = result.over(target_stack, 0);
+                let mut out = result.over(target_stack, 0, &ctx.recipes.stack_defaults);
                 out.data_mut().dyed_color = Some(apply_dyes(current, &dyes));
                 out
             }
@@ -1101,7 +1113,8 @@ impl Special {
                 }
                 let book = book?;
                 // count - 1 can be -1 when no material was seen; matches() ensures one.
-                let mut out = result.over(book, copies.saturating_sub(1));
+                let mut out =
+                    result.over(book, copies.saturating_sub(1), &ctx.recipes.stack_defaults);
                 if let Some(w) = out.data_mut().written.as_mut() {
                     w.generation += 1;
                 }
@@ -1180,7 +1193,7 @@ impl Special {
                 if colors.is_empty() {
                     return None;
                 }
-                let mut out = result.over(target_stack, 0);
+                let mut out = result.over(target_stack, 0, &ctx.recipes.stack_defaults);
                 let explosion = out
                     .data_mut()
                     .firework_explosion
@@ -1192,7 +1205,7 @@ impl Special {
                 let map = stacks
                     .iter()
                     .find(|s| s.data().is_some_and(|d| d.map_id.is_some()))?;
-                let mut out = result.over(map, 0);
+                let mut out = result.over(map, 0, &ctx.recipes.stack_defaults);
                 out.data_mut().map_post_processing = Some(1);
                 out
             }
@@ -1261,8 +1274,8 @@ pub struct Cooking {
 }
 /// An item stack as a recipe's `result` names it (`ItemStackTemplate`); none
 /// with no `id` or a count outside 1 to 99.
-pub fn recipe_result(v: &Value) -> Option<ItemStack> {
-    let template = Template::parse(v)?;
+pub fn recipe_result(v: &Value, items: &Items) -> Option<ItemStack> {
+    let template = Template::parse(v, items)?;
     template.item.is_some().then(|| template.create())
 }
 /// Recipe serializers registered by the engine for pinned vanilla and brewing data.
@@ -1317,6 +1330,7 @@ pub struct Recipes {
     pub meta: HashMap<String, (String, String)>,
     /// Shared immutable item definitions from the loaded [`crate::items::Items`] snapshot.
     items: Arc<HashMap<Arc<str>, crate::items::ItemInfo>>,
+    stack_defaults: StackDefaults,
     /// Index into `sunrise_level::dyes::DYES` for items carrying a default `dye` component.
     dyes: crate::fast_hash::FxHashMap<Arc<str>, usize>, // LOOKUP
     /// The same items by colour, in item registry order (`DataComponentLookup.findAll(DYE, ...)`).
@@ -2138,7 +2152,7 @@ fn decode_vanilla_recipe(
     };
     let ing = |key: &str| ingredient(&v[key]);
     let result = || {
-        let parsed = Template::parse(&v["result"]).filter(|template| {
+        let parsed = Template::parse(&v["result"], items).filter(|template| {
             !matches!(
                 kind,
                 "minecraft:crafting_shaped"
@@ -2168,7 +2182,7 @@ fn decode_vanilla_recipe(
     let show_notification = v["show_notification"].as_bool().unwrap_or(true);
     match kind {
         "minecraft:stonecutting" | "minecraft:smithing_transform" | "minecraft:smithing_trim" => {
-            match ParsedStationRecipe::parse(qualified(name), v, ingredient) {
+            match ParsedStationRecipe::parse(qualified(name), v, items, ingredient) {
                 Some(recipe) => Ok(DecodedRecipe::Station {
                     recipe,
                     category: text("category"),
@@ -2189,7 +2203,7 @@ fn decode_vanilla_recipe(
             let (Some(input), Some(reagent)) = (input, reagent) else {
                 return fail("invalid ingredients or required fields for minecraft:brewing".into());
             };
-            let output = Template::parse(&v["output"])
+            let output = Template::parse(&v["output"], items)
                 .filter(|template| template.item.is_some())
                 .ok_or_else(|| recipe_refused(name, &format!("invalid output: {}", v["output"])))?;
             let recipe = crate::brewing::BrewingRecipe {
@@ -2442,6 +2456,7 @@ impl Recipes {
             registry_ids: BTreeSet::new(),
             meta: HashMap::new(),
             items: Arc::default(),
+            stack_defaults: Default::default(),
             dyes: crate::fast_hash::FxHashMap::default(),
             dye_items: Default::default(),
             curses: HashSet::new(),
@@ -2690,6 +2705,7 @@ impl Recipes {
                 .collect(),
             meta,
             items: Arc::clone(&items.items),
+            stack_defaults: items.stack_defaults(),
             dyes,
             dye_items,
             curses,
@@ -2793,7 +2809,9 @@ impl Recipes {
             return false;
         };
         if let Recipe::Mod(recipe) = recipe {
-            return recipe.assemble(context, grid, size).is_some();
+            return recipe
+                .assemble(context, grid, size, &self.stack_defaults)
+                .is_some();
         }
         let Some(input) = Input::of(grid, size) else {
             return false;
@@ -2944,11 +2962,14 @@ mod tests {
                 false,
             ),
         ] {
-            let template = Template::parse(&serde_json::json!({
-                "id": "minecraft:stone_sword", "components": components
-            }))
+            let template = Template::parse(
+                &serde_json::json!({
+                    "id": "minecraft:stone_sword", "components": components
+                }),
+                &Default::default(),
+            )
             .unwrap();
-            let output = template.over(&input, 0);
+            let output = template.over(&input, 0, &Default::default());
             assert_eq!(output.item.as_ref(), "minecraft:stone_sword");
             assert_eq!(output.damage, expected_damage);
             let encoded = crate::item_data::component_snapshot(&output).unwrap();
@@ -2970,8 +2991,12 @@ mod tests {
         }
         let mut map = input.clone();
         map.data_mut().map_post_processing = Some(1);
-        let template = Template::parse(&serde_json::json!({"id": "minecraft:filled_map"})).unwrap();
-        let output = template.over(&map, 0);
+        let template = Template::parse(
+            &serde_json::json!({"id": "minecraft:filled_map"}),
+            &Default::default(),
+        )
+        .unwrap();
+        let output = template.over(&map, 0, &Default::default());
         assert_eq!(output.data().unwrap().map_post_processing, Some(1));
         assert!(
             crate::item_data::component_snapshot(&output)
@@ -2983,7 +3008,8 @@ mod tests {
 
     #[test]
     fn result_count_is_bounded_like_vanilla() {
-        let parse = |s: &str| Template::parse(&serde_json::from_str(s).unwrap());
+        let parse =
+            |s: &str| Template::parse(&serde_json::from_str(s).unwrap(), &Default::default());
         assert_eq!(parse(r#"{"id":"minecraft:stone"}"#).unwrap().count, 1);
         let top = parse(r#"{"id":"minecraft:stone","count":99}"#);
         assert_eq!(top.unwrap().count, 99);
@@ -3478,6 +3504,7 @@ mod tests {
             registry_ids: BTreeSet::new(),
             meta: HashMap::new(),
             items: Arc::default(),
+            stack_defaults: Default::default(),
             dyes: crate::fast_hash::FxHashMap::default(),
             dye_items: Default::default(),
             curses: HashSet::new(),
@@ -3635,7 +3662,8 @@ mod tests {
     }
     #[test]
     fn a_recipe_result_needs_an_item_and_a_sane_count() {
-        let result = |json: &str| recipe_result(&serde_json::from_str(json).unwrap());
+        let result =
+            |json: &str| recipe_result(&serde_json::from_str(json).unwrap(), &Default::default());
         let stack = result(r#"{"id":"minecraft:iron_ingot","count":2}"#).unwrap();
         assert_eq!((&*stack.item, stack.count), ("minecraft:iron_ingot", 2));
         assert_eq!(result(r#"{"id":"minecraft:iron_ingot"}"#).unwrap().count, 1);
@@ -3645,7 +3673,8 @@ mod tests {
     #[test]
     fn a_recipe_result_can_be_a_bare_item_id() {
         // `ItemStackTemplate.CODEC` falls back to `Item.CODEC`: `"result": "mod:item"` is one item.
-        let result = |json: &str| recipe_result(&serde_json::from_str(json).unwrap());
+        let result =
+            |json: &str| recipe_result(&serde_json::from_str(json).unwrap(), &Default::default());
         let stack = result(r#""ruby:ruby""#).unwrap();
         assert_eq!((&*stack.item, stack.count), ("ruby:ruby", 1));
         // The `item` key of older versions is no `id`, and a number names no item.
@@ -3925,6 +3954,7 @@ mod tests {
             registry_ids: BTreeSet::new(),
             meta: HashMap::new(),
             items: Arc::default(),
+            stack_defaults: Default::default(),
             dyes: crate::fast_hash::FxHashMap::default(),
             dye_items: Default::default(),
             curses: HashSet::new(),
@@ -3948,7 +3978,11 @@ mod tests {
     fn banner_duplicate_copies_the_patterns_of_the_same_colour() {
         let recipe = Special::BannerDuplicate {
             banner: ingredient(&["minecraft:white_banner"]),
-            result: Template::parse(&serde_json::json!("minecraft:white_banner")).unwrap(),
+            result: Template::parse(
+                &serde_json::json!("minecraft:white_banner"),
+                &Default::default(),
+            )
+            .unwrap(),
         };
         let source = patterned("minecraft:white_banner");
         let blank = ItemStack::new("minecraft:white_banner", 1);
@@ -3966,7 +4000,7 @@ mod tests {
         let recipe = Special::ShieldDecoration {
             banner: ingredient(&["minecraft:red_banner"]),
             target: ingredient(&["minecraft:shield"]),
-            result: Template::parse(&serde_json::json!({"id":"minecraft:shield","components":{"!minecraft:base_color":{},"!minecraft:banner_patterns":{}}})).unwrap(),
+            result: Template::parse(&serde_json::json!({"id":"minecraft:shield","components":{"!minecraft:base_color":{},"!minecraft:banner_patterns":{}}}), &Default::default()).unwrap(),
         };
         let out = run(
             &recipe,
@@ -3990,7 +4024,8 @@ mod tests {
         let recipe = Special::ShieldDecoration {
             banner: ingredient(&["minecraft:red_banner"]),
             target: ingredient(&["minecraft:shield"]),
-            result: Template::parse(&serde_json::json!("minecraft:shield")).unwrap(),
+            result: Template::parse(&serde_json::json!("minecraft:shield"), &Default::default())
+                .unwrap(),
         };
         let banner = patterned("minecraft:red_banner");
         let shield = ItemStack::new("minecraft:shield", 1);
@@ -4024,7 +4059,11 @@ mod tests {
         let recipe = Special::Dye {
             target: ingredient(&["minecraft:leather_helmet"]),
             dye: ingredient(&["mymod:scarlet_dye"]),
-            result: Template::parse(&serde_json::json!("minecraft:leather_helmet")).unwrap(),
+            result: Template::parse(
+                &serde_json::json!("minecraft:leather_helmet"),
+                &Default::default(),
+            )
+            .unwrap(),
         };
         let displays = recipe
             .book_displays(|stack| (stack.item.as_ref() == "mymod:scarlet_dye").then_some(14));
@@ -4044,7 +4083,11 @@ mod tests {
         let recipe = Special::Dye {
             target: ingredient(&["minecraft:leather_helmet"]),
             dye: ingredient(&["minecraft:red_dye", "minecraft:stick"]),
-            result: Template::parse(&serde_json::json!("minecraft:leather_helmet")).unwrap(),
+            result: Template::parse(
+                &serde_json::json!("minecraft:leather_helmet"),
+                &Default::default(),
+            )
+            .unwrap(),
         };
         let displays = recipe
             .book_displays(|stack| (stack.item.as_ref() == "minecraft:red_dye").then_some(14));
@@ -4065,7 +4108,11 @@ mod tests {
         let empty = Special::Dye {
             target: ingredient(&["minecraft:leather_helmet"]),
             dye: ingredient(&["minecraft:stick"]),
-            result: Template::parse(&serde_json::json!("minecraft:leather_helmet")).unwrap(),
+            result: Template::parse(
+                &serde_json::json!("minecraft:leather_helmet"),
+                &Default::default(),
+            )
+            .unwrap(),
         };
         let displays = empty.book_displays(|_| None);
         assert!(displays[0].variants.is_empty());

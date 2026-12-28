@@ -464,7 +464,9 @@ impl ServerGame<'_> {
             else {
                 return (Some(stack), MoveIn::Blocked);
             };
-            let item = tag.get("item").and_then(save::item_from_nbt);
+            let item = tag
+                .get("item")
+                .and_then(|tag| save::item_from_nbt(tag, self.common.res.items()));
             Some((tag, item))
         } else {
             None
@@ -612,7 +614,9 @@ impl ServerGame<'_> {
         pos: Pos,
     ) -> Option<ItemStack> {
         let mut tag = spill::saved_entity(&lp.common.lv.world, [pos.0, pos.1, pos.2])?;
-        let mut item = tag.get("item").and_then(save::item_from_nbt)?;
+        let mut item = tag
+            .get("item")
+            .and_then(|tag| save::item_from_nbt(tag, self.common.res.items()))?;
         if item.count == 0 {
             return None;
         }
@@ -630,7 +634,10 @@ impl ServerGame<'_> {
         let Some(mut tag) = spill::saved_entity(&lp.common.lv.world, [pos.0, pos.1, pos.2]) else {
             return;
         };
-        let item = match tag.get("item").and_then(save::item_from_nbt) {
+        let item = match tag
+            .get("item")
+            .and_then(|tag| save::item_from_nbt(tag, self.common.res.items()))
+        {
             Some(mut current) => {
                 current.count += one.count;
                 current

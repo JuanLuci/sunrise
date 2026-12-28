@@ -247,6 +247,7 @@ impl crate::game::ServerGame<'_> {
                     self.common.res.mob_types(),
                     id,
                     Some(self.common.pack.assets.registry),
+                    self.common.res.items(),
                     key.and_then(|key| lp.common.lv.bodies.mobs.get(key)),
                 )
                 .ok_or_else(stale)?;
@@ -407,7 +408,9 @@ impl crate::game::ServerGame<'_> {
             }
             Target::Item(id) => {
                 let at = entity_nbt::position(&tag).ok_or_else(stale)?;
-                let mut new = entity_nbt::item_entity_from_nbt(&tag, at, 0.0).ok_or_else(stale)?;
+                let mut new =
+                    entity_nbt::item_entity_from_nbt(&tag, at, 0.0, self.common.res.items())
+                        .ok_or_else(stale)?;
                 if let Some(key) = entity_key(lp, id)
                     && let Some(slot) = lp.common.lv.bodies.items.get_mut(key)
                 {
@@ -449,7 +452,8 @@ impl crate::game::ServerGame<'_> {
             }
             Target::Stand(id) => {
                 let (mut new, at, velocity, [yaw, pitch], fall_distance) =
-                    entity_nbt::armor_stand_from_nbt(&tag).ok_or_else(stale)?;
+                    entity_nbt::armor_stand_from_nbt(&tag, self.common.res.items())
+                        .ok_or_else(stale)?;
                 if let Some(key) = entity_key(lp, id)
                     && let Some(slot) = lp.common.lv.bodies.armor_stands.get_mut(key)
                 {
@@ -472,7 +476,8 @@ impl crate::game::ServerGame<'_> {
                 self.merge_portal_cooldown(lp, id, &tag);
             }
             Target::Frame(id) => {
-                let mut new = entity_nbt::item_frame_from_nbt(&tag).ok_or_else(stale)?;
+                let mut new = entity_nbt::item_frame_from_nbt(&tag, self.common.res.items())
+                    .ok_or_else(stale)?;
                 if let Some((key, old)) = entity_key(lp, id).and_then(|key| {
                     lp.common
                         .lv
@@ -488,7 +493,9 @@ impl crate::game::ServerGame<'_> {
                     // count, item and components, before adopting the new stack.
                     // It compares the stack as read; setItem keeps one of it
                     // only after, as `new.item` already does.
-                    let read = tag.get("Item").and_then(save::item_from_nbt);
+                    let read = tag
+                        .get("Item")
+                        .and_then(|tag| save::item_from_nbt(tag, self.common.res.items()));
                     if old.item.as_ref().is_some_and(|a| {
                         read.as_ref()
                             .is_none_or(|b| a.count != b.count || !a.same_item_same_components(b))
@@ -548,6 +555,7 @@ impl crate::game::ServerGame<'_> {
                     b.items = save::decode_items(
                         tag.get("Items"),
                         sunrise_gameplay_common::game::boats_common::CHEST_SLOTS,
+                        self.common.res.items(),
                     );
                 }
                 let fire_ticks = crate::game::boats::saved_fire(&tag);
@@ -677,7 +685,8 @@ impl crate::game::ServerGame<'_> {
                 set_key(&mut tag, "UUID", Tag::IntArray(uuid.to_vec()));
             }
             Target::Trident(id) => {
-                let loaded = entity_nbt::trident_from_nbt(&tag).ok_or_else(stale)?;
+                let loaded = entity_nbt::trident_from_nbt(&tag, self.common.res.items())
+                    .ok_or_else(stale)?;
                 let uuid = self.uuid_for(lp, id);
                 let key = entity_key(lp, id).ok_or_else(stale)?;
                 let mut base = (
@@ -704,7 +713,8 @@ impl crate::game::ServerGame<'_> {
             Target::Rocket(id) => {
                 let player = self.saved_player_uuid(lp);
                 let loaded =
-                    entity_nbt::firework_rocket_from_nbt(&tag, player).ok_or_else(stale)?;
+                    entity_nbt::firework_rocket_from_nbt(&tag, player, self.common.res.items())
+                        .ok_or_else(stale)?;
                 let uuid = self.uuid_for(lp, id);
                 let key = entity_key(lp, id).ok_or_else(stale)?;
                 let mut base = (
@@ -739,7 +749,8 @@ impl crate::game::ServerGame<'_> {
                     .get(key)
                     .ok_or_else(stale)?
                     .clone();
-                let (position, velocity) = cart.load(&tag).ok_or_else(stale)?;
+                let (position, velocity) =
+                    cart.load(&tag, self.common.res.items()).ok_or_else(stale)?;
                 let (yaw, pitch, fall_distance, fire_ticks, on_ground) = (
                     cart.yaw,
                     cart.pitch,
@@ -1070,7 +1081,7 @@ impl crate::game::ServerGame<'_> {
                     .read_base(&fields, &mut loaded)
                     .map_err(|()| stale())?;
                 // `EyeOfEnder.readAdditionalSaveData`'s `setItem`; its slot is published below.
-                let item = crate::game::persist::loaded_eye_item(&tag);
+                let item = crate::game::persist::loaded_eye_item(&tag, self.common.res.items());
                 lp.common
                     .lv
                     .bodies

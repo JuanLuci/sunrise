@@ -159,6 +159,7 @@ impl crate::game::ServerGame<'_> {
             &tag,
             self.saved_player_uuid(lp),
             crate::game::dispenser::tipped_effect,
+            self.common.res.items(),
         )?;
         // Projectile.readAdditionalSaveData: `setOwner(EntityReference.read(..))`.
         self.claim_owner(lp, &mut new);
@@ -614,7 +615,9 @@ impl crate::game::ServerGame<'_> {
         let state = lp.common.lv.world.block(key.0, key.1, key.2);
         let name = &self.common.res.facts().get(state).name;
         let previous = lp.common.lv.world.block_entities.get(&key);
-        let Some((_, mut new)) = save::decode_block_entity_replacing(tag, name, previous) else {
+        let Some((_, mut new)) =
+            save::decode_block_entity_replacing(tag, name, previous, self.common.res.items())
+        else {
             return false;
         };
         sunrise_gameplay_common::game::native_hooks::SharedGameExt1::apply_sign_defaults_for_missing_sides(

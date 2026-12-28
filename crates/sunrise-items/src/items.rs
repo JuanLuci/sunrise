@@ -1035,7 +1035,25 @@ impl Default for Items {
         }
     }
 }
+/// What [`ItemStack::settle`] reads of a catalog, for a table that makes stacks and outlives its load.
+#[derive(Clone, Default)]
+pub struct StackDefaults {
+    items: Arc<HashMap<Arc<str>, ItemInfo>>,
+    components: Arc<HashMap<String, sunrise_core::nbt::Compound>>,
+}
+impl StackDefaults {
+    pub fn settle(&self, stack: &mut ItemStack) {
+        stack.settle_with(&self.items, &self.components);
+    }
+}
+
 impl Items {
+    pub fn stack_defaults(&self) -> StackDefaults {
+        StackDefaults {
+            items: Arc::clone(&self.items),
+            components: Arc::clone(&self.component_defaults),
+        }
+    }
     /// This table with a server's block and item tags in place of its own
     /// (`ClientboundUpdateTagsPacket`): each tag's members in the order sent,
     /// which is `TagLoader`'s. `None` keeps this table's tags of that kind.
@@ -3135,7 +3153,7 @@ mod tests {
         assert_eq!(items.weapon_disable_blocking(&axe), 0.0);
         let removal = crate::item_data::command_components("[!weapon]").unwrap();
         (axe.damage, axe.extra) = crate::item_data::decode_components(Some(&removal));
-        let restored = crate::item_nbt::item_from_nbt(&crate::item_nbt::item_to_nbt(
+        let restored = crate::item_nbt::item_from_nbt_as_written(&crate::item_nbt::item_to_nbt(
             &axe,
             &Default::default(),
         ))
@@ -3718,7 +3736,7 @@ mod tests {
         assert!(items.correct_for_drops(Some(&pick), "minecraft:stone"));
         let removal = crate::item_data::command_components("[!tool]").unwrap();
         (pick.damage, pick.extra) = crate::item_data::decode_components(Some(&removal));
-        let restored = crate::item_nbt::item_from_nbt(&crate::item_nbt::item_to_nbt(
+        let restored = crate::item_nbt::item_from_nbt_as_written(&crate::item_nbt::item_to_nbt(
             &pick,
             &Default::default(),
         ))

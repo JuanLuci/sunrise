@@ -1676,7 +1676,8 @@ mod tests {
             ]);
             assert!(sunrise_items::item_nbt::item_from_persistent_nbt(&saved).is_err());
             let inventory = Tag::List(vec![saved]);
-            let slots = sunrise_items::item_nbt::decode_items(Some(&inventory), 3);
+            let slots =
+                sunrise_items::item_nbt::decode_items(Some(&inventory), 3, &Default::default());
             let stack = slots[2].as_ref().expect("item survives reopening");
             assert_eq!(
                 (&*stack.item, stack.count, stack.damage),
@@ -3012,7 +3013,7 @@ mod tests {
     #[test]
     fn direct_trim_uses_actual_model_on_both_sides_without_cached_wire() {
         let source = sunrise_core::nbt::parse_snbt(r#"{id:"minecraft:diamond_chestplate",count:1,components:{"minecraft:trim":{material:{palette_id:"minecraft:gold",description:"Inline material"},pattern:{asset_id:"minecraft:coast",description:"Inline pattern",decal:0b}},"minecraft:custom_data":{keep:284}}}"#).unwrap().0;
-        let modeled = crate::save::item_from_nbt(&source).unwrap();
+        let modeled = crate::save::item_from_nbt_as_written(&source).unwrap();
         let network = crate::item_sync::net_stack::stack_to_network(
             |_| 1,
             |_, _| None,

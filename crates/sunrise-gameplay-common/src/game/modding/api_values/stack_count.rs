@@ -19,14 +19,30 @@ impl TryIntoEnginePreservingCount for ApiStack {
         &self,
         items: &Items,
     ) -> Result<EngineStack, StackWriteError> {
-        let mut single = self.clone();
-        single
-            .set_count(1)
-            .map_err(|_| StackWriteError::EmptyEngineStack)?;
-        let mut stack = single.try_into_engine(items)?;
-        stack.count = self.count();
+        let mut stack = cost_stack(self, items)?;
+        stack.settle(items);
         Ok(stack)
     }
+}
+
+/// The stack of a trade's cost: any count, and every component the mod wrote, the item's own values too.
+pub(in crate::game) fn cost_stack(
+    stack: &ApiStack,
+    items: &Items,
+) -> Result<EngineStack, StackWriteError> {
+    let mut single = stack.clone();
+    single
+        .set_count(1)
+        .map_err(|_| StackWriteError::EmptyEngineStack)?;
+    let mut engine = admitted(&single, items)?;
+    engine.count = stack.count();
+    Ok(engine)
+}
+fn admitted(stack: &ApiStack, items: &Items) -> Result<EngineStack, StackWriteError> {
+    let (id, definition) = stack_item_definition(stack.item(), items)?;
+    let mut engine = encode_stack(stack, id.clone())?;
+    admit_stack_limits(&mut engine, definition, stack.damage_component())?;
+    Ok(engine)
 }
 
 impl<T: TryIntoEnginePreservingCount> TryIntoEnginePreservingCount for [T] {
@@ -47,9 +63,8 @@ impl TryIntoEngine for ApiStack {
     type Error = StackWriteError;
 
     fn try_into_engine(&self, items: &Items) -> Result<EngineStack, Self::Error> {
-        let (id, definition) = stack_item_definition(self.item(), items)?;
-        let mut stack = encode_stack(self, id.clone())?;
-        admit_stack_limits(&mut stack, definition, self.damage_component())?;
+        let mut stack = admitted(self, items)?;
+        stack.settle(items);
         Ok(stack)
     }
 }
@@ -125,6 +140,47 @@ pub(in crate::game) fn admit_stack_limits(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_written_stack_keeps_only_what_its_item_does_not_say() {
+        let items = crate::game::api_values::stack_limit_tests::catalog();
+        let key = |name| mod_api::__private::item_key(name).unwrap();
+        // The defaults: no damage on a stick, 7 on this iron sword, 0 on a diamond sword.
+        for (item, damage, stays) in [
+            ("minecraft:stick", 0, true),
+            ("minecraft:iron_sword", 0, true),
+            ("minecraft:iron_sword", 7, false),
+            ("minecraft:diamond_sword", 0, false),
+        ] {
+            let mut stack = ApiStack::of(key(item));
+            stack.set_damage(damage);
+            let written = stack.try_into_engine(&items).unwrap();
+            assert_eq!(
+                written.carries_component(None, "minecraft:damage"),
+                stays,
+                "{item} {damage}"
+            );
+            assert_eq!(
+                written == EngineStack::new(item, 1),
+                !stays,
+                "{item} {damage}"
+            );
+        }
+        let mut removed = ApiStack::of(key("minecraft:stick"));
+        removed
+            .set_components(
+                [(
+                    JavaString::from("!minecraft:food"),
+                    Tag::Compound(Compound::new()),
+                )]
+                .into(),
+            )
+            .unwrap();
+        assert_eq!(
+            removed.try_into_engine(&items).unwrap(),
+            EngineStack::new("minecraft:stick", 1)
+        );
+    }
 
     #[test]
     fn preserves_counts_but_keeps_other_write_validation() {

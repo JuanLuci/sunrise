@@ -475,7 +475,7 @@ impl Containers<'_> {
             let tag = spill::saved_entity(self.world, [pos.0, pos.1, pos.2])?;
             return tag
                 .get("item")
-                .and_then(save::item_from_nbt)
+                .and_then(|tag| save::item_from_nbt(tag, &self.world.item_catalog))
                 .filter(|stack| stack.count > 0)
                 .map(Cow::Owned);
         }

@@ -372,14 +372,14 @@ fn piston_push_reaction_position_state_opens_ticks_and_saves() {
                 assert_eq!(tag.get("LootTableSeed"), Some(&Tag::Long(37)));
             } else if case == "furnace" {
                 let (_, BlockEntity::Furnace(saved_furnace)) =
-                    sunrise_sim::save::decode_block_entity(tag).unwrap()
+                    sunrise_sim::save::decode_block_entity(tag, &Default::default()).unwrap()
                 else {
                     panic!()
                 };
                 assert_eq!(saved_furnace.lit_remaining, 99);
             } else {
                 let (_, BlockEntity::Chest(saved_slots)) =
-                    sunrise_sim::save::decode_block_entity(tag).unwrap()
+                    sunrise_sim::save::decode_block_entity(tag, &Default::default()).unwrap()
                 else {
                     panic!()
                 };

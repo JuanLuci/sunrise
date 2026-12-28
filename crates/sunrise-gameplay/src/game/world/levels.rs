@@ -2881,6 +2881,7 @@ impl crate::game::ServerGame<'_> {
         world.fast_lava = self.common.dimension_type_of(dim).fast_lava;
         world.infiniburn = Some(self.resolve_level_infiniburn(self.common.dimension_type_of(dim)));
         world.golem_heads = Some(self.resolve_golem_heads());
+        world.item_catalog = self.common.res.shared_items();
         let border = self.load_border(dim);
         let mut record =
             new_level_record(dim, clock, world, streaming, locator, save, seed, border);

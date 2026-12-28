@@ -8,6 +8,7 @@ use crate::game::native_equipment_read::with_equipment_view;
 use mod_api::__private::game::{ComponentEdit, ItemComponentEdits, edit_item_components};
 use mod_api::{ItemComponentEditor, ItemPlaceEditError, StackWriteError};
 use sunrise_core::nbt::{Compound, JavaString, Tag};
+use sunrise_items::items::StackDefaults;
 use sunrise_sim::mobs::finalize::EquipmentRead;
 
 const DAMAGE: &str = "minecraft:damage";
@@ -21,6 +22,7 @@ pub struct GearEdits {
 }
 
 pub struct PreparedComponentEdit {
+    defaults: StackDefaults,
     fields: EngineStack,
     edits: ItemComponentEdits,
 }
@@ -29,6 +31,7 @@ impl PreparedComponentEdit {
     /// Write only admitted fields named by the pruned batch, not validation-only overrides.
     pub fn apply(self, resident: &mut EngineStack) {
         resident.apply_component_fields_from(self.fields, self.edits.names());
+        self.defaults.settle(resident);
     }
 }
 
@@ -134,7 +137,15 @@ pub fn prepare_component_edit(
         enchantments: edits.component(ENCHANTMENTS).is_some(),
         trim: edits.component(TRIM).is_some(),
     };
-    Ok(Some((PreparedComponentEdit { fields, edits }, gear)))
+    let defaults = items.stack_defaults();
+    Ok(Some((
+        PreparedComponentEdit {
+            defaults,
+            fields,
+            edits,
+        },
+        gear,
+    )))
 }
 
 #[cfg(test)]

@@ -118,13 +118,18 @@ pub fn components(stack: &ItemStack) -> Compound {
 }
 
 /// `patch`'s components onto `stack`, over its own.
-pub(in crate::game) fn apply_patch(stack: &mut ItemStack, patch: Compound) {
+pub(in crate::game) fn apply_patch(
+    stack: &mut ItemStack,
+    patch: Compound,
+    items: &sunrise_items::items::Items,
+) {
     if patch.is_empty() {
         return;
     }
     let mut all = components(stack);
     all.extend(patch);
     (stack.damage, stack.extra) = item_data::decode_components(Some(&Tag::Compound(all)));
+    stack.settle(items);
 }
 
 /// `BlockState.getCloneItemStack`'s item: the block's own item, unless the
@@ -285,6 +290,7 @@ pub trait BlockItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     defaults,
                     collected.as_ref(),
                 ),
+                self.res.items(),
             );
         }
     }
@@ -395,7 +401,7 @@ pub trait BlockItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             }
             patch.extend(picked);
         }
-        apply_patch(&mut stack, patch);
+        apply_patch(&mut stack, patch, self.res.items());
         Some(stack)
     }
 
@@ -490,7 +496,12 @@ pub trait BlockItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let block = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         let name = &self.res.facts().get(block).name;
         let previous = lp.common.lv.world.block_entities.get(&key);
-        let (_, mut entity) = save::decode_block_entity_replacing(&placed, name, previous)?;
+        let (_, mut entity) = save::decode_block_entity_replacing(
+            &placed,
+            name,
+            previous,
+            &lp.common.lv.world.item_catalog,
+        )?;
         // The new crafter's state flag (CrafterBlock.newBlockEntity), which
         // its saved data has no part of.
         if let (BlockEntity::Crafter(new), Some(BlockEntity::Crafter(old))) =

@@ -1341,6 +1341,11 @@ mod tests {
         assert!(o.satisfied_by(&items, Some(&plain), None));
         assert!(!o.satisfied_by(&items, Some(&size(17)), None));
         assert!(!o.satisfied_by(&items, Some(&removed), None));
+        // Saved and loaded it still asks for the pearl's own value.
+        let saved = crate::entity_nbt::offers_to_nbt(&[o.clone()], &items);
+        o = crate::entity_nbt::offers_from_nbt(&saved, &items).remove(0);
+        assert_eq!(o.base_cost_a.stack, size(16));
+        assert!(!o.satisfied_by(&items, Some(&size(17)), None));
         // A component without a codec is its tag: list order counts.
         let steps = |snbt: &str| {
             pearl(

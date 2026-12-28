@@ -35,6 +35,7 @@ impl ServerGame<'_> {
                 .common
                 .data_block_name(&lp.common, [pos.0, pos.1, pos.2]),
             lp.common.lv.world.block_entities.get(&pos),
+            self.common.res.items(),
         )?;
         let state = lp.common.lv.world.block(pos.0, pos.1, pos.2);
         sunrise_gameplay_common::game::native_hooks::SharedGameExt1::apply_sign_defaults_for_missing_sides(

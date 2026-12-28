@@ -232,7 +232,7 @@ impl ClientGame<'_> {
                     u32::MAX,
                 );
             }
-            if let Some(b) = offer.cost_b() {
+            if let Some(b) = offer.cost_b(self.items()) {
                 self.draw_item(lp, batch, &b, ox + SHIFT + 40.0, y);
             }
             let arrow = if offer.out_of_stock() {
@@ -256,7 +256,7 @@ impl ClientGame<'_> {
                 offer_tooltip = if rel < 20.0 {
                     Some(cost_a)
                 } else if rel > 30.0 && rel < 50.0 {
-                    offer.cost_b()
+                    offer.cost_b(self.items())
                 } else if rel > 65.0 {
                     Some(offer.result.clone())
                 } else {

@@ -4,6 +4,7 @@ fn mob_from_nbt_at(
     kind: Arc<MobType>,
     base: &mut EntityBase,
     registry: Option<&BlockRegistry>,
+    items: &crate::items::Items,
     random: sunrise_core::random::LegacyRandom,
     authoritative: bool,
     live: Option<&Mob>,
@@ -169,7 +170,7 @@ fn mob_from_nbt_at(
     // What it holds (equipment.mainhand / offhand), when saved.
     if let Some(eq) = tag.get("equipment") {
         // The hands, armour, body and saddle: the one `equipment` codec.
-        m.extra.equipment = sunrise_items::equipment::Equipment::read(eq);
+        m.extra.equipment = sunrise_items::equipment::Equipment::read(eq, items);
         // Their enchantments and trims.
         // (`gear` slot order: hands, then head to feet.)
         use sunrise_items::equipment::{CHEST, FEET, HEAD, LEGS, MAINHAND, OFFHAND};
@@ -355,11 +356,11 @@ fn mob_from_nbt_at(
         _ => 0,
     };
     if carrier_slots != 0
-        && let Some(Tag::List(items)) = tag.get("Inventory")
+        && let Some(Tag::List(saved)) = tag.get("Inventory")
     {
-        m.extra.inventory = items
+        m.extra.inventory = saved
             .iter()
-            .filter_map(crate::save::item_from_nbt)
+            .filter_map(|tag| crate::save::item_from_nbt(tag, items))
             .take(carrier_slots)
             .collect();
     }
@@ -374,11 +375,11 @@ fn mob_from_nbt_at(
             m.extra.cannot_be_hunted = flag(tag, "CannotBeHunted");
         }
         if m.species() == crate::mobs::Species::Piglin
-            && let Some(Tag::List(items)) = tag.get("Inventory")
+            && let Some(Tag::List(saved)) = tag.get("Inventory")
         {
             // InventoryCarrier.readInventoryFromTag -> SimpleContainer
             // .fromItemList (eight slots).
-            m.extra.inventory = crate::mobs::villager::load_container(&m, items, 8);
+            m.extra.inventory = crate::mobs::villager::load_container(&m, saved, 8, items);
         }
     }
     if matches!(
@@ -408,7 +409,7 @@ fn mob_from_nbt_at(
             species.set_chested(chested);
         }
         if chested {
-            m.extra.items = crate::save::decode_items(tag.get("Items"), 15);
+            m.extra.items = crate::save::decode_items(tag.get("Items"), 15, items);
         }
         if let Some(Tag::List(attrs)) = tag.get("attributes") {
             for a in attrs {
@@ -529,10 +530,10 @@ fn mob_from_nbt_at(
         m.species(),
         crate::mobs::Species::Villager | crate::mobs::Species::WanderingTrader
     ) {
-        read_villager(&mut m, tag);
+        read_villager(&mut m, tag, items);
     }
     if m.species() == crate::mobs::Species::ZombieVillager {
-        read_villager(&mut m, tag);
+        read_villager(&mut m, tag, items);
         let xp = number(tag.get("Xp")).unwrap_or(0) as i32;
         if xp != 0 {
             m.extra.trade.get_or_insert_with(Default::default).xp = xp;
@@ -554,7 +555,7 @@ fn mob_from_nbt_at(
     synced.set_air(number(tag.get("Air")).map_or(m.max_air_supply(), |air| air as i32));
     if m.species() == crate::mobs::Species::Allay {
         if let Some(Tag::List(inv)) = tag.get("Inventory") {
-            for stack in inv.iter().filter_map(item_from_nbt) {
+            for stack in inv.iter().filter_map(|tag| item_from_nbt(tag, items)) {
                 let max = m.kind.inventory_stack_limit(&stack);
                 if let Some(st) = m.extra.allay.as_mut() {
                     st.add(stack, max);

@@ -45,8 +45,8 @@ fn model_save_preserves_song_clock_presence_without_raw() {
         ("loaded-zero", Some(0), true),
         ("loaded-41", Some(41), true),
     ] {
-        let (pos, model) =
-            decode_block_entity(&input(clock, with_record)).expect("actual load path");
+        let (pos, model) = decode_block_entity(&input(clock, with_record), &Default::default())
+            .expect("actual load path");
         let BlockEntity::Jukebox(j) = &model else {
             panic!("wrong modeled type")
         };
@@ -101,7 +101,7 @@ fn model_save_preserves_song_clock_presence_without_raw() {
         None,
     );
     let raw = input(Some(41), true);
-    let (pos, loaded_model) = decode_block_entity(&raw).unwrap();
+    let (pos, loaded_model) = decode_block_entity(&raw, &Default::default()).unwrap();
     let loaded =
         block_entity_encode::encode(pos, &loaded_model, "minecraft:jukebox", &Default::default());
     let BlockEntity::Jukebox(j) = loaded_model else {

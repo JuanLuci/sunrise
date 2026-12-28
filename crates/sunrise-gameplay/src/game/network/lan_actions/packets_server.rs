@@ -430,6 +430,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<ItemStack> {
         let s = stack.as_ref()?;
         let mut out = self.server.lan.as_ref()?.hub.stack_from_network(s);
+        out.settle(self.common.res.items());
         out.count = out.count.max(1);
         Some(out)
     }

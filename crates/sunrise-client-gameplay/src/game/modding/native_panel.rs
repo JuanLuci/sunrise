@@ -1520,12 +1520,14 @@ pub(in crate::game::client_side) fn browser_stack(
             sunrise_items::item_data::decode_components(Some(&tag))
         })
     };
-    Some(ItemStack {
+    let mut stack = ItemStack {
         item: item.into(),
         count: s.count.clamp(1, 99),
         damage,
         extra,
-    })
+    };
+    stack.settle(items);
+    Some(stack)
 }
 
 #[cfg(any(test, feature = "test-support"))]

@@ -397,10 +397,13 @@ fn is_thrown_projectile(kind: mod_api::EntityTypeKey) -> bool {
 }
 
 /// `EyeOfEnder.readAdditionalSaveData`'s `setItem`: one of the saved `Item`, else `getDefaultItem` (an ender eye) when it is missing, invalid or empty.
-pub(in crate::game) fn loaded_eye_item(tag: &Tag) -> sunrise_items::items::ItemStack {
+pub(in crate::game) fn loaded_eye_item(
+    tag: &Tag,
+    items: &sunrise_items::items::Items,
+) -> sunrise_items::items::ItemStack {
     match tag
         .get("Item")
-        .and_then(sunrise_items::item_nbt::item_from_nbt)
+        .and_then(|tag| sunrise_items::item_nbt::item_from_nbt(tag, items))
     {
         Some(mut stack) if !stack.is_empty() => {
             stack.count = 1;
@@ -937,7 +940,8 @@ impl crate::game::ServerGame<'_> {
         uuid: Option<[i32; 4]>,
     ) {
         advance_entity_id_counter(&mut self.server.next_entity);
-        let Some((mut a, at, ..)) = entity_nbt::armor_stand_from_nbt(&tag) else {
+        let Some((mut a, at, ..)) = entity_nbt::armor_stand_from_nbt(&tag, self.common.res.items())
+        else {
             return;
         };
         let mut tag = tag;
@@ -998,6 +1002,7 @@ impl crate::game::ServerGame<'_> {
         let Some(mut d) = sunrise_gameplay_common::game::dragon_common::Dragon::from_nbt(
             &tag,
             random_source::fresh_entity_random(),
+            self.common.res.items(),
         ) else {
             return;
         };
@@ -1095,7 +1100,7 @@ impl crate::game::ServerGame<'_> {
         uuid: Option<[i32; 4]>,
     ) {
         advance_entity_id_counter(&mut self.server.next_entity);
-        let Some(mut f) = entity_nbt::item_frame_from_nbt(&tag) else {
+        let Some(mut f) = entity_nbt::item_frame_from_nbt(&tag, self.common.res.items()) else {
             return;
         };
         let Some(kind) = entity_nbt::kind(&tag) else {
@@ -1557,7 +1562,7 @@ impl crate::game::ServerGame<'_> {
         strip_finalize(&mut tag);
         let id = candidate_entity_id(self.server.next_entity);
         let position = entity_nbt::position(&tag)?;
-        let item = loaded_eye_item(&tag);
+        let item = loaded_eye_item(&tag, self.common.res.items());
         let riders = if Self::other_takes_passengers(KIND) {
             self.take_passengers(lp, &mut tag)
         } else {

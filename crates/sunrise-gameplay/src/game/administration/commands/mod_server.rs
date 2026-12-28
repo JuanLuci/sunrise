@@ -556,12 +556,13 @@ impl crate::game::ServerGame<'_> {
             Some(Err(e)) => return Err(CommandError::new(Text::literal(e))),
             None => (0, None),
         };
-        let prototype = ItemStack {
+        let mut prototype = ItemStack {
             item: id.as_str().into(),
             count: 1,
             damage,
             extra,
         };
+        prototype.settle(self.items());
         let count = Self::int(ctx, "count").unwrap_or(1);
         let targets = self.entities(lp, ctx, "targets", true)?;
         let max_stack = self.items().get(&id).map_or(64, |i| i.max_stack) as i32;

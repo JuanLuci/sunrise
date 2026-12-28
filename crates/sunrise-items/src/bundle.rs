@@ -2366,7 +2366,7 @@ mod custom_bundle_tests {
             Ok(())
         );
         assert!(
-            crate::item_nbt::item_from_nbt(&refused)
+            crate::item_nbt::item_from_nbt_as_written(&refused)
                 .unwrap()
                 .has_refused_consume_effects()
         );

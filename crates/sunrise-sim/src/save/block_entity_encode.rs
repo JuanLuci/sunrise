@@ -588,6 +588,7 @@ mod tests {
             &filled,
             9,
             &path,
+            &Default::default(),
         )
         .unwrap();
         assert_eq!(loaded.items[1], Some(ItemStack::new("minecraft:stone", 4)));
@@ -607,6 +608,7 @@ mod tests {
             &java,
             9,
             &path,
+            &Default::default(),
         )
         .unwrap();
         assert_eq!(loaded.items[0], Some(ItemStack::new("minecraft:dirt", 2)));

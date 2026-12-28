@@ -242,7 +242,11 @@ impl crate::game::CommonGame<'_> {
             return;
         };
         let block = &self.res.facts().get(piston.moved_state).name;
-        match sunrise_sim::save::decode_block_entity_for_block(tag, block) {
+        match sunrise_sim::save::decode_block_entity_for_block(
+            tag,
+            block,
+            &lp.lv.world.item_catalog,
+        ) {
             Some((_, entity)) => {
                 let attachments = match attachment_compound(tag.get(ATTACHMENTS_KEY)) {
                     Ok(Some(data)) => Some(Attachments::from_nbt(data.clone())),

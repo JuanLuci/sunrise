@@ -103,7 +103,9 @@ impl LootCandidate {
     }
 
     pub(crate) fn into_item_stack(self, items: &Items) -> ItemStack {
-        self.into_item_stack_with(&prototypes_of(items))
+        let mut stack = self.into_item_stack_with(&prototypes_of(items));
+        stack.settle(items);
+        stack
     }
 
     pub(crate) fn into_item_stack_with(

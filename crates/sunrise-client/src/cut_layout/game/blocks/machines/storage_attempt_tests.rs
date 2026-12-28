@@ -761,7 +761,7 @@ fn a_committed_pot_write_in_another_level_survives_the_parent_abort() {
             game.set_root_dim(lp, Dim::Nether).unwrap();
             let tag = spill::saved_entity(&lp.common.lv.world, pos).unwrap();
             assert_eq!(
-                sunrise_sim::save::item_from_nbt(tag.get("item").unwrap()),
+                sunrise_sim::save::item_from_nbt_as_written(tag.get("item").unwrap()),
                 Some(ItemStack::new("minecraft:stone", 2))
             );
         });
@@ -2452,7 +2452,7 @@ fn dropper_routes_saved_pot_directly_even_with_a_storage_provider() {
                     .unwrap();
                 let saved = spill::saved_entity(&lp.common.lv.world, pot).unwrap();
                 assert_eq!(
-                    sunrise_sim::save::item_from_nbt(saved.get("item").unwrap())
+                    sunrise_sim::save::item_from_nbt_as_written(saved.get("item").unwrap())
                         .unwrap()
                         .count,
                     64

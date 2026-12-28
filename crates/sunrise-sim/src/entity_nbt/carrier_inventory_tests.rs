@@ -147,7 +147,7 @@ fn carrier_inventory_is_adopted_and_saved_from_the_model() {
     pig_base.uuid = [137, 0, 0, 2];
     pig.extra
         .inventory
-        .push(crate::save::item_from_nbt(&stack).unwrap());
+        .push(crate::save::item_from_nbt_as_written(&stack).unwrap());
     let pig_synced = MobSyncedWork::for_mob(&pig, None);
     assert!(
         mob_to_nbt(
