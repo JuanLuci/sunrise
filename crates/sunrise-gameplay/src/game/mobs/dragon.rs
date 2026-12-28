@@ -1535,6 +1535,8 @@ impl crate::game::ServerGame<'_> {
         crystal.time += 1;
         let p = crystal.position;
         self.crystal_block_effects(lp, key);
+        // `Entity.applyEffectsFromBlocks` puts out what is immune to fire.
+        self.put_out_crystal(lp, key);
         if let Some((on_ground, fall_distance)) =
             lp.common.lv.bodies.crystals.get(key).map(|c| c.fall)
             && lp.common.lv.store.base(key).is_some_and(|b| {
@@ -1558,6 +1560,26 @@ impl crate::game::ServerGame<'_> {
             let _ = self.level_set(lp, b, fire);
         }
         Ok(())
+    }
+    /// The fire of the crystal `key` is out: `-Entity.getFireImmuneTicks()`, which is 0.
+    pub fn put_out_crystal(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        if let Some(crystal) = lp.common.lv.bodies.crystals.get_mut(key) {
+            crystal.fire = 0;
+        }
+        if lp
+            .common
+            .lv
+            .store
+            .base(key)
+            .is_some_and(|b| b.fire_ticks != 0)
+            && let Some((mut actor, _)) = self.edit_server(lp).turn_view(key)
+        {
+            actor.set_fire_ticks(0);
+        }
     }
     /// Takes an End crystal out of the store and its body column.
     fn discard_crystal(&mut self, lp: &mut crate::game::server_side::ServerTurn, key: EntityKey) {
@@ -3100,6 +3122,92 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
+    /// The fire and the air of `LivingEntity.baseTick`: the dragon is immune to fire, and one that lives breathes.
+    fn dragon_base_tick(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        let Some(key) = dragon_key(lp) else {
+            return;
+        };
+        let (Some(d), Some(base)) = (dragon_ref(lp), lp.common.lv.store.base(key)) else {
+            return;
+        };
+        let (id, at, velocity, alive) = (base.id.get(), d.position, d.velocity, d.alive());
+        let (fire, air) = (base.fire_ticks, base.synced().air);
+        if fire > 0
+            && let Some((mut actor, _)) = self.edit_server(lp).turn_view(key)
+        {
+            actor.set_fire_ticks(0);
+        }
+        let drowns = alive && self.dragon_eyes_under_water(lp, at);
+        // Nothing changes the full air of a dragon that breathes.
+        if !alive || (!drowns && air == DEFAULT_MAX_AIR && !sunrise_sim::breathing::heard()) {
+            return;
+        }
+        let step = sunrise_sim::breathing::AirStep::generic(
+            air,
+            DEFAULT_MAX_AIR,
+            sunrise_sim::breathing::Breath {
+                can_breathe: !drowns,
+                consume: 1,
+                refill: if drowns { 0 } else { 4 },
+            },
+        );
+        let answer = if sunrise_sim::breathing::heard() {
+            self.ask_dragon_breath(lp, id, step)
+        } else {
+            Some(step.vanilla)
+        };
+        let Some(breath) = answer else {
+            return;
+        };
+        let mut now = air;
+        // `EnderDragon.hurt` takes no harm that is not a player's, so drowning is only its bubbles.
+        let drowning = step.finish(
+            &self.common.loop_context,
+            id,
+            "minecraft:ender_dragon",
+            &mut now,
+            breath,
+        );
+        if now != air {
+            use sunrise_sim::store::classes_generated::EntityC;
+            if let Some(mut synced) = self.edit_server(lp).synced(ServerOccupant::Entity(key))
+                && let Some(mut view) = synced.view::<EntityC>()
+            {
+                let _ = view.set(EntityC::DATA_AIR_SUPPLY_ID, now);
+            }
+        }
+        let at = at.components();
+        if let Some(drowning) = drowning
+            && self.drown_bubbles(lp, at, velocity.components(), drowning.bubbles)
+        {
+            self.lan_entity_event(
+                lp,
+                id as i32,
+                sunrise_gameplay_common::game::combat_common::DROWN_EVENT,
+                at,
+            );
+        }
+    }
+
+    /// Whether the dragon at `at` has its eyes in water that is no bubble column, and cannot breathe there.
+    fn dragon_eyes_under_water(&self, lp: &crate::game::server_side::ServerTurn, at: Vec3) -> bool {
+        // `EntityDimensions.scalable`: the eyes at 0.85 of its height.
+        let eye = at.y + f64::from(8.0_f32 * 0.85_f32);
+        let block = BlockPos::containing(Vec3::new(at.x, eye, at.z));
+        let water = sunrise_items::blocks::Fluid::Water;
+        self.common
+            .fluid_height_of(&lp.common, block.x, block.y, block.z, Some(water))
+            .is_some_and(|(height, _)| f64::from(block.y) + f64::from(height) > eye)
+            && {
+                let state = lp.common.lv.world.block(block.x, block.y, block.z);
+                &*self.common.res.facts().get(state).name != "minecraft:bubble_column"
+            }
+            && !self.items().entity_type_tags.has_flag(
+                "minecraft:ender_dragon",
+                sunrise_items::items::EntityTypeTags::CAN_BREATHE_UNDER_WATER,
+            )
+    }
+
     /// `EnderDragon.aiStep` (and `tickDeath`) for the dragon's own entity tick.
     fn dragon_ai_step(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         // updateDragon runs when the fight dragon ticks or dies, but not with NoAI.
@@ -3116,6 +3224,7 @@ impl crate::game::ServerGame<'_> {
             }
             self.tick_saved_invulnerable_time(lp, id);
         }
+        self.dragon_base_tick(lp);
         let target_dead = dragon_ref(lp)
             .and_then(|d| d.last_hurt_mob)
             .is_some_and(|(id, _)| !self.last_hurt_target_alive(lp, id));
@@ -5197,6 +5306,48 @@ pub(in crate::game) mod tests {
     use super::*;
     #[cfg(test)]
     use sunrise_gameplay_common::game::dragon_common::{dragon_part_index, dragon_part_wire_id};
+
+    /// `EndCrystal.tick` and `LivingEntity.baseTick`: both are immune to fire, a crystal handles its portal in the tick it
+    /// meets it, and a dragon with less than full air gets 4 back a tick.
+    #[test]
+    #[ignore = "daily"]
+    fn a_crystals_and_a_dragons_fire_goes_out_and_a_dragon_breathes() {
+        use crate::game::native_entity_refs::tests::with_resident_game;
+        use sunrise_sim::store::classes_generated::EntityC;
+
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                let at = Vec3::new(4.5, 64.0, 4.5);
+                let mut crystal = Crystal::new(910, at, false, 0);
+                crystal.fire = 90;
+                let key = game.admit_crystal(lp, crystal, [9, 1, 0, 0]).unwrap();
+                game.tick_crystal_body(lp, key).unwrap();
+                assert_eq!(lp.common.lv.bodies.crystals.get(key).unwrap().fire, 0);
+                assert_eq!(lp.common.lv.store.base(key).unwrap().fire_ticks, 0);
+                assert!(game.meets_portal_after_move(lp, key));
+
+                let dragon = Dragon::new(at, 0.0, random_source::fresh_entity_random());
+                let key = game.admit_dragon(lp, dragon, None).unwrap();
+                let set_air = |game: &mut crate::game::ServerGame<'_>,
+                               lp: &mut crate::game::server_side::ServerTurn,
+                               air| {
+                    let mut edit = game.edit_server(lp);
+                    let mut synced = edit.synced(ServerOccupant::Entity(key)).unwrap();
+                    let mut view = synced.view::<EntityC>().unwrap();
+                    let _ = view.set(EntityC::DATA_AIR_SUPPLY_ID, air);
+                };
+                for (air, next) in [(100, 104), (298, 300), (300, 300), (-30, -26)] {
+                    set_air(game, lp, air);
+                    if let Some((mut actor, _)) = game.edit_server(lp).turn_view(key) {
+                        actor.set_fire_ticks(90);
+                    }
+                    game.dragon_base_tick(lp);
+                    let base = lp.common.lv.store.base(key).unwrap();
+                    assert_eq!((base.fire_ticks, base.synced().air), (0, next));
+                }
+            });
+        });
+    }
 
     /// The pinned vanilla 26.3 side is `VanillaTurnOracle`'s `dragon.txt`
     /// (`tools/test_mob_turn_parity.py`, recorded into `.local/witness/26.3/mob_turn/dragon.txt`):

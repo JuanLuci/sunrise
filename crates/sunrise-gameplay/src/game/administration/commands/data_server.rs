@@ -1357,7 +1357,8 @@ impl crate::game::ServerGame<'_> {
                     raw,
                     self.common.res.items(),
                 );
-                crate::game::persist::with_raw(tag, lp.common.lv.store.raw(key))
+                let store = &lp.common.lv.store;
+                crate::game::persist::with_raw_and_base(tag, store.raw(key), store.base(key)?)
             }
             Target::Tnt(id) => {
                 let key =
