@@ -102,6 +102,17 @@ fn each_component_test_reads_its_component() {
             r#"{"minecraft:firework_explosion":{shape:"star"}}"#,
             false,
         ),
+        // A flag its component leaves out is a no.
+        (
+            r#"{"firework_explosion":{"has_trail":false}}"#,
+            r#"{"minecraft:firework_explosion":{shape:"star"}}"#,
+            true,
+        ),
+        (
+            r#"{"written_book_content":{"resolved":false}}"#,
+            r#"{"minecraft:written_book_content":{title:"T",author:"A"}}"#,
+            true,
+        ),
         (
             r#"{"writable_book_content":{"pages":{"contains":["b"]}}}"#,
             r#"{"minecraft:writable_book_content":{pages:["a",{raw:"b"}]}}"#,
