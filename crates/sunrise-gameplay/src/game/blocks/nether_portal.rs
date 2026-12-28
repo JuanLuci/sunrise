@@ -2084,7 +2084,7 @@ impl crate::game::ServerGame<'_> {
                 .set_inside(portal, pos, delay);
         }
     }
-    /// The portal blocks an entity's box meets along its `moves` (`Entity.checkInsideBlocks`), in the walk's order:
+    /// The portal blocks an entity's box meets along its `moves`, in the walk's order:
     /// the first that crosses levels, which sets the entry, and every End gateway, as each takes its
     /// own cooldown; a kind that never `crosses_levels` meets only End gateways.
     pub(in crate::game::server_side) fn swept_portals(
@@ -2716,7 +2716,7 @@ pub mod tests {
         assert_eq!(state.cooldown, expected - 1);
     }
 
-    /// In the ground `AbstractArrow.tick` ends before `Entity.baseTick`.
+    /// An arrow's tick in the ground ends before the base tick.
     #[cfg(test)]
     #[test]
     #[ignore = "daily"]
