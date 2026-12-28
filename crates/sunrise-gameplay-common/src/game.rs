@@ -1475,7 +1475,17 @@ pub use condition_reload_state::PreparedWorldReload;
 
 impl WorldTables {
     /// The registries [`WorldTables::pack_tags`] holds.
-    pub const PACK_TAG_REGISTRIES: [&'static str; 2] = ["worldgen/biome", "worldgen/structure"];
+    pub const PACK_TAG_REGISTRIES: [&'static str; 8] = [
+        "worldgen/biome",
+        "worldgen/structure",
+        // The registries whose tags an item predicate names.
+        "attribute",
+        "jukebox_song",
+        "potion",
+        "trim_material",
+        "trim_pattern",
+        "villager_type",
+    ];
 
     /// The level's tag generation (vanilla's `RegistryAccess` tags as `DamageSources` and `MobWorld` read them).
     pub fn tag_generation(&self) -> &Arc<sunrise_game_data::tags::TagGeneration> {

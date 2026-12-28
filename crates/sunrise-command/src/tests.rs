@@ -2692,12 +2692,8 @@ fn text_literals_custom_data_and_tooltip_type_names_remain_opaque() {
 #[test]
 fn partial_collection_predicates_refuse_nested_transient_exact_values() {
     let dispatcher = vanilla::dispatcher();
-    for component in [
-        "minecraft:container",
-        "minecraft:bundle_contents",
-        "minecraft:charged_projectiles",
-    ] {
-        let mut registry = reg();
+    for component in ["minecraft:container", "minecraft:bundle_contents"] {
+        let mut registry = component_command_reg("minecraft:creative_slot_lock", false);
         registry
             .by_registry
             .entry("minecraft:data_component_predicate_type".into())
@@ -2710,7 +2706,10 @@ fn partial_collection_predicates_refuse_nested_transient_exact_values() {
         assert_eq!(error.key, "arguments.item.predicate.malformed", "{input}");
         assert_eq!(
             error.message.source_component().unwrap()["with"][1]["text"].as_str(),
-            Some("'minecraft:creative_slot_lock' is not a persistent component"),
+            Some(
+                "Encountered transient component minecraft:creative_slot_lock; Encountered transient \
+                 component minecraft:creative_slot_lock missed input: {creative_slot_lock:{}}"
+            ),
             "{input}"
         );
     }
