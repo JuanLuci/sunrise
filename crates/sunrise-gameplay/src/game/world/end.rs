@@ -17,13 +17,13 @@ use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_items::items::ItemStack;
 use sunrise_level::containers::BlockEntity;
 #[cfg(test)]
+use sunrise_sim::end_gateway::GatewayContact;
+#[cfg(test)]
 use sunrise_sim::projectiles::Projectile;
 use sunrise_sim::store::{
     base::RemovalReason, classes_generated::EyeOfEnderC, entity_store::SyncBits, family::Family,
     key::EntityKey, occupant::ServerOccupant,
 };
-#[cfg(test)]
-use sunrise_sim::end_gateway::GatewayContact;
 use sunrise_sim::{mobs::Who, projectiles::ProjectileKind, world_spawn::PlayerSpawnFinder};
 
 /// The live key and family of entity `id` in the level in place.

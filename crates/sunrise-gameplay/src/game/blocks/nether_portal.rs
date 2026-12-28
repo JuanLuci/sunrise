@@ -14,7 +14,7 @@ use crate::game::{server_side::levels::LevelId, state_seam::LevelWrite};
 use mod_api::{__private::entity_types, EntityId};
 use std::collections::BTreeSet;
 use sunrise_core::{
-    geometry::{Aabb, Axis, Vec3},
+    geometry::{Aabb, Axis, SweepCursor, Vec3},
     position::BlockPos,
 };
 use sunrise_gameplay::teleport_transition::{TeleportMotion, Transition, cart_known_movement_with};
@@ -24,6 +24,7 @@ use sunrise_gameplay_common::game::entity::Entity as _;
 use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_level::fast_hash::{FxHashMap, FxHashSet};
 use sunrise_level::world::{EntityReadGen, LoadedEntityChunk};
+use sunrise_sim::end_gateway::GatewayContact;
 use sunrise_sim::mobs::{Species, spawn_rules};
 use sunrise_sim::nether_portal::{ENTITY_DELAY, PLAYER_DELAY, PortalBlock, PortalState};
 use sunrise_sim::store::{
@@ -1852,7 +1853,7 @@ impl crate::game::ServerGame<'_> {
         }
         // Only the entities in entity-ticking chunks move, so only they can have swept into a portal.
         let entity_ticking = self.entity_ticking_area(lp);
-        let mut inside: Vec<(u32, PortalBlock, BlockPos, i32)> = Vec::new();
+        let mut inside: Vec<(u32, PortalBlock, GatewayContact, i32)> = Vec::new();
         let (game, turn): (&Self, &crate::game::server_side::ServerTurn) = (&*self, &*lp);
         for (key, base) in turn.common.lv.store.iter_live_bases() {
             let Some(family) = family_of(base) else {
@@ -1891,20 +1892,26 @@ impl crate::game::ServerGame<'_> {
                 continue;
             };
             // The first portal block its box swept through since the start of its tick.
-            let from =
-                from.unwrap_or_else(|| game.server.portals.before.get(&id).copied().unwrap_or(to));
-            if let Some((portal, pos)) =
-                game.swept_portal(turn, from, to, size, crosses_levels, &mut portal_sections)
-            {
-                inside.push((id, portal, pos, game.dimension_changing_delay(turn, id)));
+            let from = if family == Family::Cart && !game.minecart_improvements() {
+                // `AbstractMinecart.applyEffectsFromBlocks`: only the blocks where it stopped.
+                to
+            } else {
+                from.unwrap_or_else(|| game.server.portals.before.get(&id).copied().unwrap_or(to))
+            };
+            let met =
+                game.swept_portals(turn, from, to, size, crosses_levels, &mut portal_sections);
+            if !met.is_empty() {
+                let delay = game.dimension_changing_delay(turn, id);
+                inside.extend(met.into_iter().map(|(portal, at)| (id, portal, at, delay)));
             }
         }
         lp.common.lv.portal_sections = portal_sections;
-        for (id, portal, pos, delay) in inside {
+        for (id, portal, contact, delay) in inside {
+            let pos = contact.gateway;
             if portal == PortalBlock::Gateway {
                 self.pearl_owner_in_gateway(lp, id, pos);
                 // One entity at a time: the gateway cools down for 40 ticks.
-                if !self.gateway_enter(lp, [pos.x, pos.y, pos.z]) {
+                if !self.gateway_enter(lp, contact) {
                     continue;
                 }
             }
@@ -1916,9 +1923,10 @@ impl crate::game::ServerGame<'_> {
                 .set_inside(portal, pos, delay);
         }
     }
-    /// The first portal block an entity box swept through (`Entity.checkInsideBlocks`,
-    /// whose first portal sets the entry); a kind that never `crosses_levels` meets only End gateways.
-    pub(in crate::game::server_side) fn swept_portal(
+    /// The portal blocks an entity box swept through, in the walk's order (`Entity.checkInsideBlocks`):
+    /// the first that crosses levels, which sets the entry, and every End gateway, as each takes its
+    /// own cooldown; a kind that never `crosses_levels` meets only End gateways.
+    pub(in crate::game::server_side) fn swept_portals(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         from: Vec3,
@@ -1926,7 +1934,7 @@ impl crate::game::ServerGame<'_> {
         (width, height): (f32, f32),
         crosses_levels: bool,
         portal_sections: &mut sunrise_sim::portal_sections::PortalSections,
-    ) -> Option<(PortalBlock, BlockPos)> {
+    ) -> Vec<(PortalBlock, GatewayContact)> {
         let half = f64::from(width) / 2.0;
         let bounds = sunrise_core::geometry::Aabb::new(
             Vec3::new(to.x - half, to.y, to.z - half),
@@ -1941,28 +1949,31 @@ impl crate::game::ServerGame<'_> {
         let reach = bounds
             .union_bounds(bounds.move_by(from.subtract(to)))
             .inflate(Vec3::new(1.0, 1.0, 1.0));
+        let mut found = Vec::new();
         if !self.may_hold_portal(lp, reach, portal_sections) {
-            return None;
+            return found;
         }
-        let mut found = None;
-        let _ = sunrise_core::geometry::sweep_intersected_blocks(
-            from,
-            to,
-            bounds,
-            1_000_000,
-            |p, _| {
-                let state = lp.common.lv.world.block(p.x, p.y, p.z);
-                let crossing = self.common.res.behaviours().portal_axis(state).is_some()
+        let Ok(mut cells) = SweepCursor::new(from, to, bounds, Some(1_000_000)) else {
+            return found;
+        };
+        let mut crossed = !crosses_levels;
+        while let Some(Ok((p, _))) = cells.next() {
+            let state = lp.common.lv.world.block(p.x, p.y, p.z);
+            let portal = if self.is_end_gateway(state) {
+                PortalBlock::Gateway
+            } else if !crossed
+                && (self.common.res.behaviours().portal_axis(state).is_some()
                     || (self.is_end_portal(state)
-                        && touches_end_portal(from, to, width, height, p));
-                if crosses_levels && crossing {
-                    found = Some((PortalBlock::Dimension, p));
-                } else if self.is_end_gateway(state) {
-                    found = Some((PortalBlock::Gateway, p));
-                }
-                found.is_none()
-            },
-        );
+                        && touches_end_portal(from, to, width, height, p)))
+            {
+                crossed = true;
+                PortalBlock::Dimension
+            } else {
+                continue;
+            };
+            let event = cells.box_end();
+            found.push((portal, GatewayContact { gateway: p, event }));
+        }
         found
     }
     /// Whether a section `reach` touches has a portal state in its palette: without one, no block there is a portal. Palette answers are
@@ -2483,14 +2494,14 @@ impl crate::game::ServerGame<'_> {
             .base(key)
             .map(|base| (base.id, base.position()))?;
         let mut sections = std::mem::take(&mut lp.common.lv.portal_sections);
-        let swept = self.swept_portal(lp, f.previous, at, (0.98, 0.98), true, &mut sections);
+        let swept = self.swept_portals(lp, f.previous, at, (0.98, 0.98), true, &mut sections);
         lp.common.lv.portal_sections = sections;
         let delay = self.dimension_changing_delay(lp, id.get());
         let usable = !is_passenger(lp, id.get());
-        if let Some((portal, pos)) = swept.filter(|_| usable)
-            && (portal != PortalBlock::Gateway || self.gateway_enter(lp, [pos.x, pos.y, pos.z]))
-        {
-            f.portal.set_inside(portal, pos, delay);
+        for (portal, contact) in swept.into_iter().filter(|_| usable) {
+            if portal != PortalBlock::Gateway || self.gateway_enter(lp, contact) {
+                f.portal.set_inside(portal, contact.gateway, delay);
+            }
         }
         let portal = f.portal.process.map(|process| process.portal);
         let entry = f.portal.handle(usable, 0, delay)?;
