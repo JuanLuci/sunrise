@@ -1,0 +1,41 @@
+name: ci-verde2
+'on':
+  push:
+    branches:
+    - ci-verde2
+jobs:
+  tests-no-extras:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      SUNRISE_TELEMETRY_URL: 'off'
+      CARGO_INCREMENTAL: 0
+      VK_ICD_FILENAMES: /nonexistent/no-vulkan-in-verify.json
+      VK_DRIVER_FILES: /nonexistent/no-vulkan-in-verify.json
+      WGPU_BACKEND: vulkan
+      SUNRISE_GPU_TESTS_REQUIRE_ADAPTER: '1'
+      RUNNER_KIND: github
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - run: mkdir -p target
+    - name: Install Rust toolchain and the runner image's packages
+      env:
+        HOSTED: 'true'
+        DYNA: 'false'
+      run: "if [ \"$HOSTED\" = true ]; then\n  sudo apt-get update && sudo apt-get install -y --no-install-recommends $(grep -v '^#' tools/ci/runner-packages.txt)\nelif [ \"$DYNA\" = true ]; then\n  if [ ! -x \"$CARGO_HOME/bin/rustup\" ]; then\n    curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal\n  fi\n  export PATH=\"$CARGO_HOME/bin:$PATH\"\nfi\nbash tools/ci/rustup_install.sh --profile minimal --component rustfmt --component clippy\n"
+      if: ${{ !cancelled() }}
+    - name: Choose build parallelism
+      run: "case \"$RUNNER_KIND\" in\n  dyna) jobs=\"-j$(python3 tools/ci/cargo_jobs.py --job-mib 4096)\" ;;\n  boat) jobs=-j4 ;;\n  *) jobs= ;;\nesac\necho \"JOBS=$jobs\" | tee -a \"$GITHUB_ENV\"\n"
+      if: ${{ !cancelled() }}
+    - name: Cap build parallelism to the runner
+      run: python3 tools/ci/cargo_jobs.py --job-mib 3072 --cap
+      if: ${{ !cancelled() }}
+    - name: Test the builds without Sunrise's extras
+      id: no-extras-tests
+      run: "# Through verify's wrapper: its network guard, hung-test kill, and unit-tier timing guard.\ncc -shared -fPIC -O2 -Wall -Wextra -Werror tools/ci/network_guard.c -o target/network_guard.so\nunit=\"python3 tools/ci/run_test_binaries.py --jobs 3 --time-limits 2,5 --network-guard target/network_guard.so --no-data-skips\"\ncrates=\"-p sunrise-client -p sunrise-client-render -p sunrise-client-gameplay -p sunrise-mod-host -p sunrise-command -p sunrise-gameplay\"\ndesktop=\"--no-default-features --features sunrise-client/client,sunrise-client/audio,sunrise-mod-host/client,sunrise-mod-host/audio,sunrise-client-gameplay/client\"\n$unit -- cargo test $JOBS --profile test $crates $desktop --lib -- extras every_server_build\n$unit -- cargo test $JOBS --profile test -p sunrise-client-render --test vanilla_settings --test own_store_files\n$unit -- cargo test $JOBS --profile test -p sunrise-client -p sunrise-mod-host -p sunrise-command -p sunrise-gameplay \\\n  --no-default-features --lib -- extras every_server_build\n"
+      if: ${{ !cancelled() }}
