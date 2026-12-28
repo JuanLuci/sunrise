@@ -1,5 +1,7 @@
-//! Snapshot position-owned loot with clone's selected block entities.
+//! Snapshot what the level keeps beside clone's selected block entities.
 use sunrise_core::nbt::Tag;
+use sunrise_gameplay_common::game::block_items::BlockItemsGameExt1 as _;
+use sunrise_gameplay_common::hoppers::HopperState;
 use sunrise_level::containers::BlockEntity;
 use sunrise_sim::save::PendingContainerLoot;
 
@@ -7,6 +9,8 @@ pub(in crate::game) struct CloneBlockPayload {
     entity: Option<BlockEntity>,
     name: Option<Tag>,
     pending: Option<PendingContainerLoot>,
+    lock: Option<Tag>,
+    hopper: Option<HopperState>,
 }
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn clone_block_payload(
@@ -18,6 +22,10 @@ impl crate::game::ServerGame<'_> {
             entity: lp.common.lv.world.block_entities.get(&key).cloned(),
             name: lp.common.lv.world.block_names.get(&key).cloned(),
             pending: lp.common.lv.world.block_entity_extras(key).pending_loot,
+            lock: lp.common.lv.world.block_lock(key).cloned(),
+            // The clone is a new block entity: it has the cooldown, not the time of the last tick.
+            hopper: (lp.lv.hoppers.get(&key))
+                .map(|hopper| HopperState::with_cooldown(hopper.cooldown)),
         }
     }
     /// Replacements discard the previous marker before removal can access it.
@@ -50,6 +58,21 @@ impl crate::game::ServerGame<'_> {
                     .pending_loot
                     .extend(payload.pending.map(|pending| (key, pending)));
             });
+            if payload.lock.is_some() || lp.common.lv.world.block_lock(key).is_some() {
+                let mut loaded = self.saved_block_entity(lp, key, false);
+                if let Some(Tag::Compound(map)) = &mut loaded
+                    && let Some(lock) = payload.lock
+                {
+                    map.insert("lock".into(), lock);
+                }
+                if let Some(loaded) = loaded {
+                    lp.common.lv.world.set_block_lock(key, &loaded);
+                }
+            }
+            match payload.hopper {
+                Some(hopper) => lp.lv.hoppers.insert(key, hopper),
+                None => lp.lv.hoppers.remove(&key),
+            };
             self.notify_block_entity_load_additional(lp, key);
         }
     }
