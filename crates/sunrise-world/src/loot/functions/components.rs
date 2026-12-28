@@ -579,12 +579,10 @@ pub(super) fn apply<I: LootItems>(
                 entry.insert("slot".into(), Tag::String(slot.into()));
                 entries.push(Tag::Compound(entry));
             }
-            let mut content = Compound::new();
-            content.insert("modifiers".into(), Tag::List(entries));
             put_component(
                 items.edit(&mut stack),
                 ATTRIBUTE_MODIFIERS,
-                Some(Tag::Compound(content)),
+                Some(Tag::List(entries)),
             );
         }
         FunctionBody::SetInstrument { options } => {

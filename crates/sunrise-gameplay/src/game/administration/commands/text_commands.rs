@@ -123,24 +123,58 @@ impl crate::game::ServerGame<'_> {
         if let Some(message) = invalid_selector(&value, &self.common.ui.registries) {
             return Err(err("argument.component.invalid", &[&message]));
         }
-        self.resolve_text_component(lp, &value)
+        self.resolve_text_component(lp, &value, None)
     }
-    /// A decoded component with each selector, nbt and score content replaced by its resolved text.
+    /// `line` as a loot function writes it for `target`: resolved from that entity's place, with a game master's rights.
+    pub(in crate::game) fn resolve_text_as(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target: Target,
+        line: &Value,
+    ) -> R<Value> {
+        let Some(pos) = self.target_position(lp, target) else {
+            return Ok(line.clone());
+        };
+        let here = self.installed_level_id(lp);
+        let source = super::execute::Source {
+            entity: Some(target),
+            pos,
+            rot: self.target_rotation(lp, target),
+            eyes: false,
+            silent: true,
+            store: None,
+            level: here,
+            origin: here,
+            origin_player: false,
+            native_output: None,
+            teleport_level: None,
+            block: None,
+            cart: None,
+        };
+        self.with_command_source(source, |game| {
+            game.with_source_permission(2, |game| {
+                game.resolve_text_component(lp, line, Some(target))
+            })
+        })
+        .map(|text| text.component())
+    }
+    /// A decoded component with each selector, nbt and score content replaced by its resolved text. A score's `*` is `scored`, else the player the command runs for.
     fn resolve_text_component(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         value: &Value,
+        scored: Option<Target>,
     ) -> R<Text> {
         let mut contents = Vec::new();
         collect_contents(value, &mut contents);
         let mut resolved: Vec<(Map<String, Value>, Text)> = Vec::new();
         for o in contents {
             let t = if selector_source(&o).is_some() {
-                self.resolve_selector_component(lp, &o)?
+                self.resolve_selector_component(lp, &o, scored)?
             } else if o.contains_key("score") {
-                self.resolve_score_component(lp, &o)?
+                self.resolve_score_component(lp, &o, scored)?
             } else {
-                self.resolve_nbt_component(lp, &o)?
+                self.resolve_nbt_component(lp, &o, scored)?
             };
             resolved.push((o, t));
         }
@@ -176,9 +210,10 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         o: &Map<String, Value>,
         default: Text,
+        scored: Option<Target>,
     ) -> R<Text> {
         match o.get("separator") {
-            Some(separator) => self.resolve_text_component(lp, separator),
+            Some(separator) => self.resolve_text_component(lp, separator, scored),
             None => Ok(default),
         }
     }
@@ -187,8 +222,9 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         o: &Map<String, Value>,
+        scored: Option<Target>,
     ) -> R<Text> {
-        let separator = self.resolve_separator(lp, o, Text::colored(", ", GRAY))?;
+        let separator = self.resolve_separator(lp, o, Text::colored(", ", GRAY), scored)?;
         let raw = selector_source(o).unwrap_or_default();
         let mut reader = sunrise_command::Reader::new(raw);
         let entities = sunrise_command::args::ArgType::Entity {
@@ -202,11 +238,12 @@ impl crate::game::ServerGame<'_> {
         let names = found.into_iter().map(|t| self.target_name(lp, t)).collect();
         Ok(format_list(names, &separator))
     }
-    /// The text of a `score` component (ScoreContents.resolve): the named holder's score, `*` being the player the command runs for.
+    /// The text of a `score` component (ScoreContents.resolve): the named holder's score, `*` being `scored` or the player the command runs for.
     pub(in crate::game::server_side) fn resolve_score_component(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         o: &serde_json::Map<String, serde_json::Value>,
+        scored: Option<Target>,
     ) -> R<Text> {
         let score = o.get("score");
         let field = |k: &str| score.and_then(|s| s.get(k)).and_then(|v| v.as_str());
@@ -233,7 +270,10 @@ impl crate::game::ServerGame<'_> {
             }
         }
         if holder == "*" {
-            holder = self.acting_player_name(lp).to_owned();
+            holder = match scored {
+                Some(target) => self.holder_name(lp, target).unwrap_or(holder),
+                None => self.acting_player_name(lp).to_owned(),
+            };
         }
         let board = &self.common.score.board;
         let (Some(objective), Some(score)) =
@@ -254,6 +294,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         o: &serde_json::Map<String, serde_json::Value>,
+        scored: Option<Target>,
     ) -> R<Text> {
         use sunrise_core::nbt::Tag;
         let path = o.get("nbt").and_then(|v| v.as_str()).unwrap_or("");
@@ -292,7 +333,7 @@ impl crate::game::ServerGame<'_> {
         let Ok(compiled) = sunrise_game_data::nbt_path::NbtPath::parse(path) else {
             return Ok(Text::empty());
         };
-        let separator = self.resolve_separator(lp, o, Text::literal(", "))?;
+        let separator = self.resolve_separator(lp, o, Text::literal(", "), scored)?;
         let plain = o.get("plain").and_then(|v| v.as_bool()) == Some(true);
         let interpret = o.get("interpret").and_then(|v| v.as_bool()) == Some(true);
         let mut out = Text::empty();
