@@ -1674,8 +1674,8 @@ impl crate::game::ServerGame<'_> {
                         &[self.pack_link(&name, true)],
                     ),
                 );
-                self.apply_pack_change(lp, &selected)?;
-                Ok(self.server.fns.0.enabled.len() as i32)
+                self.tell_refused_reload(lp, |game, lp| game.apply_pack_change(lp, &selected));
+                Ok(selected.len() as i32)
             }
             _ => {
                 let name = name.unwrap_or_default();
@@ -1704,8 +1704,8 @@ impl crate::game::ServerGame<'_> {
                         &[self.pack_link(&name, true)],
                     ),
                 );
-                self.apply_pack_change(lp, &selected)?;
-                Ok(self.server.fns.0.enabled.len() as i32)
+                self.tell_refused_reload(lp, |game, lp| game.apply_pack_change(lp, &selected));
+                Ok(selected.len() as i32)
             }
         }
     }
@@ -1766,9 +1766,27 @@ impl crate::game::ServerGame<'_> {
         Ok(())
     }
 
+    /// The command counts as done whatever its reload comes to: a refused one is only told.
+    pub(in crate::game) fn tell_refused_reload(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        reload: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R<()>,
+    ) {
+        if let Err(error) = reload(self, lp) {
+            self.command_failure(lp, error.message);
+        }
+    }
+
     fn reload_failure(error: ReloadStageError) -> sunrise_command::CommandError {
         let diagnostic = error.diagnostic();
         log::warn!("Sunrise: {diagnostic}");
+        // The log has the whole reason; a chat line that is too long is not shown at all.
+        const TOLD: usize = 2000;
+        let mut diagnostic = diagnostic;
+        if let Some((end, _)) = diagnostic.char_indices().nth(TOLD) {
+            diagnostic.truncate(end);
+            diagnostic.push_str("...");
+        }
         sunrise_command::CommandError::new(
             Text::translate("commands.reload.failure", &[])
                 .append(Text::literal(format!("\n{diagnostic}"))),
