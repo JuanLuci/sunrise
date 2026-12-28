@@ -11,7 +11,8 @@ use sunrise_client::{
     items::{ItemStack, Items},
     menu::{Env, Input, Kind, Menu},
     merchant::{
-        self, Event, ItemCost, MerchantOffer, Session, TradeContext, TradeEnv, Trader, Trades,
+        self, DetachedLoot, Event, ItemCost, MerchantOffer, Session, TradeContext, TradeEnv,
+        Trader, Trades,
     },
     random_sequences::RandomSequences,
 };
@@ -128,12 +129,12 @@ impl World<'_> {
         let Some(sequence) = self.trades.sequence(set) else {
             return;
         };
+        let loot = DetachedLoot::new(self.items, self.trades, origin).expect("the trades bind");
         let ctx = TradeContext {
             items: self.items,
             enchantments: self.enchantments,
             variant,
-            origin,
-            maps: None,
+            loot: &loot,
         };
         let random = self.sequences.get(&sequence, self.seed);
         offers.extend(self.trades.offers_from_set(&ctx, set, random));
@@ -425,10 +426,11 @@ pub fn main() -> sunrise_client::Result<()> {
                 writeln!(out, "{name} canon {}", canon_str(&Tag::Compound(kept)))?;
             }
             "trade" => {
+                let loot = DetachedLoot::new(&items, &trades, [0.0; 3])?;
                 let env_trade = TradeEnv {
                     trades: &trades,
                     enchantments: &enchantments,
-                    maps: None,
+                    loot: &loot,
                 };
                 let env = Env {
                     crafting_remainder: None,
