@@ -2394,7 +2394,6 @@ fn incoming_component(id: &str, value: &Tag) -> Option<Tag> {
         // Free data, and texts, books and stacks that their own readers decode.
         (
             "custom_data"
-            | "custom_name"
             | "written_book_content"
             | "writable_book_content"
             | "bundle_contents"
@@ -2412,7 +2411,8 @@ fn incoming_component(id: &str, value: &Tag) -> Option<Tag> {
             | "dyed_color"
             | "ominous_bottle_amplifier",
             Tag::Int(_),
-        ) => true,
+        )
+        | ("custom_name", Tag::String(_)) => true,
         ("enchantments" | "stored_enchantments", Tag::Compound(levels)) => levels
             .iter()
             .all(|(id, level)| matches!(level, Tag::Int(_)) && id.0.contains(&u16::from(b':'))),
