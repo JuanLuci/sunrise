@@ -193,6 +193,18 @@ pub(in crate::game::server_side) fn with_raw(modelled: Tag, raw: Option<&Tag>) -
 }
 /// The orb saves ticked Fire, stored Air, and live NoGravity over the loaded compound.
 pub const ORB_LIVE: &[&str] = &["Fire", "Air", "NoGravity"];
+/// [`with_raw`] for a body whose `Fire` and `Air` only its base has.
+pub(in crate::game::server_side) fn with_raw_and_base(
+    mut modelled: Tag,
+    raw: Option<&Tag>,
+    base: &EntityBase,
+) -> Tag {
+    if let Tag::Compound(fields) = &mut modelled {
+        fields.insert("Fire".into(), Tag::Short(base.fire_ticks as i16));
+        fields.insert("Air".into(), Tag::Short(base.synced().air as i16));
+    }
+    with_raw_over(modelled, raw, &["Fire", "Air"])
+}
 /// [`with_raw`] for a writer that simulates some of the fields Sunrise
 /// otherwise invents: the keys in `live` keep the writer's value.
 pub fn with_raw_over(mut modelled: Tag, raw: Option<&Tag>, live: &[&str]) -> Tag {
@@ -2243,15 +2255,6 @@ impl crate::game::ServerGame<'_> {
             .get(&anon_key(kind, p))
             .map(|(_, raw)| raw)
     }
-    /// `Entity.applyEffectsFromBlocks` on a fire-immune entity that is not
-    /// burning (`EndCrystal.tick`): the loaded `Fire` is reset to
-    /// `-getFireImmuneTicks()`, which is 0.
-    pub fn clear_crystal_fire(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        for (_, crystal) in lp.common.lv.bodies.crystals.iter_mut() {
-            crystal.fire = 0;
-        }
-    }
-
     pub fn crystal_nbt(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -2720,12 +2723,13 @@ impl crate::game::ServerGame<'_> {
             }
             Family::Dragon => {
                 let anon = anon_raw(&lp.common.lv.persist, "minecraft:ender_dragon", at);
-                with_raw(
+                with_raw_and_base(
                     bodies
                         .dragons
                         .get(key)?
                         .to_nbt(uuid, anon.as_ref(), self.common.res.items()),
                     raw,
+                    base,
                 )
             }
             Family::Other => self.other_tag(lp, bodies.others.get(key)?, uuid, with_id),
