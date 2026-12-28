@@ -4844,6 +4844,9 @@ mod camel_inherited_saved_tests;
 #[cfg(test)]
 mod equine_temper_preservation_tests;
 
+#[cfg(test)]
+mod chested_items_tests;
+
 /// Leaf `FamilyCodec` bodies for the families whose fields this file owns: each reads and writes only its `OWNS` keys.
 mod leaf_codecs {
     use super::{
