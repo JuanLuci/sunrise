@@ -1,4 +1,4 @@
-//! The `~` tests of an item predicate argument: what their codecs refuse, in vanilla's words.
+//! The `~` tests of an item predicate argument: what their codecs read, and what they refuse in vanilla's words.
 use super::args::{Registries, parse_identifier};
 use super::codec::{get, no_key, not_list, not_map, snbt};
 use super::component::identifier;
@@ -8,63 +8,100 @@ use sunrise_core::java_number::double_to_string;
 use sunrise_core::nbt::{Compound, Tag, numeric_int};
 use sunrise_world::datafix::dynamic::as_number;
 
-/// A codec error; `partial` when the codec still decoded something, so an either keeps this error alone.
-struct Refusal {
-    message: String,
-    partial: bool,
+/// A codec error; `partial` is what the codec still decoded, with which an either keeps this error alone.
+pub(super) struct Refusal {
+    pub message: String,
+    pub partial: Option<Tag>,
 }
-type Check = Result<(), Refusal>;
-type Test<'a> = &'a dyn Fn(&Tag) -> Check;
+/// The value as its codec writes it back.
+pub(super) type Check = Result<Tag, Refusal>;
+pub(super) type Test<'a> = &'a dyn Fn(&Tag) -> Check;
 
-fn refuse(message: impl Into<String>) -> Check {
+pub(super) fn refuse(message: impl Into<String>) -> Check {
     Err(Refusal {
         message: message.into(),
-        partial: false,
+        partial: None,
     })
 }
 
-fn partial(message: impl Into<String>) -> Check {
+pub(super) fn partial(message: impl Into<String>, read: Tag) -> Check {
     Err(Refusal {
         message: message.into(),
-        partial: true,
+        partial: Some(read),
     })
 }
 
-fn either(first: Check, second: impl FnOnce() -> Check) -> Check {
-    let Err(first) = first else { return Ok(()) };
-    let Err(second) = second() else {
-        return Ok(());
+/// What a check read, whole or in part, and its error.
+pub(super) fn parts(check: Check) -> (Option<Tag>, Option<String>) {
+    match check {
+        Ok(value) => (Some(value), None),
+        Err(error) => (error.partial, Some(error.message)),
+    }
+}
+
+pub(super) fn either(first: Check, second: impl FnOnce() -> Check) -> Check {
+    let first = match first {
+        Ok(value) => return Ok(value),
+        Err(error) => error,
     };
-    if first.partial {
+    let second = match second() {
+        Ok(value) => return Ok(value),
+        Err(error) => error,
+    };
+    if first.partial.is_some() {
         return Err(first);
     }
-    if second.partial {
+    if second.partial.is_some() {
         return Err(second);
     }
     refuse(super::codec::either(first.message, second.message))
 }
 
-/// The errors of a record or a list, the last one first.
-fn all(errors: Vec<String>) -> Check {
+/// The errors of a record or a list, the last one first, with what was read of it.
+pub(super) fn all(errors: Vec<String>, read: Tag) -> Check {
     if errors.is_empty() {
-        return Ok(());
+        return Ok(read);
     }
-    partial(errors.into_iter().rev().collect::<Vec<_>>().join("; "))
+    let message = errors.into_iter().rev().collect::<Vec<_>>().join("; ");
+    partial(message, read)
 }
 
-fn record(t: &Tag, required: bool, fields: &[(&str, Test)]) -> Check {
+/// The tests whose own value is written even when it asks for nothing.
+const WRITTEN_EMPTY: [&str; 5] = ["effects", "items", "explosions", "pages", "modifiers"];
+
+/// A record: with `required`, a field that is absent or unreadable leaves nothing of it.
+pub(super) fn record(t: &Tag, required: bool, fields: &[(&str, Test)]) -> Check {
     let Tag::Compound(map) = t else {
         return refuse(not_map(t));
     };
     let mut errors = Vec::new();
+    let mut read = Compound::new();
+    let mut whole = true;
     for (name, test) in fields {
         match get(map, name) {
-            Some(value) => errors.extend(test(value).err().map(|error| error.message)),
-            None if required => errors.push(no_key(name, t)),
+            Some(value) => {
+                let (value, error) = parts(test(value));
+                errors.extend(error);
+                let empty = matches!(&value, Some(Tag::Compound(c)) if c.is_empty());
+                match value {
+                    Some(value) if !empty || required || WRITTEN_EMPTY.contains(name) => {
+                        read.insert((*name).into(), value);
+                    }
+                    Some(_) => {}
+                    None => whole = false,
+                }
+            }
+            None if required => {
+                errors.push(no_key(name, t));
+                whole = false;
+            }
             None => {}
         }
     }
-    all(errors)
+    match all(errors, Tag::Compound(read)) {
+        Err(error) if required && !whole => refuse(error.message),
+        check => check,
+    }
 }
 
 /// The elements of a list or a number array.
@@ -78,120 +115,191 @@ fn elements(t: &Tag) -> Option<Cow<'_, [Tag]>> {
     })
 }
 
-fn list(t: &Tag, test: Test) -> Check {
+pub(super) fn list(t: &Tag, test: Test) -> Check {
     let Some(values) = elements(t) else {
         return refuse(not_list(t));
     };
-    let errors = values.iter().filter_map(|value| test(value).err());
-    all(errors.map(|error| error.message).collect())
+    let mut errors = Vec::new();
+    let mut read = Vec::with_capacity(values.len());
+    for value in values.iter() {
+        let (value, error) = parts(test(value));
+        read.extend(value);
+        errors.extend(error);
+    }
+    all(errors, Tag::List(read))
 }
 
 pub(super) fn is_list(t: &Tag) -> bool {
     elements(t).is_some()
 }
 
+/// The errors of a map's entry, and its key and value when both were read.
+pub(super) type Entry = (Vec<String>, Option<(String, Tag)>);
+
+/// The entry `id` with the value its codec read.
+pub(super) fn entry(id: String, check: Check) -> Entry {
+    let (value, error) = parts(check);
+    (error.into_iter().collect(), value.map(|value| (id, value)))
+}
+
 /// A map read by key: each entry's errors, the last entry first, then the entries that were left out.
-fn entries(t: &Tag, test: &dyn Fn(&str, &Tag) -> Vec<String>) -> Check {
+pub(super) fn entries(t: &Tag, test: &dyn Fn(&str, &Tag) -> Entry) -> Check {
     let Tag::Compound(map) = t else {
         return refuse(not_map(t));
     };
     let mut errors = Vec::new();
     let mut missed = Compound::new();
+    let mut read = Compound::new();
     for (key, value) in map {
-        let found = test(&key.to_string_lossy(), value);
+        let (found, entry) = test(&key.to_string_lossy(), value);
+        if let Some((id, value)) = entry {
+            read.insert(id.as_str().into(), value);
+        }
         if !found.is_empty() {
             errors.splice(0..0, found);
             missed.insert(key.clone(), value.clone());
         }
     }
+    let read = Tag::Compound(read);
     if errors.is_empty() {
-        return Ok(());
+        return Ok(read);
     }
     let missed = snbt(&Tag::Compound(missed));
-    partial(format!("{} missed input: {missed}", errors.join("; ")))
+    partial(
+        format!("{} missed input: {missed}", errors.join("; ")),
+        read,
+    )
 }
 
-fn number(t: &Tag) -> Check {
+pub(super) fn number(t: &Tag) -> Check {
     match as_number(t) {
-        Some(_) => Ok(()),
+        Some(_) => Ok(t.clone()),
         None => refuse("Not a number"),
     }
 }
 
-fn string(t: &Tag) -> Check {
+/// A number read as yes or no.
+pub(super) fn flag(t: &Tag) -> Check {
+    match as_number(t) {
+        Some(n) => Ok(Tag::Byte(i8::from(n.double_value() != 0.0))),
+        None => refuse("Not a number"),
+    }
+}
+
+pub(super) fn string(t: &Tag) -> Check {
     match t {
-        Tag::String(_) => Ok(()),
+        Tag::String(_) => Ok(t.clone()),
         _ => refuse("Not a string"),
     }
 }
 
-/// `{min, max}` or one number; `shown` is a bound as an error prints it.
-fn bounds<T: PartialOrd>(t: &Tag, read: fn(&Tag) -> Option<T>, shown: fn(T) -> String) -> Check {
-    either(
-        record(t, false, &[("min", &number), ("max", &number)]),
-        || number(t),
-    )?;
-    let bound = |name| t.get(name).and_then(read);
-    match (bound("min"), bound("max")) {
-        (Some(min), Some(max)) if min > max => refuse(format!(
-            "Swapped bounds in range: Optional[{}] is higher than Optional[{}]",
-            shown(min),
-            shown(max)
-        )),
-        _ => Ok(()),
-    }
+/// `{min, max}` or one number; `write` is a bound as the codec writes it, `shown` as an error prints it.
+fn bounds<T: PartialOrd + Copy>(
+    t: &Tag,
+    read: fn(&Tag) -> Option<T>,
+    write: fn(T) -> Tag,
+    shown: fn(T) -> String,
+) -> Check {
+    let one = |t: &Tag| match read(t) {
+        Some(bound) => Ok(write(bound)),
+        None => refuse("Not a number"),
+    };
+    let (value, error) = parts(either(
+        record(t, false, &[("min", &one), ("max", &one)]),
+        || one(t),
+    ));
+    let Some(value) = value else {
+        return refuse(error.unwrap_or_default());
+    };
+    let bound = |name| value.get(name).and_then(read);
+    let value = match (bound("min"), bound("max")) {
+        (Some(min), Some(max)) if min > max => {
+            return refuse(format!(
+                "Swapped bounds in range: Optional[{}] is higher than Optional[{}]",
+                shown(min),
+                shown(max)
+            ));
+        }
+        (Some(min), Some(max)) if min == max => write(min),
+        _ => value,
+    };
+    all(error.into_iter().collect(), value)
 }
 
 fn ints(t: &Tag) -> Check {
-    bounds(t, numeric_int, |bound| bound.to_string())
+    bounds(t, numeric_int, Tag::Int, |bound| bound.to_string())
 }
 
 fn doubles(t: &Tag) -> Check {
     let read = |t: &Tag| as_number(t).map(|bound| bound.double_value());
-    bounds(t, read, double_to_string)
+    bounds(
+        t,
+        read,
+        |bound| Tag::Double(bound.to_bits()),
+        double_to_string,
+    )
 }
 
-fn one_of(t: &Tag, known: &[&str]) -> Check {
-    string(t)?;
-    match t {
+pub(super) fn one_of(t: &Tag, known: &[&str]) -> Check {
+    match string(t)? {
         Tag::String(name) if !known.contains(&&*name.to_string_lossy()) => {
             refuse(format!("Unknown element name:{}", name.to_string_lossy()))
         }
-        _ => Ok(()),
+        name => Ok(name),
     }
 }
 
+/// An element of a registry, by its id.
+pub(super) fn element(t: &Tag, reg: &Registries, registry: &str) -> Check {
+    let id = named(t)?;
+    if reg.ids(registry).contains(&id) {
+        return Ok(Tag::String(id.as_str().into()));
+    }
+    refuse(format!(
+        "Failed to get element {id} from registry {registry}"
+    ))
+}
+
 /// `#tag`, one id or a list of ids, all of which the registry must have.
-fn names(t: &Tag, reg: &Registries, registry: &str) -> Check {
-    let entry = |t: &Tag| -> Check {
-        let id = named(t)?;
-        if reg.ids(registry).contains(&id) {
-            return Ok(());
-        }
-        refuse(format!(
-            "Failed to get element {id} from registry {registry}"
-        ))
-    };
+pub(super) fn names(t: &Tag, reg: &Registries, registry: &str) -> Check {
+    let entry = |t: &Tag| element(t, reg, registry);
     let tag = match t {
         Tag::String(text) => match text.to_string_lossy().strip_prefix('#') {
             Some(tag) => named(&Tag::String(tag.into())).map(Some),
-            None => refuse("Not a tag id").map(|()| None),
+            None => refuse("Not a tag id").map(|_| None),
         },
-        _ => refuse("Not a string").map(|()| None),
+        _ => refuse("Not a string").map(|_| None),
     };
     match tag {
         Ok(Some(tag)) if !has_tag(reg, registry, &tag) => {
             refuse(format!("Missing tag: '{tag}' in '{registry}'"))
         }
-        tag => either(tag.map(|_| ()), || either(list(t, &entry), || entry(t))),
+        Ok(Some(tag)) => Ok(Tag::String(format!("#{tag}").as_str().into())),
+        tag => {
+            let (value, error) = parts(either(tag.map(|_| Tag::End), || {
+                either(list(t, &entry), || entry(t))
+            }));
+            // A set of one is written as the one.
+            let value = value.map(|value| match value {
+                Tag::List(mut one) if one.len() == 1 => one.remove(0),
+                set => set,
+            });
+            match (value, error) {
+                (Some(value), None) => Ok(value),
+                (partial, message) => Err(Refusal {
+                    message: message.unwrap_or_default(),
+                    partial,
+                }),
+            }
+        }
     }
 }
 
 /// An id with its namespace.
-fn named(t: &Tag) -> Result<String, Refusal> {
+pub(super) fn named(t: &Tag) -> Result<String, Refusal> {
     let refused = |message| Refusal {
         message,
-        partial: false,
+        partial: None,
     };
     identifier(t).map_err(refused)?;
     let Tag::String(text) = t else {
@@ -199,6 +307,10 @@ fn named(t: &Tag) -> Result<String, Refusal> {
     };
     let text = text.to_string_lossy();
     parse_identifier(&text).ok_or_else(|| refused(format!("Not a valid resource location: {text}")))
+}
+
+pub(super) fn identifier_of(t: &Tag) -> Check {
+    named(t).map(|id| Tag::String(id.as_str().into()))
 }
 
 fn has_tag(reg: &Registries, registry: &str, tag: &String) -> bool {
@@ -224,14 +336,14 @@ fn explosion(t: &Tag) -> Check {
     let shape = |t: &Tag| one_of(t, &["small_ball", "large_ball", "star", "creeper", "burst"]);
     let fields: &[(&str, Test)] = &[
         ("shape", &shape),
-        ("has_twinkle", &number),
-        ("has_trail", &number),
+        ("has_twinkle", &flag),
+        ("has_trail", &flag),
     ];
     record(t, false, fields)
 }
 
 /// A key of a registry, with its error.
-fn key(name: &str, reg: &Registries, registry: &str) -> Result<String, String> {
+pub(super) fn key(name: &str, reg: &Registries, registry: &str) -> Result<String, String> {
     let id = named(&Tag::String(name.into())).map_err(|error| error.message)?;
     if reg.ids(registry).contains(&id) {
         return Ok(id);
@@ -241,10 +353,38 @@ fn key(name: &str, reg: &Registries, registry: &str) -> Result<String, String> {
     ))
 }
 
-const COMPONENTS: &str = "minecraft:data_component_type";
+pub(super) const COMPONENTS: &str = "minecraft:data_component_type";
 const TESTS: &str = "minecraft:data_component_predicate_type";
 
-fn item(t: &Tag, reg: &Registries) -> Check {
+/// A component's value as its codec writes it.
+pub(super) fn component_value(id: &str, t: &Tag, reg: &Registries) -> Check {
+    let written = |t: &Tag| {
+        let written = sunrise_world::component_value::from_component_tag(id, t)
+            .and_then(|value| value.to_component_tag(id));
+        // Not every component's value has a model: what has none stays as it was given.
+        written.unwrap_or_else(|_| t.clone())
+    };
+    match component_as_read(id, t, reg) {
+        Ok(()) => Ok(written(t)),
+        Err(error) => Err(Refusal {
+            partial: error.partial.as_ref().map(written),
+            ..error
+        }),
+    }
+}
+
+/// Whether the codec of `id` reads `t` whole; if not, the error has what it does read.
+pub(super) fn component_as_read(id: &str, t: &Tag, reg: &Registries) -> Result<(), Refusal> {
+    if let Some(read) = super::component_parts::read(id, t, reg) {
+        read?;
+    }
+    decode_component(id, t, reg).map_err(|message| Refusal {
+        message,
+        partial: None,
+    })
+}
+
+pub(super) fn item(t: &Tag, reg: &Registries) -> Check {
     let items = |t: &Tag| names(t, reg, "minecraft:item");
     // A key that can't be read is refused twice: as the key, and for the value it would read.
     let persistent = |name: &str| {
@@ -256,11 +396,11 @@ fn item(t: &Tag, reg: &Registries) -> Check {
     };
     let components = |t: &Tag| {
         entries(t, &|name, value| match persistent(name) {
-            Ok(id) => decode_component(&id, value, reg)
-                .err()
-                .into_iter()
-                .collect(),
-            Err(error) => vec![error.clone(), error],
+            Ok(id) => {
+                let read = component_value(&id, value, reg);
+                entry(id, read)
+            }
+            Err(error) => (vec![error.clone(), error], None),
         })
     };
     let predicates = |t: &Tag| {
@@ -269,12 +409,11 @@ fn item(t: &Tag, reg: &Registries) -> Check {
                 key(name, reg, COMPONENTS).map_err(|second| super::codec::either(first, second))
             });
             match id {
-                Ok(id) => component(&id, value, reg)
-                    .err()
-                    .map(|error| error.message)
-                    .into_iter()
-                    .collect(),
-                Err(error) => vec![error.clone(), error],
+                Ok(id) => {
+                    let read = component(&id, value, reg);
+                    entry(id, read)
+                }
+                Err(error) => (vec![error.clone(), error], None),
             }
         })
     };
@@ -287,13 +426,22 @@ fn item(t: &Tag, reg: &Registries) -> Check {
     sunrise_core::nbt::with_tree_stack(|| record(t, false, fields))
 }
 
+/// A text component.
+pub(super) fn text(t: &Tag) -> Check {
+    match (super::component::decode(t), super::component::readable(t)) {
+        (Ok(()), read) => Ok(read.unwrap_or_else(|| t.clone())),
+        (Err(message), partial) => Err(Refusal { message, partial }),
+    }
+}
+
 fn custom_data(t: &Tag) -> Check {
+    let written = |tag: &Tag| Ok(Tag::String(snbt(tag).as_str().into()));
     if matches!(t, Tag::Compound(_)) {
-        return Ok(());
+        return written(t);
     }
     let text = match t {
         Tag::String(text) => match super::snbt::parse_fully(&text.to_string_lossy()) {
-            Ok(Tag::Compound(_)) => return Ok(()),
+            Ok(read @ Tag::Compound(_)) => return written(&read),
             Ok(other) => format!("Expected compound tag, got {}", snbt(&other)),
             Err(error) => error.with_context().plain(),
         },
@@ -321,16 +469,17 @@ fn component(id: &str, t: &Tag, reg: &Registries) -> Check {
                 let fields: &[(&str, Test)] = &[
                     ("amplifier", &ints),
                     ("duration", &ints),
-                    ("ambient", &number),
-                    ("visible", &number),
+                    ("ambient", &flag),
+                    ("visible", &flag),
                 ];
                 record(t, false, fields)
             };
             let effects = |t: &Tag| {
                 entries(t, &|name, value| {
-                    let value = effect(value).err().map(|error| error.message);
-                    let name = key(name, reg, "minecraft:mob_effect").err();
-                    value.into_iter().chain(name).collect()
+                    let (value, error) = parts(effect(value));
+                    let name = key(name, reg, "minecraft:mob_effect");
+                    let read = name.as_ref().ok().cloned().zip(value);
+                    (error.into_iter().chain(name.err()).collect(), read)
                 })
             };
             let potions = |t: &Tag| names(t, reg, "minecraft:potion");
@@ -352,23 +501,20 @@ fn component(id: &str, t: &Tag, reg: &Registries) -> Check {
         }
         "minecraft:writable_book_content" => field("pages", &|t| collection(t, &string)),
         "minecraft:written_book_content" => {
-            let page = |t: &Tag| match super::component::decode(t) {
-                Ok(()) => Ok(()),
-                Err(message) => refuse(message),
-            };
+            let page = |t: &Tag| text(t);
             let pages = |t: &Tag| collection(t, &page);
             let fields: &[(&str, Test)] = &[
                 ("pages", &pages),
                 ("author", &string),
                 ("title", &string),
                 ("generation", &ints),
-                ("resolved", &number),
+                ("resolved", &flag),
             ];
             record(t, false, fields)
         }
         "minecraft:attribute_modifiers" => {
             let attribute = |t: &Tag| names(t, reg, "minecraft:attribute");
-            let id = |t: &Tag| named(t).map(|_| ());
+            let id = |t: &Tag| identifier_of(t);
             let operation = |t: &Tag| {
                 let known = ["add_value", "add_multiplied_base", "add_multiplied_total"];
                 one_of(t, &known)
@@ -399,7 +545,7 @@ fn component(id: &str, t: &Tag, reg: &Registries) -> Check {
         "minecraft:jukebox_playable" => field("song", &|t| names(t, reg, "minecraft:jukebox_song")),
         "minecraft:villager/variant" => names(t, reg, "minecraft:villager_type"),
         // A test a mod registered has a codec of its own.
-        _ if reg.ids(TESTS).iter().any(|test| test == id) => Ok(()),
+        _ if reg.ids(TESTS).iter().any(|test| test == id) => Ok(t.clone()),
         _ => record(t, false, &[]),
     }
 }
@@ -410,7 +556,7 @@ pub fn decode(id: &str, t: &Tag, reg: &Registries) -> Result<(), String> {
         "minecraft:count" => ints(t),
         _ => component(id, t, reg),
     };
-    read.map_err(|error| error.message)
+    read.map(|_| ()).map_err(|error| error.message)
 }
 
 /// The least and the greatest count a `count` term admits, as [`decode`] took it.
