@@ -1307,7 +1307,7 @@ pub fn main() -> sunrise_client::Result<()> {
                     }
                     world
                         .block_entities
-                        .insert((n(1), n(2), n(3)), BlockEntity::Chest(slots));
+                        .insert((n(1), n(2), n(3)), BlockEntity::Chest(slots.into()));
                 }
             } else {
                 let st = state(registry, &b[7]);

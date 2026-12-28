@@ -1,14 +1,18 @@
 //! End-to-end checks for content-declared `keep_block_entity_from` across ageing, waxing,
 //! axe scraping, `/setblock`, lightning, non-opting content blocks, and vanilla copper groups;
-//! and for the block entity a new block keeps but is not valid for, or that its old block lacked.
+//! and for the block entity a new block keeps but is not valid for, or that its old block lacked,
+//! and for a kept one saved and loaded again.
 use crate::game::{
     ServerGame,
     native_entity_refs::tests::{run_fresh_cases, with_game_at},
     server_side::ServerTurn,
 };
-use mod_api::BlockUpdateFlags;
+use mod_api::{
+    BlockEdit, BlockPart, BlockRun, BlockUpdateFlags, Hooks, LevelWriteHost, ModEntry,
+    OnPlaceEvent, Registrar,
+};
 use std::{fs, path::Path, sync::Arc};
-use sunrise_core::{geometry::Vec3, position::BlockPos};
+use sunrise_core::{geometry::Vec3, nbt::Tag, position::BlockPos};
 use sunrise_gameplay_common::game::{
     GameGameExt1 as _, SideGame as _, api_values::TryIntoApi as _,
     chat_common::ChatCommonGameExt1 as _,
@@ -19,7 +23,9 @@ use sunrise_gameplay_common::game::{
 use sunrise_items::items::ItemStack;
 use sunrise_level::{
     chunk::Chunk,
-    containers::{BlockEntity, ModBlockEntity, ModBlockEntityFields},
+    containers::{
+        BlockEntity, ItemContainer, ItemContainerKind, ModBlockEntity, ModBlockEntityFields,
+    },
 };
 use sunrise_sim::motion::PlayerMotion;
 use sunrise_world::{
@@ -108,6 +114,18 @@ fn keep_be_root(dir: &Path) -> std::path::PathBuf {
             "data/keepbe/tags/block/storage.json",
             br#"{"values":["minecraft:chest","minecraft:trapped_chest","minecraft:barrel"]}"#,
         ),
+        (
+            "data/keepbe/sunrise/block/mixed_crate.json",
+            br##"{"template":"minecraft:trapped_chest","keep_block_entity_from":"#keepbe:storage"}"##,
+        ),
+        (
+            "data/keepbe/sunrise/block/landing_crate.json",
+            br##"{"template":"minecraft:trapped_chest","keep_block_entity_from":"#keepbe:crates"}"##,
+        ),
+        (
+            "data/keepbe/tags/block/crates.json",
+            br#"{"values":["keepbe:mixed_crate","keepbe:barrel_crate"]}"#,
+        ),
     ];
     fs::write(&path, Package::write_files(manifest, files).unwrap()).unwrap();
     let package = Package::read(&path).unwrap();
@@ -147,6 +165,7 @@ fn with_keep_be_game(label: &str, test: impl FnOnce(&mut ServerGame<'_>, &mut Se
             "minecraft:chest".into(),
             "minecraft:trapped_chest".into(),
             "minecraft:barrel".into(),
+            "minecraft:comparator".into(),
         ],
         [
             "keepbe:box_be".into(),
@@ -158,6 +177,19 @@ fn with_keep_be_game(label: &str, test: impl FnOnce(&mut ServerGame<'_>, &mut Se
     for (block, kind) in CRATES {
         types.template(block.into(), kind.into(), kind.into());
         types.add_valid(block, kind).unwrap();
+    }
+    // A trapped chest's of their own, and accepted for the other containers' as well.
+    for block in ["keepbe:mixed_crate", "keepbe:landing_crate"] {
+        let trapped = "minecraft:trapped_chest";
+        types.template(block.into(), trapped.into(), trapped.into());
+        for (_, kind) in CRATES {
+            types.add_valid(block, kind).unwrap();
+        }
+    }
+    for block in ["keepbe:comparator_a", "keepbe:comparator_b"] {
+        let comparator = "minecraft:comparator";
+        types.template(block.into(), comparator.into(), comparator.into());
+        types.add_valid(block, comparator).unwrap();
     }
     sunrise_game_data::block_entity_types::install(types).unwrap();
     let dir = std::env::temp_dir().join(format!(
@@ -219,10 +251,10 @@ fn seed(game: &ServerGame<'_>, lp: &mut ServerTurn, name: &str, kind: Option<&st
     world.set(AT[0], AT[1], AT[2], state(game, name)).unwrap();
     let mut items = vec![None; 27];
     items[0] = Some(ItemStack::new("minecraft:diamond", 7));
-    let entity = match kind {
-        None => return,
-        Some(kind) if kind.starts_with("minecraft:") => BlockEntity::Chest(items),
-        Some(kind) => BlockEntity::Mod(Box::new(ModBlockEntity::new(
+    let entity = match (kind, kind.and_then(ItemContainerKind::of_type)) {
+        (None, _) => return,
+        (_, Some(kind)) => BlockEntity::Chest(ItemContainer { kind, items }),
+        (Some(kind), None) => BlockEntity::Mod(Box::new(ModBlockEntity::new(
             kind.to_owned(),
             ModBlockEntityFields {
                 items,
@@ -358,7 +390,7 @@ fn content_keep_block_entity_from_preserves_items_across_transitions_and_preserv
                 .lv
                 .world
                 .block_entities
-                .insert(key, BlockEntity::Chest(inv));
+                .insert(key, BlockEntity::Chest(inv.into()));
         };
         let slot0 = |lp: &ServerTurn| {
             lp.common
@@ -904,6 +936,235 @@ fn a_container_keeps_only_a_block_entity_of_its_own_type() {
                         assert_ne!(count, Some(7), "{path}: {old} to {new}");
                     }
                 }
+            }
+        }
+    });
+}
+
+/// Saves the origin's chunk, drops it and everything kept beside it, and loads it again. Returns
+/// the block entity compound saved for [`AT`].
+fn save_and_reload(game: &mut ServerGame<'_>, lp: &mut ServerTurn) -> Tag {
+    use sunrise_sim::save;
+    let registry = game.pack.assets.registry;
+    let batch = game.with_entities(lp, lp.common.lv.world.chunks.get(&(0, 0)));
+    let encoded = save::encode(&batch[0], registry, world_biomes!(game), game.res.items());
+    let restored = save::decode(&encoded, registry, world_biomes!(game)).unwrap();
+
+    let world = &mut lp.common.lv.world;
+    world.block_entities.clear();
+    world.chunks.remove(&(0, 0));
+    lp.common.lv.block_ticks.comparator_outputs.clear();
+    for (pos, entity) in &restored.block_entities {
+        world.block_entities.insert(*pos, entity.clone());
+    }
+    world.chunks.insert((0, 0), Arc::new(restored));
+    game.register_chunk_ticks(lp, (0, 0));
+
+    let Some(Tag::List(tags)) = encoded.tag.get("block_entities") else {
+        panic!("no block entities saved")
+    };
+    let at = |tag: &&Tag| {
+        ["x", "y", "z"].map(|axis| tag.get(axis).cloned()) == AT.map(|v| Some(Tag::Int(v)))
+    };
+    tags.iter().find(at).expect("a block entity saved").clone()
+}
+
+/// `BlockEntity.saveWithFullMetadata` and `loadStatic`: a block entity is saved and loaded by its
+/// own type, whatever the template of the block that kept it.
+#[test]
+#[ignore = "daily"]
+fn a_kept_container_is_saved_and_loaded_with_its_own_type() {
+    if run_fresh_cases(
+        "game::server_side::keep_block_entity_tests::a_kept_container_is_saved_and_loaded_with_its_own_type",
+        "SUNRISE_KEEP_BE_RELOAD_CHILD",
+        &["reload"],
+    ) {
+        return;
+    }
+    with_keep_be_game("reload", |game, lp| {
+        for (_, kind) in CRATES {
+            seed(game, lp, kind, Some(kind));
+            let held = Some((kind.to_owned(), 7));
+            mod_set_block(game, lp, "keepbe:mixed_crate");
+            assert_eq!(entity(lp), held, "{kind} kept");
+
+            let saved = save_and_reload(game, lp);
+            assert_eq!(saved.get("id"), Some(&Tag::String(kind.into())));
+            assert_eq!(
+                lp.common.lv.world.block(4, 64, 4),
+                state(game, "keepbe:mixed_crate")
+            );
+            assert_eq!(entity(lp), held, "{kind} loaded");
+
+            // The loaded one is still valid for the next block that keeps it.
+            let loaded = generation(lp);
+            mod_set_block(game, lp, "keepbe:landing_crate");
+            assert_eq!(entity(lp), held, "{kind} kept again");
+            assert_eq!(generation(lp), loaded, "{kind}");
+        }
+
+        // A block that made its own saves its template's.
+        seed(game, lp, "minecraft:stone", None);
+        mod_set_block(game, lp, "keepbe:mixed_crate");
+        let own = Some(("minecraft:trapped_chest".to_owned(), 0));
+        assert_eq!(entity(lp), own);
+        save_and_reload(game, lp);
+        assert_eq!(entity(lp), own);
+    });
+}
+
+/// `ComparatorBlockEntity.saveAdditional` and `loadAdditional`: a mod's comparator keeps its
+/// output over a save as the vanilla one does.
+#[test]
+#[ignore = "daily"]
+fn a_mod_comparator_saves_and_loads_its_output() {
+    if run_fresh_cases(
+        "game::server_side::keep_block_entity_tests::a_mod_comparator_saves_and_loads_its_output",
+        "SUNRISE_KEEP_BE_COMPARATOR_CHILD",
+        &["comparator"],
+    ) {
+        return;
+    }
+    with_keep_be_game("comparator", |game, lp| {
+        let at = BlockPos::new(4, 64, 4);
+        seed(game, lp, "keepbe:comparator_a", None);
+        lp.common.lv.block_ticks.comparator_outputs.insert(at, 9);
+        let kept = state(game, "keepbe:comparator_b");
+        game.level_set(lp, AT, kept).unwrap();
+
+        let saved = save_and_reload(game, lp);
+        assert_eq!(
+            saved.get("id"),
+            Some(&Tag::String("minecraft:comparator".into()))
+        );
+        assert_eq!(saved.get("OutputSignal"), Some(&Tag::Int(9)));
+        assert_eq!(
+            lp.common.lv.block_ticks.comparator_outputs.get(&at),
+            Some(&9)
+        );
+        let data = game.block_entity_nbt(lp, AT).expect("a comparator's data");
+        assert_eq!(data.get("OutputSignal"), Some(&Tag::Int(9)));
+    });
+}
+
+/// Puts `keepbe:landing_crate` where `keepbe:barrel_crate` was just placed.
+#[derive(Clone)]
+struct Landing;
+
+#[mod_api::sunrise_part]
+impl BlockPart for Landing {
+    fn on_place(&self, level: &mut dyn LevelWriteHost, event: &mut OnPlaceEvent) {
+        let p = event.pos;
+        let landing = level
+            .block_state_id("keepbe:landing_crate")
+            .expect("the landing crate");
+        level.set_block([p.x, p.y, p.z], landing, BlockUpdateFlags::NEIGHBORS);
+    }
+}
+
+#[mod_api::__subscriptions]
+impl Hooks for Landing {
+    fn register(&self, r: &mut dyn Registrar, _: &mod_api::RegistrationContext) {
+        let crate_block = r.block_key("keepbe:barrel_crate");
+        r.block_part(crate_block, self.clone());
+    }
+}
+
+/// `LevelChunk.setBlockState` checks a kept block entity against the block that is there after
+/// `onPlace`: a chest's, not valid for the barrel crate, is for the crate that one turns into.
+#[test]
+#[ignore = "daily"]
+fn a_command_checks_a_kept_block_entity_after_on_place() {
+    if run_fresh_cases(
+        "game::server_side::keep_block_entity_tests::a_command_checks_a_kept_block_entity_after_on_place",
+        "SUNRISE_KEEP_BE_ON_PLACE_CHILD",
+        &["on_place"],
+    ) {
+        return;
+    }
+    let mods: mod_api::Mods = vec![ModEntry::new("landing", Box::new(Landing))].into();
+    sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
+    mod_platform::testing::with_mods(mods, || {
+        with_keep_be_game("on_place", |game, lp| {
+            let chest = "minecraft:chest";
+            for command in [
+                "setblock 4 64 4 keepbe:barrel_crate",
+                "fill 4 64 4 4 64 4 keepbe:barrel_crate",
+            ] {
+                seed(game, lp, chest, Some(chest));
+                let first = generation(lp);
+                assert!(game.run_command(lp, command));
+                assert_eq!(
+                    lp.common.lv.world.block(4, 64, 4),
+                    state(game, "keepbe:landing_crate"),
+                    "{command}"
+                );
+                assert_eq!(entity(lp), Some((chest.to_owned(), 7)), "{command}");
+                assert_eq!(generation(lp), first, "{command}");
+                assert_eq!(dropped(lp), 0, "{command}");
+            }
+        });
+    });
+}
+
+/// `edit_blocks` with a position written twice: the later write keeps what the first one made, and
+/// the cells after it get their own.
+#[test]
+#[ignore = "daily"]
+fn a_bulk_edit_decides_each_write_of_a_position_in_order() {
+    if run_fresh_cases(
+        "game::server_side::keep_block_entity_tests::a_bulk_edit_decides_each_write_of_a_position_in_order",
+        "SUNRISE_KEEP_BE_BULK_CHILD",
+        &["bulk"],
+    ) {
+        return;
+    }
+    with_keep_be_game("bulk", |game, lp| {
+        const BESIDE: (i32, i32, i32) = (5, 64, 4);
+        let api = |name| state(game, name).try_into_api().unwrap();
+        let run = |(x, y, z), block| BlockRun {
+            x,
+            y,
+            z,
+            block,
+            height: 1,
+            surface: None,
+            only: None,
+        };
+        let edit = BlockEdit {
+            palette: vec![
+                api("minecraft:copper_chest"),
+                api("minecraft:exposed_copper_chest"),
+                api("minecraft:hopper"),
+            ],
+            filters: vec![],
+            runs: vec![run(KEY, 0), run(KEY, 1), run(BESIDE, 2)],
+        };
+        for transaction in [false, true] {
+            seed(game, lp, "minecraft:stone", None);
+            let world = &mut lp.common.lv.world;
+            world.block_entities.remove(&BESIDE);
+            let stone = state(game, "minecraft:stone");
+            world.set(BESIDE.0, BESIDE.1, BESIDE.2, stone).unwrap();
+            let level = game.level(lp, "minecraft:overworld").unwrap();
+            if transaction {
+                let done = game.storage_transaction(lp, |game, lp, _| {
+                    assert_eq!(level.edit_blocks(&mut game.at(lp), &edit), Ok(3));
+                    Ok::<_, ()>(())
+                });
+                assert_eq!(done, Ok(()));
+            } else {
+                assert_eq!(level.edit_blocks(&mut game.at(lp), &edit), Ok(3));
+            }
+            for (pos, block, kind, slots) in [
+                (KEY, "minecraft:exposed_copper_chest", "minecraft:chest", 27),
+                (BESIDE, "minecraft:hopper", "minecraft:hopper", 5),
+            ] {
+                let world = &lp.common.lv.world;
+                assert_eq!(world.block(pos.0, pos.1, pos.2), state(game, block));
+                let entity = world.block_entities.get(&pos).expect(block);
+                assert_eq!(entity.id(), kind, "{block}, transaction {transaction}");
+                assert_eq!(entity.slots().len(), slots, "{block}");
             }
         }
     });

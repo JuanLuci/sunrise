@@ -30,7 +30,7 @@ fn a_locked_container_closes_the_window_that_was_open() {
                     let [open, locked] = [2, 3].map(|z| (at[0], at[1], at[2] + z));
                     for pos in [open, locked] {
                         world.set(pos.0, pos.1, pos.2, barrel).unwrap();
-                        let items = BlockEntity::Chest(vec![None; 27]);
+                        let items = BlockEntity::Chest(vec![None; 27].into());
                         world.block_entities.insert(pos, items);
                     }
                     let lock: Tag = parse_snbt("{lock:{items:\"minecraft:stick\"}}").unwrap().0;

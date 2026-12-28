@@ -399,7 +399,9 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         p: [i32; 3],
     ) -> Option<Tag> {
-        if self.common.data_block_name(&lp.common, p) != "minecraft:comparator" {
+        if !crate::game::persist::holds_comparator_entity(
+            &self.common.data_block_name(&lp.common, p),
+        ) {
             return None;
         }
         let pos = sunrise_core::position::BlockPos::new(p[0], p[1], p[2]);

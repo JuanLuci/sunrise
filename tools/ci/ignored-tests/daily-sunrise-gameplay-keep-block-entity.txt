@@ -1,6 +1,10 @@
 # Daily-lane tests (PACKAGE TEST TARGET daily REASON; exact sorted libtest identities, checked in CI).
+sunrise-gameplay game::server_side::keep_block_entity_tests::a_bulk_edit_decides_each_write_of_a_position_in_order lib daily resources
+sunrise-gameplay game::server_side::keep_block_entity_tests::a_command_checks_a_kept_block_entity_after_on_place lib daily resources
 sunrise-gameplay game::server_side::keep_block_entity_tests::a_container_keeps_only_a_block_entity_of_its_own_type lib daily resources
+sunrise-gameplay game::server_side::keep_block_entity_tests::a_kept_container_is_saved_and_loaded_with_its_own_type lib daily resources
 sunrise-gameplay game::server_side::keep_block_entity_tests::a_kept_entity_not_valid_for_the_new_block_goes_without_drops_and_a_missing_one_is_made lib daily resources
+sunrise-gameplay game::server_side::keep_block_entity_tests::a_mod_comparator_saves_and_loads_its_output lib daily resources
 sunrise-gameplay game::server_side::keep_block_entity_tests::a_transaction_keeps_a_block_entity_only_through_writes_that_each_keep_it lib daily resources
 sunrise-gameplay game::server_side::keep_block_entity_tests::a_transactional_write_keeps_replaces_or_makes_the_block_entity_at_once lib daily resources
 sunrise-gameplay game::server_side::keep_block_entity_tests::content_keep_block_entity_from_preserves_items_across_transitions_and_preserves_vanilla_rules lib daily resources

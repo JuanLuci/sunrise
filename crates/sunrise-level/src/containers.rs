@@ -5,9 +5,9 @@
 pub use crate::chunk::block_entity::published_shapes::{CheckedShape, PublishedShapes, SHAPES_KEY};
 pub use crate::chunk::block_entity::{
     Banner, Beacon, BlockEntity, Brushable, Campfire, ChiseledBookshelf, Crafter, CreakingHeart,
-    EndGateway, Furnace, FurnaceKind, Jukebox, Lectern, MOD_MENUS, ModBlockEntity,
-    ModBlockEntityFields, ModContainer, ModContainerInsertRule, ModEnergyBuffer, ModFluidTanks,
-    ModRevision, PotentSulfur, Shelf, Skull, SkullSkin,
+    EndGateway, Furnace, FurnaceKind, ItemContainer, ItemContainerKind, Jukebox, Lectern,
+    MOD_MENUS, ModBlockEntity, ModBlockEntityFields, ModContainer, ModContainerInsertRule,
+    ModEnergyBuffer, ModFluidTanks, ModRevision, PotentSulfur, Shelf, Skull, SkullSkin,
 };
 use crate::items::ItemStack;
 use std::collections::HashMap;
@@ -482,21 +482,6 @@ pub fn is_ender_chest(block: &str) -> bool {
         || (!block.starts_with("minecraft:")
             && crate::block_entity_types::factory_block(block) == "minecraft:ender_chest")
 }
-/// The item slots of the block entity `name`'s block carries, if any. All but the ender
-/// chest's are a `Container`'s ([`BlockEntity::container_slots`]).
-fn container_size(name: &str) -> Option<usize> {
-    match name {
-        "minecraft:chest"
-        | "minecraft:trapped_chest"
-        | "minecraft:barrel"
-        | "minecraft:ender_chest" => Some(27),
-        n if n.ends_with("copper_chest") => Some(27),
-        "minecraft:hopper" => Some(HOPPER_SLOTS),
-        "minecraft:dispenser" | "minecraft:dropper" => Some(9),
-        n if n.ends_with("shulker_box") => Some(27),
-        _ => None,
-    }
-}
 /// Vanilla's SkullBlock and WallSkullBlock names, excluding the PistonHeadBlock.
 fn is_skull(name: &str) -> bool {
     name.ends_with("_skull") || (name.ends_with("_head") && name != "minecraft:piston_head")
@@ -510,7 +495,7 @@ enum StockItemContainer {
     Jukebox,
     Shelf,
     Bookshelf,
-    Chest(usize),
+    Chest(ItemContainerKind),
 }
 
 impl StockItemContainer {
@@ -524,15 +509,13 @@ impl StockItemContainer {
             "minecraft:jukebox" => Self::Jukebox,
             "minecraft:chiseled_bookshelf" => Self::Bookshelf,
             n if n == "minecraft:shelf" || n.ends_with("_shelf") => Self::Shelf,
-            _ => Self::Chest(container_size(name)?),
+            _ => Self::Chest(ItemContainerKind::of_type(block_entity_type_of(name)?)?),
         })
     }
 
     fn type_id(&self) -> &'static str {
         match self {
-            Self::Chest(HOPPER_SLOTS) => "minecraft:hopper",
-            Self::Chest(9) => "minecraft:dispenser",
-            Self::Chest(_) => "minecraft:chest",
+            Self::Chest(kind) => kind.type_id(),
             Self::Furnace(FurnaceKind::Furnace) => "minecraft:furnace",
             Self::Furnace(FurnaceKind::BlastFurnace) => "minecraft:blast_furnace",
             Self::Furnace(FurnaceKind::Smoker) => "minecraft:smoker",
@@ -561,7 +544,7 @@ impl StockItemContainer {
             Self::Jukebox => BlockEntity::Jukebox(Jukebox::default()),
             Self::Shelf => BlockEntity::Shelf(Box::default()),
             Self::Bookshelf => BlockEntity::ChiseledBookshelf(Box::default()),
-            Self::Chest(slots) => BlockEntity::Chest(vec![None; slots]),
+            Self::Chest(kind) => BlockEntity::Chest(ItemContainer::empty(kind)),
         }
     }
 }
@@ -616,8 +599,7 @@ impl BlockEntity {
         })
     }
 
-    /// The item-bearing stock factory's entity identity, before the block-specific
-    /// save identity overrides (a trapped chest, barrel, dropper or shulker box).
+    /// The type of the block entity the item-bearing stock factory makes.
     pub fn builtin_item_container_type(name: &str) -> Option<&'static str> {
         StockItemContainer::for_factory(vanilla_factory(name)?).map(|container| container.type_id())
     }
@@ -754,21 +736,6 @@ impl BlockEntity {
             _ => {}
         }
     }
-    /// The type of a chest-backed container with [`Self::id`] `id`, which only its block tells.
-    pub fn container_type_in<'a>(id: &'a str, block: &str) -> &'a str {
-        let factory = crate::block_entity_types::factory_block(block);
-        if Self::builtin_item_container_type(factory) != Some(id) {
-            return id;
-        }
-        block_entity_type_of(factory).unwrap_or(id)
-    }
-    /// The type of this block entity, which sits in `block`.
-    pub fn type_in(&self, block: &str) -> &str {
-        match self {
-            Self::Chest(_) => Self::container_type_in(self.id(), block),
-            _ => self.id(),
-        }
-    }
     /// `BlockEntityType.isValid`: whether block entity type `id` belongs under block `name`.
     pub fn type_fits(id: &str, name: &str) -> bool {
         if crate::block_entity_types::additional_valid(name, id)
@@ -782,10 +749,11 @@ impl BlockEntity {
             None => stock_factory(name).and_then(block_entity_type_of) == Some(id),
         }
     }
-    /// `BlockEntity.isValidBlockState`: whether this one, which sits in `own`, belongs under `name`.
-    pub fn fits(&self, own: &str, name: &str) -> bool {
-        Self::type_fits(self.type_in(own), name)
+    /// `BlockEntity.isValidBlockState`: whether this one belongs under block `name`.
+    pub fn fits(&self, name: &str) -> bool {
+        Self::type_fits(self.id(), name)
     }
+    /// The block entity type's ID (`BlockEntity.getType`), whatever block it sits in.
     pub fn id(&self) -> &str {
         match self {
             Self::Mod(m) => m.id(),
@@ -796,7 +764,7 @@ impl BlockEntity {
     /// The type ID of a vanilla block entity; `None` for a mod's.
     pub fn vanilla_id(&self) -> Option<&'static str> {
         Some(match self {
-            Self::Chest(items) => StockItemContainer::Chest(items.len()).type_id(),
+            Self::Chest(container) => container.kind.type_id(),
             Self::Furnace(f) => StockItemContainer::Furnace(f.kind).type_id(),
             Self::Brewing(_) => StockItemContainer::Brewing.type_id(),
             Self::Sign(s) => s.id(),
@@ -1252,13 +1220,13 @@ mod tests {
             let name = format!("minecraft:{path}");
             let entity = BlockEntity::for_block(&name).unwrap();
             assert!(matches!(entity, BlockEntity::Skull(_)), "{name}");
-            assert!(entity.fits(&name, &name), "{name}");
-            assert!(!entity.fits(&name, &format!("namespace_guard:{path}")));
+            assert!(entity.fits(&name), "{name}");
+            assert!(!entity.fits(&format!("namespace_guard:{path}")));
         }
         for name in ["minecraft:red_shulker_box", "minecraft:copper_chest"] {
             let entity = BlockEntity::for_block(name).unwrap();
             assert_eq!(entity.slots().len(), 27);
-            assert!(entity.fits(name, name));
+            assert!(entity.fits(name));
         }
         // PistonHeadBlock is not a SkullBlock despite the suffix.
         assert!(BlockEntity::for_block("minecraft:piston_head").is_none());
@@ -1334,13 +1302,12 @@ mod tests {
     #[test]
     fn an_ender_chest_starts_as_a_block_entity() {
         let entity = BlockEntity::for_block("minecraft:ender_chest").expect("an ender chest");
-        // `Chest` variant with 27 slots; `id()` reports the chest kind, block name comes from NBT.
-        assert_eq!(entity.id(), "minecraft:chest");
+        assert_eq!(entity.id(), "minecraft:ender_chest");
         assert_eq!(entity.slots().len(), 27);
         assert!(entity.slots()[0].is_none());
         assert!(matches!(entity, BlockEntity::Chest(_)));
         // `fits`: an ender chest entity fits an ender chest block.
-        assert!(entity.fits("minecraft:ender_chest", "minecraft:ender_chest"));
+        assert!(entity.fits("minecraft:ender_chest"));
         // A stone block is not an ender chest.
         assert!(BlockEntity::for_block("minecraft:stone").is_none());
     }
@@ -1354,7 +1321,7 @@ mod tests {
         assert_eq!(entity.slots().len(), 0);
         assert!(matches!(entity, BlockEntity::EndPortal));
         // `fits`: an end portal entity fits an end portal block.
-        assert!(entity.fits("minecraft:end_portal", "minecraft:end_portal"));
+        assert!(entity.fits("minecraft:end_portal"));
         // A stone block is not an end portal.
         assert!(BlockEntity::for_block("minecraft:stone").is_none());
     }
@@ -1597,7 +1564,7 @@ mod template_scope_tests {
         let entity = BlockEntity::for_block("mymod:crate").expect("a chest entity");
         assert_eq!(entity.id(), "minecraft:chest");
         assert_eq!(entity.slots().len(), 27);
-        assert!(entity.fits("mymod:crate", "mymod:crate"));
+        assert!(entity.fits("mymod:crate"));
 
         assert_eq!(stock_factory("mymod:shell"), Some("minecraft:shulker_box"));
         assert_eq!(
@@ -1645,16 +1612,12 @@ mod template_scope_tests {
             ("minecraft:oak_sign", "minecraft:oak_hanging_sign", false),
         ] {
             let mut entities = BlockEntities::default();
-            assert!(!entities.fits_at(&pos, own, name), "none there");
+            assert!(!entities.fits_at(&pos, name), "none there");
             entities.insert(pos, BlockEntity::for_block(own).unwrap());
-            assert_eq!(
-                entities.fits_at(&pos, own, name),
-                fits,
-                "{own} under {name}"
-            );
+            assert_eq!(entities.fits_at(&pos, name), fits, "{own} under {name}");
             let _taken = entities.take(&pos).unwrap();
             assert_eq!(
-                entities.fits_at(&pos, own, name),
+                entities.fits_at(&pos, name),
                 fits,
                 "{own} taken from {name}"
             );
@@ -1670,9 +1633,9 @@ mod template_scope_tests {
             let Some(entity) = BlockEntity::for_block(own) else {
                 continue;
             };
-            assert_eq!(entity.type_in(own), kind, "{own}");
+            assert_eq!(entity.id(), kind, "{own}");
             for (name, other) in BLOCK_ENTITY_TYPE_OF {
-                assert_eq!(entity.fits(own, name), kind == other, "{own} under {name}");
+                assert_eq!(entity.fits(name), kind == other, "{own} under {name}");
                 assert_eq!(BlockEntity::type_fits(kind, name), kind == other);
             }
             checked += 1;
@@ -1688,10 +1651,10 @@ mod template_scope_tests {
         let _scoped = scope(types);
         let entity = |block| BlockEntity::for_block(block).unwrap();
         let (chest, barrel) = (entity("minecraft:chest"), entity("minecraft:barrel"));
-        assert!(chest.fits("minecraft:chest", "mymod:crate"));
-        assert!(barrel.fits("minecraft:barrel", "mymod:crate"));
-        assert!(!entity("minecraft:trapped_chest").fits("minecraft:trapped_chest", "mymod:crate"));
-        assert!(!entity("mymod:shell").fits("mymod:shell", "mymod:crate"));
+        assert!(chest.fits("mymod:crate"));
+        assert!(barrel.fits("mymod:crate"));
+        assert!(!entity("minecraft:trapped_chest").fits("mymod:crate"));
+        assert!(!entity("mymod:shell").fits("mymod:crate"));
     }
 
     #[test]
