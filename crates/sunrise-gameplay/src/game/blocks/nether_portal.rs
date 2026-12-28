@@ -2045,7 +2045,7 @@ impl crate::game::ServerGame<'_> {
         };
         let reach = reach.inflate(Vec3::new(1.0, 1.0, 1.0));
         if self.may_hold_portal(lp, reach, portal_sections) {
-            let mut visited = FxHashSet::default();
+            let mut visited = FxHashSet::default(); // LOOKUP
             let Ok(()) = sweep_movements(&mut walk, moves, &mut visited, &mut NoSteps);
         }
         walk.found

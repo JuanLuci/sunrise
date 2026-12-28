@@ -64,6 +64,8 @@ def program():
         ops.append(op)
 
     cmd('/gamerule spawn_mobs false', 'no spawns')
+    # What a killed mob drops flies at random, and would close the next gateway.
+    cmd('/gamerule mob_drops false', 'no drops')
     cmd('/gamerule show_advancement_messages false', 'no advancement messages')
     cmd('/execute in minecraft:the_end run tp @s 28.5 230 8.5', 'to the End, out of the way')
     ops.append({'op': 'settle'})
