@@ -1218,6 +1218,12 @@ impl crate::game::ServerGame<'_> {
         let look_at =
             |this: &Self, lp: &crate::game::server_side::ServerTurn, t: Target, at: [f64; 3]| {
                 let f = facing?;
+                // It looks once it is there, and a frame, painting or knot stands at its place on the block.
+                let stands = t
+                    .non_player_entity_id()
+                    .and_then(|id| entity_key_of(&lp.common.lv.store, id as u32))
+                    .and_then(|key| Self::place_on_block(lp, key, Vec3::new(at[0], at[1], at[2])));
+                let at = stands.map_or(at, |(at, _)| [at.x, at.y, at.z]);
                 let eye = if anchored_eyes {
                     at[1] + this.server_target_eye_height(lp, t)
                 } else {

@@ -6,12 +6,13 @@
 //! `Entity.forceSetRotation`).
 use super::actors::ActorRef;
 use super::commands::Target;
+use super::paintings::hanging_box;
 use super::server_travel::TravelCause;
 use super::transfer::{RidingTree, TransferCause, TransferIntent};
 use crate::game::ServerGame;
 use mod_api::EntityId;
 use smallvec::SmallVec;
-use sunrise_core::geometry::Vec3;
+use sunrise_core::geometry::{Aabb, Vec3};
 pub use sunrise_gameplay::teleport_transition::TeleportMotion;
 pub(in crate::game) use sunrise_gameplay::teleport_transition::{Pose, Transition};
 use sunrise_gameplay::teleport_transition::{absolute_pitch, is_horse};
@@ -19,6 +20,7 @@ pub(in crate::game) use sunrise_gameplay::teleport_transition::{
     cart_known_movement_with, passenger_destination,
 };
 use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
+use sunrise_gameplay_common::game::pick_entity_common::knot_bounds;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::lan::{PlayerBodies as _, player_record::PlayerBody};
 use sunrise_sim::store::{
@@ -464,32 +466,69 @@ impl ServerGame<'_> {
         .map_err(|e| format!("the destination level cannot be entered: {e:?}").into())
     }
 
-    /// `BlockAttachedEntity.setPos`: a frame or painting moves to the block
-    /// holding the position; its bounds follow from it.
-    pub(in crate::game) fn teleport_hanging(
+    /// Where `BlockAttachedEntity.setPos` stands an item frame, painting or loaded leash knot sent to `to`: its own place on
+    /// the block holding `to`, and its box there. `None` for the other kinds, a cushion among them, which stay at `to`.
+    pub(in crate::game) fn place_on_block(
+        lp: &crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        to: Vec3,
+    ) -> Option<(Vec3, Aabb)> {
+        let bodies = &lp.common.lv.bodies;
+        let block = sunrise_core::position::BlockPos::containing(to);
+        let pos = [block.x, block.y, block.z];
+        let middle = |bounds: ([f64; 3], [f64; 3])| {
+            let (lo, hi) = bounds;
+            let at: [f64; 3] = std::array::from_fn(|i| (lo[i] + hi[i]) / 2.0);
+            (Vec3::new(at[0], at[1], at[2]), hanging_box(bounds))
+        };
+        match store_family(lp.common.lv.store.base(key)?.kind) {
+            Some(Family::ItemFrame) => {
+                let mut frame = bodies.item_frames.get(key)?.clone();
+                frame.pos = pos;
+                Some(middle(frame.bounds()))
+            }
+            Some(Family::Painting) => {
+                let mut painting = bodies.paintings.get(key)?.clone();
+                painting.pos = pos;
+                Some(middle(painting.bounds()))
+            }
+            Some(Family::Knot | Family::Other) | None => {
+                bodies.others.get(key)?.knot_check?;
+                let knot = sunrise_sim::mobs::leash::knot_state(pos).position;
+                Some((knot, knot_bounds(pos)))
+            }
+            _ => None,
+        }
+    }
+
+    /// `BlockAttachedEntity.setPos`: an item frame, painting or loaded leash knot placed at `to` takes the block holding it and stands at
+    /// its own place on that block, which this returns; a cushion takes the block and stays at `to`. `None` for the other kinds.
+    pub(in crate::game) fn attach_to_block(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        t: Target,
-        v: Vec3,
-    ) {
-        let pos = [v.x.floor() as i32, v.y.floor() as i32, v.z.floor() as i32];
-        match t {
-            Target::Frame(id) => {
-                if let Some(key) = entity_key(lp, id)
-                    && let Some(f) = lp.common.lv.bodies.item_frames.get_mut(key)
-                {
-                    f.pos = pos;
-                }
-            }
-            Target::Painting(id) => {
-                if let Some(key) = entity_key(lp, id)
-                    && let Some(p) = lp.common.lv.bodies.paintings.get_mut(key)
-                {
-                    p.pos = pos;
-                }
-            }
-            _ => {}
+        key: EntityKey,
+        to: Vec3,
+    ) -> Option<Vec3> {
+        let block = sunrise_core::position::BlockPos::containing(to);
+        let pos = [block.x, block.y, block.z];
+        if let Some(cushion) = lp.common.lv.bodies.cushions.get_mut(key) {
+            cushion.pos = pos;
+            return Some(to);
         }
+        let (at, bounds) = Self::place_on_block(lp, key, to)?;
+        let bodies = &mut lp.common.lv.bodies;
+        if let Some(frame) = bodies.item_frames.get_mut(key) {
+            frame.pos = pos;
+        } else if let Some(painting) = bodies.paintings.get_mut(key) {
+            painting.pos = pos;
+        } else if let Some(knot) = bodies.others.get_mut(key) {
+            knot.position = at;
+        }
+        let mut edit = self.edit_server(lp);
+        let entity = ServerOccupant::Entity(key);
+        let _ = edit.set_position(entity, at);
+        edit.set_bounds(entity, 0.0, 0.0, 0.0, bounds);
+        Some(at)
     }
 
     /// Syncs any players seated in the riding tree under `root` into `EntityStore::players`.
@@ -635,7 +674,7 @@ impl ServerGame<'_> {
                         }
                     }
                 }
-                Some(Family::Other) | None => {
+                Some(Family::Other | Family::Knot) | None => {
                     if let Some(o) = bodies.others.get_mut(key) {
                         o.position = to;
                         if let Some([yaw, pitch]) = angles {
@@ -727,22 +766,16 @@ impl ServerGame<'_> {
                     }
                 }
                 Some(Family::Cushion) => {
-                    if let Some(c) = bodies.cushions.get_mut(key) {
-                        c.pos = [
-                            to.x.floor() as i32,
-                            to.y.floor() as i32,
-                            to.z.floor() as i32,
-                        ];
-                        if let Some([yaw, _]) = angles {
-                            c.yaw = yaw;
-                        }
+                    if let Some(c) = bodies.cushions.get_mut(key)
+                        && let Some([yaw, _]) = angles
+                    {
+                        c.yaw = yaw;
                     }
                 }
                 Some(
                     Family::Mob
                     | Family::ItemFrame
                     | Family::Painting
-                    | Family::Knot
                     | Family::EyeOfEnder
                     | Family::Bolt
                     | Family::Fangs
@@ -757,7 +790,8 @@ impl ServerGame<'_> {
                 }
                 actor.set_velocity(velocity);
             }
-            to
+            drop(edit);
+            self.attach_to_block(lp, key, to).unwrap_or(to)
         };
         self.entity_section_step(lp, id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
     }

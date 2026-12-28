@@ -781,6 +781,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     let angles = rotation.map(|_| [o.yaw, o.pitch]);
                     self.teleport_store_pose(lp, key, v, angles);
+                    self.attach_to_block(lp, key, v);
                 }
             }
             Target::Crystal(id) => {
@@ -825,18 +826,15 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Cushion(id) => {
-                // BlockAttachedEntity.setPos: the block it rests on follows the position.
-                if let Some(key) = entity_key_of(&lp.common.lv.store, id)
-                    && let Some(c) = lp.common.lv.bodies.cushions.get_mut(key)
-                {
-                    c.pos = [v.x.floor() as i32, v.y.floor() as i32, v.z.floor() as i32];
-                    if let Some(r) = rotation {
-                        c.yaw = r[0];
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id) {
+                    let angles = base_angles(lp, key, rotation);
+                    if let Some(c) = lp.common.lv.bodies.cushions.get_mut(key)
+                        && let Some([yaw, _]) = angles
+                    {
+                        c.yaw = yaw;
                     }
-                    let yaw = c.yaw;
-                    let angles =
-                        rotation.and_then(|_| Some([yaw, lp.common.lv.store.base(key)?.pitch]));
                     self.teleport_store_pose(lp, key, v, angles);
+                    self.attach_to_block(lp, key, v);
                 }
             }
             Target::Falling(id) => {
@@ -915,7 +913,13 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             // A hook follows its own tick and a dragon part its dragon's.
-            Target::Frame(_) | Target::Painting(_) => self.teleport_hanging(lp, t, v),
+            Target::Frame(id) | Target::Painting(id) => {
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id) {
+                    let angles = base_angles(lp, key, rotation);
+                    self.teleport_store_pose(lp, key, v, angles);
+                    self.attach_to_block(lp, key, v);
+                }
+            }
             Target::Hook(_) | Target::DragonPart(_) | Target::Knot(_) => {}
         }
         if !matches!(t, Target::Player | Target::Guest(_) | Target::Mob(_))

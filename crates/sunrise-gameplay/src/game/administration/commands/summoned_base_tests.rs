@@ -184,6 +184,11 @@ fn rotate_and_tp_turn_every_entity() {
         ("falling_block", "Time:1"),
         ("eye_of_ender", "NoGravity:1b"),
         ("lightning_bolt", "NoGravity:1b"),
+        ("item_frame", "Facing:3b"),
+        ("glow_item_frame", "Facing:0b"),
+        ("painting", r#"facing:1b,variant:"minecraft:kebab""#),
+        ("cushion", "NoGravity:1b"),
+        ("leash_knot", "NoGravity:1b"),
     ];
     with_game_at(root, |game| {
         game.options.dedicated = Some(Vec::new());
@@ -215,6 +220,47 @@ fn rotate_and_tp_turn_every_entity() {
                     }
                 }
                 assert!(game.as_console(lp, |g, lp| g.run_command(lp, "kill @e[tag=turned]")));
+            }
+        });
+    });
+}
+
+/// `BlockAttachedEntity.setPos` picks a block; a frame, painting or knot then stands at its own place on it, and its box with it.
+#[test]
+#[ignore = "daily"]
+fn a_block_attached_entity_stands_at_its_place_on_the_block_it_is_sent_to() {
+    let root = crate::prepared_test_root::prepared_root(&[WORLDGEN_INPUTS, SERVER_INPUTS]);
+    with_game_at(root, |game| {
+        game.options.dedicated = Some(Vec::new());
+        game.with_turn(|game, lp| {
+            game.build_registries();
+            for (kind, own, place) in [
+                ("item_frame", "Facing:3b", [7.5, 201.5, 6.03125]),
+                ("painting", "facing:0b", [7.5, 201.5, 6.03125]),
+                ("leash_knot", "NoGravity:1b", [7.5, 201.375, 6.5]),
+                ("cushion", "NoGravity:1b", [7.9, 201.9, 6.1]),
+            ] {
+                let t = game
+                    .summon_with_nbt(
+                        lp,
+                        &format!("minecraft:{kind}"),
+                        [4.5, 200.0, 4.5],
+                        &format!(r#"{{{own},Tags:["sent"]}}"#),
+                    )
+                    .unwrap()
+                    .expect("it is live");
+                assert!(game.as_console(lp, |g, lp| {
+                    g.run_command(lp, "tp @e[tag=sent,limit=1] 7.9 201.9 6.1")
+                }));
+                let place = sunrise_sim::save::doubles(&place);
+                let (shown, saved) = shown_and_saved(game, lp, t);
+                assert_eq!(shown.get("Pos"), Some(&place), "{kind}");
+                // `EntityTypes.LEASH_KNOT` is never saved.
+                assert_eq!(saved.is_none(), kind == "leash_knot", "{kind}");
+                if let Some(saved) = saved {
+                    assert_eq!(saved.get("Pos"), Some(&place), "{kind} saved");
+                }
+                assert!(game.as_console(lp, |g, lp| g.run_command(lp, "kill @e[tag=sent]")));
             }
         });
     });

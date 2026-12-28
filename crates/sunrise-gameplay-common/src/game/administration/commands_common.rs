@@ -816,35 +816,23 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     /// `Entity.getYRot` and `getXRot`: the entity's angles, not the direction its model faces.
     fn target_rotation(&self, lp: &crate::game::Turn<Self::TurnSide>, t: Target) -> [f32; 2] {
         use crate::game::entity::{EntityProjection, ProjectedBody};
-        use sunrise_sim::entity_nbt::loaded_rotation;
         let bodies = &lp.common.lv.bodies;
         let key = |id| self.side_entity_key_of_wire(lp, id);
-        let saved_rotation = |id| {
-            entity_key_of(&lp.common.lv.store, id)
-                .and_then(|key| lp.common.lv.store.raw(key))
-                .map_or([0.0; 2], loaded_rotation)
-        };
         match t {
             Target::Player => [lp.common.pl.yaw, lp.common.pl.pitch],
             Target::Guest(conn) => self
                 .command_guest_read(lp, conn)
                 .and_then(|guest| guest.projected_rotation())
                 .unwrap_or([0.0; 2]),
-            Target::Painting(id) => key(id)
-                .and_then(|key| bodies.paintings.get(key))
-                .map_or([0.0; 2], |a| {
-                    [f32::from(a.facing) * 90.0, saved_rotation(id)[1]]
-                }),
             Target::Fangs(id) => key(id)
                 .filter(|&key| bodies.fangs.contains(key))
                 .and_then(|key| self.side_entity_base(lp, key))
                 .map_or([0.0; 2], |base| [base.yaw, base.pitch]),
-            Target::Cloud(id) => key(id)
-                .and_then(|key| self.side_entity_base(lp, key))
-                .map_or([0.0; 2], |base| [base.yaw, base.pitch]),
-            Target::Cushion(id) => key(id)
-                .and_then(|key| bodies.cushions.get(key))
-                .map_or([0.0; 2], |a| [a.yaw, saved_rotation(id)[1]]),
+            Target::Cloud(id) | Target::Frame(id) | Target::Painting(id) | Target::Cushion(id) => {
+                key(id)
+                    .and_then(|key| self.side_entity_base(lp, key))
+                    .map_or([0.0; 2], |base| [base.yaw, base.pitch])
+            }
             Target::Hook(id) => {
                 <Self::State as crate::game::side_ops::items::SideOps>::side_command_hook_rotation(
                     lp, self, id,

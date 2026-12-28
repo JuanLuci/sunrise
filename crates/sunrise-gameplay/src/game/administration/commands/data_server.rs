@@ -514,6 +514,8 @@ impl crate::game::ServerGame<'_> {
                             sunrise_core::geometry::Vec3::new(at[0], at[1], at[2]),
                             |base| {
                                 (base.yaw, base.pitch) = (yaw, pitch);
+                                base.flags
+                                    .set(BaseFlags::ON_GROUND, entity_nbt::flag(&tag, "OnGround"));
                             },
                         );
                         self.edit_server_with_bodies(lp, |edit, bodies| {
@@ -775,8 +777,11 @@ impl crate::game::ServerGame<'_> {
                 let origin = crate::game::server_side::paintings::hanging_origin(p.pos, p.step());
                 let yaw = f32::from(p.facing & 3) * 90.0;
                 let area = crate::game::server_side::paintings::hanging_box(p.bounds());
+                let pitch = entity_nbt::loaded_rotation(&tag)[1];
                 self.write_loaded_base(lp, key, origin, |base| {
-                    (base.yaw, base.pitch) = (yaw, 0.0);
+                    (base.yaw, base.pitch) = (yaw, pitch);
+                    base.flags
+                        .set(BaseFlags::ON_GROUND, entity_nbt::flag(&tag, "OnGround"));
                 });
                 self.edit_server(lp)
                     .set_bounds(ServerOccupant::Entity(key), 0.0, 0.0, 0.0, area);
@@ -1233,18 +1238,18 @@ impl crate::game::ServerGame<'_> {
                 let uuid = self.uuid_for(lp, id);
                 let key = entity_key(lp, id)?;
                 let f = lp.common.lv.bodies.item_frames.get(key)?;
-                entity_nbt::item_frame_to_nbt(
-                    f,
-                    uuid,
-                    lp.common.lv.store.raw(key),
-                    self.common.res.items(),
-                )
+                let (raw, items) = (lp.common.lv.store.raw(key), self.common.res.items());
+                let mut tag = entity_nbt::item_frame_to_nbt(f, uuid, raw, items);
+                crate::game::persist::write_live_pose(lp.common.lv.store.base(key)?, &mut tag);
+                tag
             }
             Target::Painting(id) => {
                 let uuid = self.uuid_for(lp, id);
                 let key = entity_key(lp, id)?;
                 let p = lp.common.lv.bodies.paintings.get(key)?;
-                entity_nbt::painting_to_nbt(p, uuid, lp.common.lv.store.raw(key))
+                let mut tag = entity_nbt::painting_to_nbt(p, uuid, lp.common.lv.store.raw(key));
+                crate::game::persist::write_live_pose(lp.common.lv.store.base(key)?, &mut tag);
+                tag
             }
             Target::Boat(id) => {
                 let key = entity_key(lp, id)?;
@@ -1367,11 +1372,10 @@ impl crate::game::ServerGame<'_> {
             Target::Cushion(id) => {
                 let key = entity_key(lp, id)?;
                 let c = lp.common.lv.bodies.cushions.get(key)?;
-                entity_nbt::cushion_to_nbt(
-                    c,
-                    lp.common.lv.store.base(key)?,
-                    lp.common.lv.store.raw(key),
-                )
+                let base = lp.common.lv.store.base(key)?;
+                let mut tag = entity_nbt::cushion_to_nbt(c, base, lp.common.lv.store.raw(key));
+                crate::game::persist::write_live_pose(base, &mut tag);
+                tag
             }
             Target::Falling(id) => {
                 let key = entity_key(lp, id)?;
