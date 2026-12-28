@@ -1558,9 +1558,6 @@ impl crate::game::ServerGame<'_> {
         };
         commit_decoded_entity_id(&mut self.server.next_entity, id);
         let (random, uuid) = with_constructor_random_and_uuid(entity_nbt::uuid(&tag));
-        let bounds = other
-            .display_marker_or_interaction_bounds()
-            .unwrap_or(Aabb::new(other.position, other.position));
         let position = other.position;
         let bounds = match other.knot_check {
             Some(_) => {
@@ -1569,7 +1566,9 @@ impl crate::game::ServerGame<'_> {
                     block.x, block.y, block.z,
                 ])
             }
-            None => Aabb::new(position, position),
+            None => other
+                .display_marker_or_interaction_bounds()
+                .unwrap_or(Aabb::new(position, position)),
         };
         let raw = self.prepare_remembered(lp, id, uuid, tag);
         let key = self.admit_loaded_raw(
