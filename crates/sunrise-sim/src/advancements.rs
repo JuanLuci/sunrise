@@ -1397,13 +1397,31 @@ pub fn block(v: &Value, pos: [i32; 3], w: &dyn World) -> bool {
                 nbt.as_ref()
                     .map(|saved| w.block_entity_components(pos, saved))
             };
-            let tags = |registry: &str, tag: &str, id: &str| w.in_tag(registry, tag, id);
-            let stored = |id: &str, patch: &[(String, Option<sunrise_core::nbt::Tag>)]| {
-                let prototype = w.item_components(&crate::items::ItemStack::new(id, 1));
-                sunrise_world::loot::copy::stack_components(Some(&prototype), patch)
-            };
-            sunrise_world::loot::block_entity_matches(v, nbt.as_ref(), components, &stored, &tags)
+            let world = MatchedWorld(w);
+            sunrise_world::loot::block_entity_matches(v, nbt.as_ref(), components, &world)
         })
+}
+
+/// What a component predicate asks beyond the matched components.
+struct MatchedWorld<'a>(&'a dyn World);
+
+impl sunrise_world::loot::item_predicates::PredicateWorld for MatchedWorld<'_> {
+    fn in_tag(&self, registry: &str, tag: &str, id: &str) -> bool {
+        self.0.in_tag(registry, tag, id)
+    }
+
+    fn stored(
+        &self,
+        id: &str,
+        patch: &[(String, Option<sunrise_core::nbt::Tag>)],
+    ) -> sunrise_core::nbt::Compound {
+        let prototype = self.0.item_components(&crate::items::ItemStack::new(id, 1));
+        sunrise_world::loot::copy::stack_components(Some(&prototype), patch)
+    }
+
+    fn potion_effects(&self, potion: &str) -> Vec<(String, i32, i32)> {
+        sunrise_game_data::potions::effects_of(potion)
+    }
 }
 
 /// `StatePropertiesPredicate` on either the world block or an event's `BLOCK_STATE`.

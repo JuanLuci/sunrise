@@ -6,6 +6,7 @@ pub mod conditions;
 pub mod eval;
 pub mod functions;
 pub mod global_modifiers;
+pub mod item_predicates;
 pub mod kinds;
 mod location;
 mod luck;
@@ -14,6 +15,8 @@ pub mod providers;
 pub mod roll_random;
 pub mod schema;
 pub mod tree;
+mod typed;
+pub use typed::with_nbt_text;
 pub mod visit;
 pub use location::{
     LootLocation, block_entity_matches, component_value_equals, components_match,
@@ -276,8 +279,6 @@ mod loot_conditions;
 use loot_conditions::overlay_map;
 #[path = "loot_copy.rs"]
 pub mod copy;
-#[path = "loot_item_predicates.rs"]
-pub mod item_predicates;
 mod predicates;
 pub use predicates::load_predicates;
 
