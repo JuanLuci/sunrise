@@ -239,17 +239,19 @@ impl ServerGame<'_> {
         Ok(Arc::clone(&ops.generation))
     }
 
-    /// One command argument bound on top of the live generation: the only parser of an inline loot value.
+    /// One command argument bound on top of the live generation: the only parser of an inline loot value. `nbt` is the tag of a
+    /// value typed in place; a number provider holds no flag and no NBT, so it needs none.
     pub(in crate::game) fn bind_command_loot(
         &mut self,
         lp: &ServerTurn,
         kind: InlineKind,
         value: &Value,
+        nbt: Option<&Tag>,
         path: &str,
     ) -> Result<InlineNode, String> {
         let ops = loot_operands(self, lp).ok_or_else(|| NO_LOOT_TABLES.to_owned())?;
         ops.generation
-            .bind_inline(kind, value, &ops.generation_sources(), path)
+            .bind_typed(kind, value, nbt, &ops.generation_sources(), path)
             .map_err(|error| error.to_string())
     }
 
@@ -369,7 +371,7 @@ impl ServerGame<'_> {
     ) -> Result<Computed, Arith> {
         let origin = c.without_this.unwrap_or_else(|| self.source_position(lp));
         let subjects = self.compute_subjects(lp, c)?;
-        let node = self.bind_command_loot(lp, kind, v, "provider")?;
+        let node = self.bind_command_loot(lp, kind, v, None, "provider")?;
         let capture = self.capture_roll(
             lp,
             node.read_needs(),

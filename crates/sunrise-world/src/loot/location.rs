@@ -145,7 +145,7 @@ pub fn exact_components_match(expected: &Value, components: &Compound) -> bool {
         .flatten()
         .all(|(id, want)| {
             let id = full_id(id);
-            let want = if id == "minecraft:custom_data" {
+            let want = if crate::custom_data::reads_text(&id) {
                 super::nbt_predicate_tag(want)
             } else {
                 super::json_tag(want)
