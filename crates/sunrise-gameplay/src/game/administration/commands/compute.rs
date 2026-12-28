@@ -77,6 +77,17 @@ pub(in crate::game) fn command_facts<'a>(
     }
 }
 
+impl ServerGame<'_> {
+    /// THIS_ENTITY of a command's loot context: the entity that runs it.
+    pub(in crate::game) fn command_subject(&mut self, lp: &ServerTurn) -> Option<Subject> {
+        let entity = match &self.server.command_source {
+            Some(source) => source.entity,
+            None => self.player_source(lp).entity,
+        };
+        entity.and_then(|entity| self.loot_subject(lp, entity))
+    }
+}
+
 /// A loan that did not open, lend or restore ends the command; the fault is the log's.
 pub(in crate::game) fn loan_failed(fault: impl std::fmt::Debug) -> CommandError {
     log::error!("a command's level random loan failed: {fault:?}");

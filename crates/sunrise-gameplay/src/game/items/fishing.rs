@@ -1,5 +1,5 @@
 //! Fishing: `FishingRodItem.use` (cast / reel in), the `FishingHook` body and its `gameplay/fishing` catch.
-use crate::game::loot_facts::{level_id_for_loan, loot_operands};
+use crate::game::loot_facts::{RollCapture, level_id_for_loan, loot_operands};
 use crate::game::server_side::{
     ServerTurn,
     level_loan::LevelLoanScope,
@@ -213,9 +213,10 @@ fn roll_fishing(
     lp: &ServerTurn,
     loan: &mut RandomLoan,
     roll: &FishingRoll<'_>,
+    capture: &RollCapture,
 ) -> Result<Vec<ItemStack>, RollFailure> {
     let mut operands = loot_operands(game, lp).ok_or(RollFailure::NoTables)?;
-    let (items, scope) = (operands.items, operands.entity_scope());
+    let (items, scope) = (operands.items, operands.entity_scope_with(capture));
     let generation = items.loot_generation();
     let table = Identifier::parse(roll.table)
         .ok()
@@ -282,9 +283,12 @@ impl crate::game::ServerGame<'_> {
         roll: &FishingRoll<'_>,
     ) -> Result<Vec<ItemStack>, RollFailure> {
         let level = level_id_for_loan(self, lp).ok_or(RollFailure::NotLoaded)?;
+        let reads = self.table_reads(roll.table);
+        let subjects = std::iter::once(roll.this).chain(roll.attacker);
+        let capture = self.capture_reads(lp, &reads, subjects);
         let mut scope = LevelLoanScope::<RandomLoan>::open(&mut *self, lp, level)
             .map_err(|error| RollFailure::Loan(format!("{error:?}")))?;
-        let rolled = scope.run(|game, lp, loan| roll_fishing(game, &*lp, loan, roll));
+        let rolled = scope.run(|game, lp, loan| roll_fishing(game, &*lp, loan, roll, &capture));
         let settled = scope.finish();
         settled.map_err(|fault| RollFailure::Loan(format!("{fault:?}")))?;
         rolled.map_err(|fault| RollFailure::Loan(format!("{fault:?}")))?

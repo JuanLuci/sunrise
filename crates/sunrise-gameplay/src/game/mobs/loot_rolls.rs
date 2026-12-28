@@ -111,7 +111,7 @@ pub(in crate::game) struct EntityRoll<'a> {
 
 impl<'a> EntityRoll<'a> {
     /// The entities the roll reads, each as the loot context names it.
-    fn subjects(&self) -> impl Iterator<Item = &'a Subject> {
+    fn subjects(&self) -> impl Iterator<Item = &'a Subject> + Clone {
         [
             self.this,
             self.attacker,
@@ -534,8 +534,8 @@ impl ServerGame<'_> {
     ) -> Result<Vec<ItemStack>, RollFailure> {
         let level = level_id_for_loan(self, lp).ok_or(RollFailure::NotLoaded)?;
         let listened = mod_api::__private::listened(mod_api::HookId::EnchantedEntityLoot);
-        let needs = self.table_read_needs(roll.table);
-        let capture = self.capture_roll(lp, needs, roll.subjects());
+        let reads = self.table_reads(roll.table);
+        let capture = self.capture_reads(lp, &reads, roll.subjects());
         if let Some(ask) = roll.ask.as_ref().filter(|_| listened) {
             return self.roll_listened(lp, level, roll, ask, &capture);
         }

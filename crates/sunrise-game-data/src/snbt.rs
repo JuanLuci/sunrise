@@ -13,6 +13,7 @@ struct Pretty {
     result: Text,
     indent_depth: usize,
     depth: usize,
+    plain: bool,
 }
 fn is_numeric(t: &Tag) -> bool {
     matches!(
@@ -22,11 +23,14 @@ fn is_numeric(t: &Tag) -> bool {
 }
 impl Pretty {
     fn lit(&mut self, s: &str, color: Option<u32>) {
-        let t = match color {
+        let t = self.styled(s, color);
+        self.result.push(t);
+    }
+    fn styled(&self, s: &str, color: Option<u32>) -> Text {
+        match color.filter(|_| !self.plain) {
             Some(c) => Text::styled(s, Style::color(c)),
             None => Text::literal(s),
-        };
-        self.result.push(t);
+        }
     }
     fn number(&mut self, s: &str, suffix: &str) {
         self.lit(s, Some(text::GOLD));
@@ -167,7 +171,13 @@ impl Pretty {
                 {
                     self.lit(&key, Some(text::AQUA));
                 } else {
-                    self.quoted(&key, text::AQUA);
+                    // A quoted key is one component, its text and the closing quote below the opening one.
+                    let q = quote_and_escape(&key);
+                    let (open, inner) = (&q[..1], &q[1..q.len() - 1]);
+                    let key = Text::literal(open)
+                        .append(self.styled(inner, Some(text::AQUA)))
+                        .append(Text::literal(open));
+                    self.result.push(key);
                 }
                 self.lit(":", None);
                 self.lit(" ", None);
@@ -191,12 +201,20 @@ impl Pretty {
 pub fn pretty(tag: &Tag) -> Text {
     pretty_indented(tag, "")
 }
+/// The same text and parts as [`pretty`], without the colours.
+pub fn pretty_plain(tag: &Tag) -> Text {
+    visited(tag, "", true)
+}
 pub fn pretty_indented(tag: &Tag, indentation: &str) -> Text {
+    visited(tag, indentation, false)
+}
+fn visited(tag: &Tag, indentation: &str, plain: bool) -> Text {
     let mut p = Pretty {
         indentation: indentation.to_owned(),
         result: Text::empty(),
         indent_depth: 0,
         depth: 0,
+        plain,
     };
     p.visit(tag);
     p.result
