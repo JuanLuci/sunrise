@@ -331,6 +331,18 @@ impl<'a> LootItems for ItemCaps<'a> {
         c
     }
 
+    fn edit_whole(
+        &self,
+        c: &mut LootCandidate,
+        edit: &mut dyn FnMut(&mut dyn LootStackEditAccess) -> Result<(), LootError>,
+    ) -> Result<Option<String>, LootError> {
+        let before = c.clone();
+        edit(c)?;
+        let whole =
+            crate::bundle::validate_whole(self.items, &self.resolved(c), i64::from(c.count()));
+        Ok(whole.err().inspect(|_| *c = before))
+    }
+
     fn max_stack(&self, c: &LootCandidate) -> i32 {
         c.max_stack_view(self.items)
     }

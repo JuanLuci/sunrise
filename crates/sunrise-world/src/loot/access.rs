@@ -323,6 +323,14 @@ pub trait LootItems {
     #[allow(clippy::wrong_self_convention)]
     fn from_stack(&self, stack: Self::Stack) -> Self::Candidate;
     fn edit<'c>(&self, c: &'c mut Self::Candidate) -> &'c mut dyn LootStackEditAccess;
+    /// `ItemStack.applyComponentsAndValidate`: an edit that leaves a stack no item may be is undone, and why is returned.
+    fn edit_whole(
+        &self,
+        c: &mut Self::Candidate,
+        edit: &mut dyn FnMut(&mut dyn LootStackEditAccess) -> Result<(), LootError>,
+    ) -> Result<Option<String>, LootError> {
+        edit(self.edit(c)).map(|()| None)
+    }
     fn max_stack(&self, c: &Self::Candidate) -> i32;
     fn split(&self, c: Self::Candidate, at: i32) -> (Self::Candidate, Self::Candidate);
     #[allow(clippy::wrong_self_convention)]

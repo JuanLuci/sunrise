@@ -82,6 +82,47 @@ pub(crate) fn max_stack(items: &Items, stack: &ItemStack) -> u32 {
         .max(1) as u32
 }
 
+/// `ItemStack.validateStrict` for `count` of `stack`: why no item may be this stack.
+pub(crate) fn validate_whole(items: &Items, stack: &ItemStack, count: i64) -> Result<(), String> {
+    let info = items.get(&stack.item);
+    let maximum = max_stack(items, stack);
+    if !sunrise_world::item_template::durability_allows_stack_size(
+        stack.carries_component(info, "minecraft:max_damage"),
+        i64::from(maximum),
+    ) {
+        return Err("Item cannot be both damageable and stackable".into());
+    }
+    let sizes = |contents: &mut dyn Iterator<Item = &ItemStack>| {
+        for inside in contents {
+            let maximum = max_stack(items, inside);
+            if inside.count > maximum {
+                let count = inside.count;
+                return Err(format!(
+                    "Item stack with count of {count} was larger than maximum: {maximum}"
+                ));
+            }
+        }
+        Ok(())
+    };
+    let holding = |id| stack.component_data(info, id);
+    if let Some(data) = holding("minecraft:container") {
+        sizes(&mut data.container.iter().map(|(_, inside)| inside))?;
+    }
+    if let Some(data) = holding(VANILLA_COMPONENT) {
+        sizes(&mut data.bundle_contents.iter())?;
+        resolved_weight(items, data).map_err(|_| "Excessive total bundle weight".to_owned())?;
+    }
+    if let Some(data) = holding("minecraft:charged_projectiles") {
+        sizes(&mut data.charged.iter())?;
+    }
+    if count > i64::from(maximum) {
+        return Err(format!(
+            "Item stack with stack size of {count} was larger than maximum: {maximum}"
+        ));
+    }
+    Ok(())
+}
+
 /// The exact weight of a contents list, resolved once (`BundleContents` computes `weight` in its
 /// constructor and keeps it in the component). A [`StackData`] holds it for its own list and drops
 /// it when it is handed out for editing (`ItemStack::data_mut`) or cloned, so the bar and
