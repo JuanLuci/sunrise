@@ -1131,11 +1131,15 @@ impl crate::game::ServerGame<'_> {
             biomes.table.registered_keys().iter().cloned(),
         ));
         drop(registries);
-        // `HolderSetCodec.lookupTag`: an advancement naming a tag that is not bound is refused.
-        let unbound = advancements.unbound_tags(|registry, tag| {
-            pack_tags
-                .get(registry)
-                .is_some_and(|tags| tags.contains_key(tag))
+        // `HolderSetCodec.lookupTag`: an advancement naming a tag that is not bound is refused,
+        // and so is the load when one names a recipe or a loot table that is not there.
+        let tagged = |registry: &str, tag: &str| {
+            let tags = pack_tags.get(registry);
+            tags.is_some_and(|tags| tags.contains_key(tag))
+        };
+        let unbound = advancements.unbound(tagged, |registry, id| match registry {
+            "recipe" => stations.recipe_index.contains(id),
+            _ => loot.has_table(id),
         });
         if !unbound.is_empty() {
             return Err(unbound.join("\n").into());
