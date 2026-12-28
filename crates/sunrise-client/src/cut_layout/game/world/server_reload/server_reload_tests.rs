@@ -693,91 +693,91 @@ fn server_reload_delivers_mod_files_overrides_and_preserves_all_data_on_failure(
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             game.with_turn(|game, lp| {
-            install_mod_resources(game, &resources, &package);
-            game.load_world(lp, request(&world)).unwrap();
-            assert_eq!(
-                *live.lock().unwrap(),
-                7,
-                "override 2 plus other namespace 5"
-            );
-            assert!(game.run_command(lp, "datapack disable \"file/test\""));
-            assert_eq!(
-                *live.lock().unwrap(),
-                1,
-                "the mod's packaged file is the fallback"
-            );
-            assert!(game.run_command(lp, "datapack enable \"file/test\""));
-            assert_eq!(*live.lock().unwrap(), 7);
-            write(&data, "3");
-            assert!(game.run_command(lp, "reload"));
-            assert_eq!(*live.lock().unwrap(), 8);
-            let old_function = game.server.fns.0.store.functions["reload_test:keep"].clone();
-            let old_selection = std::fs::read(world.join("datapacks.json")).unwrap();
-            let old_enabled = game.server.fns.0.enabled().to_vec();
-            let old_vanilla_disabled = game.server.cmds.0.vanilla_disabled;
-            write(&data, "4");
-            write(&function, "say new");
-            reject.store(true, Ordering::Relaxed);
-            game.server.chat_capture = Some(Vec::new());
-            assert!(!game.run_command(lp, "reload"));
-            let replies = game.server.chat_capture.take().unwrap();
-            let replies: Vec<_> = replies.iter().map(|reply| reply.plain()).collect();
-            assert!(
-                replies.iter().any(|reply| {
-                    reply.contains("reload listener reload_test:check: reload_test:value: rejected new machine data")
-                        && reply.contains("[circular error source]")
-                }),
-                "expected circular source diagnostic in command replies: {replies:?}"
-            );
-            assert_eq!(
-                *live.lock().unwrap(),
-                8,
-                "earlier successful prepare must not publish"
-            );
-            assert_eq!(
-                game.server.fns.0.store.functions["reload_test:keep"],
-                old_function
-            );
-            assert!(!game.run_command(lp, "datapack disable \"file/test\""));
-            assert_eq!(
-                std::fs::read(world.join("datapacks.json")).unwrap(),
-                old_selection
-            );
-            assert_eq!(
-                game.server.fns.0.enabled(),
-                old_enabled,
-                "the refused change publishes nothing"
-            );
-            assert_eq!(
-                game.server.cmds.0.vanilla_disabled, old_vanilla_disabled,
-                "the refused change flips no command switch"
-            );
-            assert!(
-                game.server
-                    .fns
-                    .0
-                    .store
-                    .functions
-                    .contains_key("reload_test:keep")
-            );
-            assert_eq!(*live.lock().unwrap(), 8);
-            reject.store(false, Ordering::Relaxed);
-            write(&data, "not JSON");
-            let error = game
-                .reload_datapacks(lp, true, &game.level.enabled_features.clone())
-                .err()
-                .unwrap()
-                .to_string();
-            assert!(
-                error.contains("reload listener reload_test:data: reload_test:value"),
-                "{error}"
-            );
-            assert_eq!(*live.lock().unwrap(), 8);
-            assert_eq!(
-                game.server.fns.0.store.functions["reload_test:keep"],
-                old_function
-            );
-        });
+                install_mod_resources(game, &resources, &package);
+                game.load_world(lp, request(&world)).unwrap();
+                assert_eq!(
+                    *live.lock().unwrap(),
+                    7,
+                    "override 2 plus other namespace 5"
+                );
+                assert!(game.run_command(lp, "datapack disable \"file/test\""));
+                assert_eq!(
+                    *live.lock().unwrap(),
+                    1,
+                    "the mod's packaged file is the fallback"
+                );
+                assert!(game.run_command(lp, "datapack enable \"file/test\""));
+                assert_eq!(*live.lock().unwrap(), 7);
+                write(&data, "3");
+                assert!(game.run_command(lp, "reload"));
+                assert_eq!(*live.lock().unwrap(), 8);
+                let old_function = game.server.fns.0.store.functions["reload_test:keep"].clone();
+                let old_selection = std::fs::read(world.join("datapacks.json")).unwrap();
+                let old_enabled = game.server.fns.0.enabled().to_vec();
+                let old_vanilla_disabled = game.server.cmds.0.vanilla_disabled;
+                write(&data, "4");
+                write(&function, "say new");
+                reject.store(true, Ordering::Relaxed);
+                game.server.chat_capture = Some(Vec::new());
+                assert!(!game.run_command(lp, "reload"));
+                let replies = game.server.chat_capture.take().unwrap();
+                let replies: Vec<_> = replies.iter().map(|reply| reply.plain()).collect();
+                let refused =
+                    sunrise_game_data::text::Text::translate("commands.reload.failure", &[]);
+                assert!(replies.contains(&refused.plain()), "{replies:?}");
+                assert!(
+                    !replies.iter().any(|reply| reply.contains("reload_test")),
+                    "the reason is only in the log: {replies:?}"
+                );
+                assert_eq!(
+                    *live.lock().unwrap(),
+                    8,
+                    "earlier successful prepare must not publish"
+                );
+                assert_eq!(
+                    game.server.fns.0.store.functions["reload_test:keep"],
+                    old_function
+                );
+                assert!(!game.run_command(lp, "datapack disable \"file/test\""));
+                assert_eq!(
+                    std::fs::read(world.join("datapacks.json")).unwrap(),
+                    old_selection
+                );
+                assert_eq!(
+                    game.server.fns.0.enabled(),
+                    old_enabled,
+                    "the refused change publishes nothing"
+                );
+                assert_eq!(
+                    game.server.cmds.0.vanilla_disabled, old_vanilla_disabled,
+                    "the refused change flips no command switch"
+                );
+                assert!(
+                    game.server
+                        .fns
+                        .0
+                        .store
+                        .functions
+                        .contains_key("reload_test:keep")
+                );
+                assert_eq!(*live.lock().unwrap(), 8);
+                reject.store(false, Ordering::Relaxed);
+                write(&data, "not JSON");
+                let error = game
+                    .reload_datapacks(lp, true, &game.level.enabled_features.clone())
+                    .err()
+                    .unwrap()
+                    .to_string();
+                assert!(
+                    error.contains("reload listener reload_test:data: reload_test:value"),
+                    "{error}"
+                );
+                assert_eq!(*live.lock().unwrap(), 8);
+                assert_eq!(
+                    game.server.fns.0.store.functions["reload_test:keep"],
+                    old_function
+                );
+            });
         })
     });
     std::fs::remove_dir_all(root).unwrap();
