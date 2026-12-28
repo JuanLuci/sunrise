@@ -1,4 +1,5 @@
 //! Items-owned K-P1 capabilities: the item side of a loot roll, its registry rows and the sequence pool.
+use crate::bundle::{Contents, vanilla_fits_inside_container_items};
 use crate::equipment::SLOT_NAMES;
 use crate::item_data::raw_template_tag;
 use crate::items::{ItemStack, Items, TagRegistry};
@@ -290,7 +291,16 @@ impl<'a> ItemCaps<'a> {
                     })
                     .collect::<Result<_, _>>()?,
             ),
-            ContainerComponent::BundleContents | ContainerComponent::ChargedProjectiles => {
+            ContainerComponent::BundleContents => {
+                let mut bundle = Contents::from_items(self.items, Vec::new())
+                    .ok_or_else(|| LootError::Effect("a bundle has no weight".into()))?;
+                for (_, mut stack) in filled {
+                    let fits = vanilla_fits_inside_container_items(&stack);
+                    bundle.try_insert(self.items, &mut stack, fits);
+                }
+                Tag::List(bundle.items().iter().map(raw_template_tag).collect())
+            }
+            ContainerComponent::ChargedProjectiles => {
                 Tag::List(filled.map(|(_, stack)| raw_template_tag(&stack)).collect())
             }
         };

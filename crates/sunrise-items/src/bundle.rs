@@ -109,6 +109,12 @@ fn effective<'a>(items: &'a Items, stack: &'a ItemStack) -> Option<&'a StackData
     stack.component_data(items.get(&stack.item), VANILLA_COMPONENT)
 }
 
+/// Vanilla's `Item.canFitInsideContainerItems`: a shulker box can't go inside an item that
+/// holds items (`ShulkerBoxBlock` items answer false).
+pub fn vanilla_fits_inside_container_items(stack: &ItemStack) -> bool {
+    !stack.item.ends_with("shulker_box")
+}
+
 /// The stack's effective `minecraft:bundle_contents` (see [`effective`]).
 pub fn contents_of<'a>(items: &'a Items, stack: &'a ItemStack) -> Option<&'a [ItemStack]> {
     effective(items, stack).map(|data| &data.bundle_contents[..])

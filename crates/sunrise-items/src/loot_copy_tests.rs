@@ -498,6 +498,67 @@ fn copy_custom_data_runs_ordered_nbt_operations_over_every_source() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// Each stack goes to the front of the bundle or joins its kind, and only what fits goes in.
+#[test]
+fn a_bundle_filled_by_loot_takes_its_stacks_one_by_one() {
+    let root = scratch("fill-bundle");
+    std::fs::create_dir_all(&root).unwrap();
+    let stacks = json!({"minecraft:max_stack_size":64});
+    let bundle = json!({"minecraft:max_stack_size":1,"minecraft:bundle_contents":[]});
+    std::fs::write(
+        root.join("items.json"),
+        json!({"minecraft:stick":stacks,"minecraft:dirt":stacks,"minecraft:shulker_box":{"minecraft:max_stack_size":1},"minecraft:bundle":bundle}).to_string(),
+    )
+    .unwrap();
+    let items = catalog(&root);
+    let rows = Rows::of_items(&items);
+    let fill = |inside: &[(&str, i32)]| {
+        let entries: Vec<_> = inside
+            .iter()
+            .map(|(item, count)| json!({"type":"minecraft:item","name":item,"modifier":{"type":"minecraft:set_count","count":count}}))
+            .collect();
+        let table = json!({"type":"minecraft:empty","pools":[{"rolls":1,"entries":[{
+            "type":"minecraft:item","name":"minecraft:bundle",
+            "modifier":{"type":"minecraft:set_contents","component":"minecraft:bundle_contents","entries":entries}
+        }]}]});
+        let mut random = LegacyRandom::new(1);
+        let facts = blank_facts();
+        let rolled = roll_inline(
+            &items,
+            &rows,
+            &StubReads::new(),
+            &facts,
+            &table,
+            &mut random,
+        );
+        let bundle = rolled.unwrap().remove(0);
+        let held = crate::bundle::contents_of(&items, &bundle).unwrap();
+        held.iter()
+            .map(|stack| (stack.item.to_string(), stack.count))
+            .collect::<Vec<_>>()
+    };
+    let (stick, dirt) = ("minecraft:stick", "minecraft:dirt");
+    let held = |inside: &[(&str, u32)]| {
+        let inside = inside.iter();
+        inside
+            .map(|(item, count)| ((*item).to_owned(), *count))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        fill(&[(stick, 2), (dirt, 3), (stick, 4)]),
+        held(&[(stick, 6), (dirt, 3)])
+    );
+    assert_eq!(
+        fill(&[(stick, 60), (dirt, 60)]),
+        held(&[(dirt, 4), (stick, 60)])
+    );
+    assert_eq!(
+        fill(&[("minecraft:shulker_box", 1), (dirt, 1)]),
+        held(&[(dirt, 1)])
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn copy_custom_data_respects_removed_prototype_data() {
     let root = scratch("copy-removed");
