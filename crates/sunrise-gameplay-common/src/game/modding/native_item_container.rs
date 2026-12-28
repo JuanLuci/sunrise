@@ -8,8 +8,9 @@
 //! they return. The contents live in `minecraft:container`, as a shulker box
 //! item keeps them. They hold no world state, so they work on any side.
 
+use std::borrow::Cow;
 use sunrise_core::nbt::Tag;
-use sunrise_items::items::ItemStack;
+use sunrise_items::items::{ItemStack, Items};
 
 /// `ItemContainerContents`' limit on slots.
 const MAX_SLOTS: u32 = 256;
@@ -28,6 +29,17 @@ fn contents(stack: &ItemStack, size: u32) -> Vec<Option<ItemStack>> {
         }
     }
     slots
+}
+
+/// `stack` with what it holds settled (`ItemStackTemplate.create`), copied only when that can matter.
+fn opened<'a>(stack: &'a ItemStack, items: &Items) -> Cow<'a, ItemStack> {
+    let mut stack = Cow::Borrowed(stack);
+    if stack.container().iter().any(|(_, s)| s.data().is_some()) {
+        for (_, item) in &mut stack.to_mut().data_mut().container {
+            item.settle(items);
+        }
+    }
+    stack
 }
 
 /// One item of `stack`, unchanged.
@@ -215,7 +227,7 @@ pub trait NativeItemContainerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         stack: &ItemStack,
     ) -> Option<Vec<Option<ItemStack>>> {
         let size = self.item_container_size(lp, &stack.item)?;
-        (stack.count > 0).then(|| contents(stack, size))
+        (stack.count > 0).then(|| contents(&opened(stack, self.res.items()), size))
     }
     /// `ResourceHandler.insert`: as much of `item` as fits into one item of
     /// `stack`, topping up the slots that hold the same item and components
@@ -234,7 +246,8 @@ pub trait NativeItemContainerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     ) -> Option<(u32, ItemStack)> {
         let size = self.item_container_size(lp, &stack.item);
         let fits = self.fits_inside_container_items(item);
-        insert_one(stack, size, item, self.item_container_limit(item), fits)
+        let stack = opened(stack, self.res.items());
+        insert_one(&stack, size, item, self.item_container_limit(item), fits)
     }
     /// `ResourceHandler.insert_at(index, …)`: as `item_container_insert`,
     /// into slot `slot` alone: topped up when it holds the same item and
@@ -250,7 +263,7 @@ pub trait NativeItemContainerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let size = self.item_container_size(lp, &stack.item);
         let fits = self.fits_inside_container_items(item);
         insert_into(
-            stack,
+            &opened(stack, self.res.items()),
             size,
             slot,
             item,
@@ -292,7 +305,7 @@ pub trait NativeItemContainerGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         max: u32,
     ) -> Option<(Option<ItemStack>, ItemStack)> {
         let size = self.item_container_size(lp, &stack.item);
-        extract_one(stack, size, slot, max)
+        extract_one(&opened(stack, self.res.items()), size, slot, max)
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> NativeItemContainerGameExt1<'__sg> for G {}

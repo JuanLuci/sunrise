@@ -130,8 +130,11 @@ fn namespaced(id: &str) -> Cow<'_, str> {
 }
 
 /// Each stack of a list component with its position.
-fn positions(list: &[ItemStack]) -> Vec<(i32, ItemStack)> {
-    list.iter().cloned().zip(0..).map(|(s, i)| (i, s)).collect()
+fn positions(items: &Items, list: &[ItemStack]) -> Vec<(i32, ItemStack)> {
+    list.iter()
+        .zip(0..)
+        .map(|(s, i)| (i, s.clone().created(items)))
+        .collect()
 }
 
 /// `Identifier.compareTo`'s key: path, then namespace.
@@ -259,10 +262,10 @@ impl<'a> ItemCaps<'a> {
             ContainerComponent::Container => data
                 .container
                 .iter()
-                .map(|(slot, s)| (i32::from(*slot), s.clone()))
+                .map(|(slot, s)| (i32::from(*slot), s.clone().created(self.items)))
                 .collect(),
-            ContainerComponent::BundleContents => positions(&data.bundle_contents),
-            ContainerComponent::ChargedProjectiles => positions(&data.charged),
+            ContainerComponent::BundleContents => positions(self.items, &data.bundle_contents),
+            ContainerComponent::ChargedProjectiles => positions(self.items, &data.charged),
         })
     }
 

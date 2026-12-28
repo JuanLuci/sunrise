@@ -630,10 +630,15 @@ impl Component {
         stack: &ItemStack,
     ) -> Vec<Option<ItemStack>> {
         if self == Self::Bundle {
-            return sunrise_items::bundle::contents_of(catalog, stack)
-                .map_or_else(Vec::new, |inside| {
-                    inside.iter().cloned().map(Some).collect()
-                });
+            return sunrise_items::bundle::contents_of(catalog, stack).map_or_else(
+                Vec::new,
+                |inside| {
+                    inside
+                        .iter()
+                        .map(|item| Some(item.clone().created(catalog)))
+                        .collect()
+                },
+            );
         }
         let Some(data) = stack.data() else {
             return Vec::new();
@@ -648,12 +653,16 @@ impl Component {
                     .unwrap_or(0);
                 let mut out = vec![None; size];
                 for (i, item) in &data.container {
-                    out[usize::from(*i)] = Some(item.clone());
+                    out[usize::from(*i)] = Some(item.clone().created(catalog));
                 }
                 out
             }
             Self::Bundle => unreachable!("a bundle's slots are read above"),
-            Self::Charged => data.charged.iter().cloned().map(Some).collect(),
+            Self::Charged => data
+                .charged
+                .iter()
+                .map(|item| Some(item.clone().created(catalog)))
+                .collect(),
         }
     }
     /// ComponentSlotCollection writes a single normalized component back to

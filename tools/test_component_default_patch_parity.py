@@ -127,10 +127,120 @@ def program():
     return ops
 
 
+PEARL = '{id:"minecraft:ender_pearl",count:2,components:{"minecraft:max_stack_size":16}}'
+PLAIN = '{id:"minecraft:ender_pearl",count:2}'
+
+
+def taken_out():
+    """A stack that comes out of another is a new one: it joins a plain one."""
+    ops, seq = [], [0]
+
+    def cmd(text, label):
+        ops.append({'op': 'cmd', 'cmd': text, 'label': label})
+
+    def tick(n=1):
+        ops.append({'op': 'tick', 'n': n})
+
+    def click(slot, button=0):
+        ops.append({'op': 'craft_menu_click', 'slot': slot, 'button': button, 'input': 0})
+
+    def use(pos):
+        seq[0] += 1
+        ops.append({'op': 'use_block', 'pos': pos, 'face': 1, 'sequence': seq[0]})
+
+    def use_item():
+        seq[0] += 1
+        ops.append({'op': 'use_item', 'sequence': seq[0], 'yaw': 0.0, 'pitch': 90.0})
+
+    def inventory(label):
+        cmd('/data get entity @s Inventory', label)
+
+    def give(slot, stack, label):
+        cmd(f'/item replace entity @s hotbar.{slot} with {stack}', label)
+
+    def joins(at, label):
+        cmd(f'/loot insert {at} loot {{pools:[{{rolls:1,entries:[{{type:"item",name:"ender_pearl"}}]}}]}}', f'{label}: a plain one')
+        cmd(f'/data get block {at} Items', f'{label}: joined')
+    cmd('/gamerule spawn_mobs false', 'no spawns')
+    cmd('/gamerule show_advancement_messages false', 'no advancements')
+    cmd('/forceload add 0 0', 'loaded')
+    ops.append({'op': 'wait_chunks', 'chunks': [[0, 0], [-1, 0], [0, -1], [-1, -1]]})
+    tick(40)
+    cmd('/fill -4 199 -4 6 199 6 stone', 'floor')
+    cmd('/tp @s 0.5 200 0.5 0 90', 'here')
+    cmd('/gamemode survival', 'survival')
+    tick(40)
+    # The table's slots: 10-36 the inventory, 37-45 the hotbar.
+    for name, inside in (('patched', PEARL), ('plain and patched', f'{PLAIN},{PEARL}'), ('patched and plain', f'{PEARL},{PLAIN}')):
+        for other in ('ender_pearl', 'ender_pearl[max_stack_size=16]', 'ender_pearl[max_stack_size=17]', 'stick'):
+            label = f'{name} beside {other}'
+            cmd('/setblock 1 200 1 crafting_table', label)
+            tick(2)
+            use([1, 200, 1])
+            for put_in in (False, True):
+                cmd('/clear @s', label)
+                give(0, f'bundle[bundle_contents=[{inside}]]', label)
+                give(1, f'{other} 3', label)
+                if put_in:
+                    click(38)
+                    click(37)
+                    inventory(f'{label}: put in')
+                for n in range(3):
+                    click(37, 1)
+                    click(39 if put_in else 38)
+                    inventory(f'{label}: {"back " if put_in else ""}out {n + 1}')
+                    click(40)
+            ops.append({'op': 'craft_menu_close'})
+            tick()
+            cmd('/setblock 1 200 1 air', label)
+    # What a burnt one held lies beside a plain one.
+    for held in (f'bundle[bundle_contents=[{PEARL}]]', f'shulker_box[container=[{{slot:0,item:{PEARL}}}]]'):
+        label = held.split('[')[0] + ' burnt'
+        cmd('/clear @s', label)
+        cmd('/setblock 5 200 5 barrel', label)
+        cmd(f'/item replace block 5 200 5 container.0 with {held}', label)
+        cmd('/summon item 3.5 200 3.5 {PickupDelay:32767s,Tags:["b"],Item:{id:"stick",count:1}}', label)
+        cmd('/item replace entity @e[tag=b,limit=1] contents from block 5 200 5 container.0', label)
+        cmd('/damage @e[tag=b,limit=1] 20 minecraft:lava', label)
+        cmd('/kill @e[tag=b]', label)
+        cmd('/data get entity @e[type=item,limit=1] Item', f'{label}: spilt')
+        cmd('/tp @e[type=item] 3.5 200 3.5', label)
+        cmd('/execute as @e[type=item] run data merge entity @s {Motion:[0d,0d,0d],PickupDelay:32767s}', label)
+        cmd(f'/summon item 3.5 200 3.5 {{PickupDelay:32767s,Item:{PLAIN}}}', label)
+        tick(45)
+        cmd('/execute if entity @e[type=item]', f'{label}: how many')
+        cmd('/data get entity @e[type=item,limit=1] Item', f'{label}: joined')
+        cmd('/kill @e[type=item]', label)
+        cmd('/setblock 5 200 5 air', label)
+    # A box placed by hand, then emptied by a hopper.
+    cmd('/clear @s', 'box')
+    cmd('/gamemode creative', 'box')
+    give(0, f'shulker_box[container=[{{slot:0,item:{PEARL}}}]]', 'box')
+    use([2, 199, 2])
+    joins('2 200 2', 'box placed')
+    cmd('/setblock 2 198 2 barrel{Items:[{Slot:0b,id:"ender_pearl",count:1}]}', 'box')
+    cmd('/setblock 2 199 2 hopper[facing=down]', 'box')
+    tick(40)
+    cmd('/data get block 2 198 2 Items', 'box: emptied by a hopper')
+    cmd('/setblock 2 200 2 air', 'box: gone')
+    cmd('/setblock 2 199 2 stone', 'box: floor')
+    cmd('/gamemode survival', 'box: survival')
+    # A modifier changes the stacks inside.
+    for item, component, value in (('bundle', 'bundle_contents', f'[{PEARL}]'), ('shulker_box', 'container', f'[{{slot:0,item:{PEARL}}}]'),
+                                   ('crossbow', 'charged_projectiles', '[{id:"minecraft:arrow",count:1,components:{"minecraft:max_stack_size":64}}]')):
+        cmd('/clear @s', item)
+        give(0, f'{item}[{component}={value}]', item)
+        for modifier in ('{type:"set_count",count:1,add:true}', '{type:"set_components",components:{"minecraft:max_stack_size":16}}',
+                         '{type:"set_components",components:{"minecraft:max_stack_size":17}}'):
+            cmd(f'/item modify entity @s hotbar.0 {{type:"modify_contents",component:"{component}",modifier:{modifier}}}', f'{item}: {modifier[7:20]}')
+            inventory(f'{item}: {modifier}')
+    return ops
+
+
 def main():
     if '--work-dir' not in sys.argv:
         sys.argv += ['--work-dir', str(driver.lab.LOCAL / 'component-default-patch')]
-    driver.corpus_module.groups = lambda: [('component default patch', program())]
+    driver.corpus_module.groups = lambda: [('component default patch', program()), ('taken out', taken_out())]
     return driver.main()
 
 

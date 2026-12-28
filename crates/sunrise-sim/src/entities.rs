@@ -836,7 +836,7 @@ impl ItemEntity {
         }
         let mut copy = self.stack.clone();
         let mut spilled = crate::bundle::destroyed(items, &mut copy);
-        spilled.extend(crate::item_data::destroyed_container(&mut copy));
+        spilled.extend(crate::item_data::destroyed_container(items, &mut copy));
         spilled
     }
     /// Clears built-in container contents (`bundle_contents`, `container`) in place
@@ -847,7 +847,10 @@ impl ItemEntity {
         // `bundle_contents` and a container item's (`BlockItem.onDestroyed`)
         // `container`, which a mod's own item carries in the same way.
         let mut spilled = crate::bundle::destroyed(items, &mut self.stack);
-        spilled.extend(crate::item_data::destroyed_container(&mut self.stack));
+        spilled.extend(crate::item_data::destroyed_container(
+            items,
+            &mut self.stack,
+        ));
         spilled
     }
     /// The ItemEntity snapshot used by both its move and its noCollision check.

@@ -264,6 +264,14 @@ fn try_custom_contents_of(
     }
 }
 
+/// The stacks of a bundle as `BundleContents.asMutable` makes them.
+fn created(items: &Items, inside: &[ItemStack]) -> Vec<ItemStack> {
+    inside
+        .iter()
+        .map(|stack| stack.clone().created(items))
+        .collect()
+}
+
 /// The stacks a container stack holds: its `minecraft:bundle_contents` (vanilla's
 /// `BundleContents.getWeight` looks for that first), borrowed, or the decoded contents of the
 /// custom component being weighed.
@@ -451,7 +459,7 @@ pub(crate) fn stack_bar(items: &Items, stack: &ItemStack) -> Option<ItemBar> {
 /// effective empty component and no selected index.
 pub fn destroyed(items: &Items, stack: &mut ItemStack) -> Vec<ItemStack> {
     let spilled = match contents_of(items, stack) {
-        Some(inside) if !inside.is_empty() => inside.to_vec(),
+        Some(inside) if !inside.is_empty() => created(items, inside),
         _ => return Vec::new(),
     };
     // `set(BUNDLE_CONTENTS, BundleContents.EMPTY)`.
@@ -588,8 +596,13 @@ impl CustomBundleContents {
             };
             let weight = resolved_weight(items, data)?;
             let selected = stack.data().map_or(-1, |d| d.bundle_selected.0);
-            return Self::with_weight(spec, data.bundle_contents.clone(), weight, selected)
-                .map(Some);
+            return Self::with_weight(
+                spec,
+                created(items, &data.bundle_contents),
+                weight,
+                selected,
+            )
+            .map(Some);
         }
         let Some(inside) = try_custom_contents_of(items, stack, spec.component)? else {
             return Ok(None);
@@ -1327,6 +1340,34 @@ mod custom_bundle_tests {
         let catalog = Items::catalog(&root, &PackOverlay::NONE, &defaults).unwrap();
         fs::remove_dir_all(&root).unwrap();
         catalog
+    }
+
+    #[test]
+    fn a_stack_out_of_another_is_settled() {
+        let items = test_catalog("settled");
+        let pearls = |patched: bool| {
+            let mut stack = ItemStack::new("minecraft:ender_pearl", 2);
+            if patched {
+                let own = Some(Tag::Int(16));
+                stack.data_mut().set_other("minecraft:max_stack_size", own);
+            }
+            stack
+        };
+        let holding = || {
+            let mut bundle = ItemStack::new("minecraft:bundle", 1);
+            bundle.data_mut().bundle_contents = vec![pearls(true)];
+            bundle.data_mut().container = vec![(0, pearls(true))];
+            bundle
+        };
+        let mut contents = Contents::of(&items, &holding()).unwrap();
+        assert_eq!(contents.try_insert(&items, &mut pearls(false), true), 2);
+        assert_eq!(contents.items().len(), 1);
+        let mut together = pearls(false);
+        together.count = 4;
+        assert_eq!(contents.remove_one(&items), Some(together));
+        assert_eq!(destroyed(&items, &mut holding()), [pearls(false)]);
+        let spilt = crate::item_data::destroyed_container(&items, &mut holding());
+        assert_eq!(spilt, [pearls(false)]);
     }
 
     #[test]

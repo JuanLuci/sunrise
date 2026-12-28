@@ -1176,7 +1176,7 @@ impl StackData {
 /// `BlockItem.onDestroyed` (`ItemStack.onDestroyed` for a container item): the
 /// stack's `container` is emptied and the stacks it held come back in slot
 /// order — `ItemUtils.onContainerDestroyed` drops each where the entity lay.
-pub fn destroyed_container(stack: &mut ItemStack) -> Vec<ItemStack> {
+pub fn destroyed_container(items: &crate::items::Items, stack: &mut ItemStack) -> Vec<ItemStack> {
     let Some(data) = stack.extra.as_deref_mut() else {
         return Vec::new();
     };
@@ -1188,7 +1188,9 @@ pub fn destroyed_container(stack: &mut ItemStack) -> Vec<ItemStack> {
     stack.tidy();
     // `nonEmptyItemCopyStream` walks the 256 slots in order.
     held.sort_by_key(|(slot, _)| *slot);
-    held.into_iter().map(|(_, stack)| stack).collect()
+    held.into_iter()
+        .map(|(_, stack)| stack.created(items))
+        .collect()
 }
 
 /// [`component_bool`] for a component held as JSON, as the item table reads its defaults: a
@@ -1496,6 +1498,12 @@ impl ItemStack {
         };
         stack.settle(items);
         stack
+    }
+    /// `ItemStackTemplate.create`: a stack another one held, on its own. What a bundle, a box or a
+    /// crossbow holds stays as written; a stack that comes out is settled.
+    pub fn created(mut self, items: &crate::items::Items) -> Self {
+        self.settle(items);
+        self
     }
     /// Drop the entries that say nothing new: a set equal to the item's own component and a removal of one
     /// it doesn't have. A stack built from a patch holds none of them, so two stacks that read the same
