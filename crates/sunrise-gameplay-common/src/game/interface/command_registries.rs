@@ -141,6 +141,43 @@ pub trait CommandRegistriesGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         registries.enchantment_tags = Some(tags);
     }
 
+    /// The registries a world's packs add to (trims, songs, banner patterns and the like): ids and tags as this world has them,
+    /// replaced whole, so another world's entries don't stay. Timelines, clocks and enchantments have their own tables, and the
+    /// game tests, which mods register too, stay as the world opened with them.
+    fn sync_pack_registries(&mut self) {
+        let Some(tables) = self.side_world_tables() else {
+            return;
+        };
+        let (ids, tags) = (
+            tables.packed_registries.whole_ids(),
+            tables.pack_tags.clone(),
+        );
+        let registries = &mut self.common_mut().ui.registries.by_registry;
+        // ORDER-FREE: keyed inserts into a BTreeMap
+        for (registry, ids) in ids {
+            if !matches!(
+                registry,
+                "minecraft:enchantment"
+                    | "minecraft:timeline"
+                    | "minecraft:world_clock"
+                    | "minecraft:test_instance"
+                    | "minecraft:test_environment"
+            ) {
+                registries.entry(registry.to_owned()).or_default().ids = ids;
+            }
+        }
+        for registry in crate::game::WorldTables::PACK_TAG_REGISTRIES {
+            // Only an exported entry, so that a new empty one hides no ids.
+            let Some(entry) = registries.get_mut(&format!("minecraft:{registry}")) else {
+                continue;
+            };
+            if let Some(tags) = tags.get(registry) {
+                entry.tags = tags.keys().cloned().collect(); // ORDER-FREE: sorted below
+                entry.tags.sort_unstable();
+            }
+        }
+    }
+
     /// `ResourceOrIdArgument`'s loot tables from the active item tables.
     fn sync_loot_table_ids(&mut self) {
         let mut ids: Vec<String> = self.items().loot_table_ids().map(str::to_owned).collect();

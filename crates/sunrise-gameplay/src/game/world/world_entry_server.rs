@@ -1,7 +1,7 @@
 use super::*;
 use sunrise_gameplay_common::game::command_registries::CommandRegistriesGameExt1 as _;
 use sunrise_gameplay_common::game::{api_values, load_conditions};
-use sunrise_items::items::{EntityTypeTags, LoadEntityTags};
+use sunrise_items::items::{EntityTypeTags, LoadEntityTags, PredicateNames};
 use {
     crate::game::server_side::global_loot_modifiers,
     sunrise_gameplay_common::game::native_data_maps_common::DataMaps,
@@ -967,6 +967,10 @@ impl crate::game::ServerGame<'_> {
         if reload {
             items.retain_unbound_tags(self.items());
         }
+        items.predicate_names = Some(Arc::new(predicate_names(
+            &packed_registry_definitions,
+            &pack_tags,
+        )));
         let transformers = transformers?;
         let sources = sources?;
         let (candidate, context) = loot?;
@@ -1255,6 +1259,25 @@ impl crate::game::ServerGame<'_> {
 use sunrise_gameplay_common::game::native_data_bound::NativeDataBoundGameExt1 as _;
 
 use sunrise_gameplay_common::game::primary_items::PrimaryItemsGameExt1 as _;
+
+/// The world's ids and tags of the registries only an item predicate asks a roll about.
+fn predicate_names(
+    packed: &sunrise_sim::lan::data::PackRegistryDefinitions,
+    pack_tags: &sunrise_sim::lan::data::PackTags,
+) -> PredicateNames {
+    let mut names = PredicateNames::default();
+    let mut whole = packed.whole_ids();
+    for registry in PredicateNames::REGISTRIES {
+        if let Some(ids) = whole.remove(format!("minecraft:{registry}").as_str()) {
+            names.set_ids(registry, ids);
+        }
+        // ORDER-FREE: keyed inserts only
+        for (tag, members) in pack_tags.get(registry).into_iter().flatten() {
+            names.set_tag(registry, tag, members.iter().cloned());
+        }
+    }
+    names
+}
 
 /// This load's tag generation, rows in each registry's synced order, refused when a built-in damage type has no row.
 pub(in crate::game) fn bind_tag_generation(
