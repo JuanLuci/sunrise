@@ -957,11 +957,6 @@ impl crate::game::ServerGame<'_> {
             _ => String::new(),
         };
         let mut tracker = Tracker::default();
-        let holder = |g: &Self, lp: &crate::game::server_side::ServerTurn, t: Target| Holder {
-            name: String::new(),
-            text: g.target_name(lp, t),
-            display: None,
-        };
         // A natural knot is listed but keeps no tags yet: `tag add`/`remove` leave it out.
         let targets = if matches!(id, "tag.add" | "tag.remove") {
             super::without_knots(targets)?
@@ -970,22 +965,38 @@ impl crate::game::ServerGame<'_> {
         };
         let mut all: Vec<String> = Vec::new();
         for &t in &targets {
-            let h = holder(self, lp, t);
+            let h = Holder {
+                name: String::new(),
+                text: self.target_name_in_own_level(lp, t),
+                display: None,
+            };
             match id {
                 "tag.add" => {
                     let added = self
-                        .with_live_tags(lp, t, |tags| tags.add(JavaString::from(name.as_str())))
+                        .in_target_level(lp, t, |g, lp| {
+                            g.with_live_tags(lp, t, |tags| {
+                                tags.add(JavaString::from(name.as_str()))
+                            })
+                        })
+                        .flatten()
                         .unwrap_or(false);
                     tracker.track(&h, i32::from(added));
                 }
                 "tag.remove" => {
                     let removed = self
-                        .with_live_tags(lp, t, |tags| tags.remove(&JavaString::from(name.as_str())))
+                        .in_target_level(lp, t, |g, lp| {
+                            g.with_live_tags(lp, t, |tags| {
+                                tags.remove(&JavaString::from(name.as_str()))
+                            })
+                        })
+                        .flatten()
                         .unwrap_or(false);
                     tracker.track(&h, i32::from(removed));
                 }
                 _ => {
-                    let tags = self.live_tags_of(lp, t);
+                    let tags = self
+                        .in_target_level(lp, t, |g, lp| g.live_tags_of(lp, t))
+                        .unwrap_or_default();
                     tracker.track(&h, tags.len() as i32);
                     for tag in tags {
                         if !all.contains(&tag) {
