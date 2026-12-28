@@ -116,25 +116,28 @@ impl InsideWalk for PortalWalk<'_, '_> {
     }
 }
 
-/// Maps `$f` over the live body of `$key` when its family is one the portal passes read through `ServerEntity`.
+/// Maps `$f` over the live body of `$key` when its family is one the portal passes read through `ServerEntity`, or an end crystal.
 macro_rules! server_entity {
     ($bodies:expr, $store:expr, $family:expr, $key:expr, |$e:ident| $out:expr) => {{
         let bodies = $bodies;
         let store = $store;
         let key = $key;
-        sunrise_gameplay_common::level_body!(
-            walked,
-            get,
-            bodies,
-            $family,
-            key,
-            mob = own(sunrise_sim::mobs::mob_read(&bodies.mobs, store, key)),
-            $e => $out
-        )
+        match $family {
+            Family::Crystal => bodies.crystals.get(key).map(|$e| $out),
+            family => sunrise_gameplay_common::level_body!(
+                walked,
+                get,
+                bodies,
+                family,
+                key,
+                mob = own(sunrise_sim::mobs::mob_read(&bodies.mobs, store, key)),
+                $e => $out
+            ),
+        }
     }};
 }
 
-/// The portal reads of a mob row beside its base and synced slots, which `server_entity!` takes in place of a `ServerEntity` body.
+/// The portal reads of a body `server_entity!` takes in place of a `ServerEntity`: a mob row beside its base and synced slots, and an end crystal.
 trait MobPortal {
     fn is_vehicle(&self) -> bool;
     fn portal_after_move(&self) -> bool;
@@ -151,6 +154,46 @@ trait MobPortal {
         lp: &crate::game::server_side::ServerTurn,
         game: &crate::game::ServerGame<'_>,
     ) -> bool;
+}
+
+/// `EndCrystal.tick` meets its blocks and handles its portal one after the other.
+impl MobPortal for sunrise_gameplay_common::game::dragon_common::Crystal {
+    fn is_vehicle(&self) -> bool {
+        false
+    }
+    fn portal_after_move(&self) -> bool {
+        true
+    }
+    fn portal_from(&self) -> Option<Vec3> {
+        Some(self.previous)
+    }
+    fn portal_moves(&self, from: Vec3, to: Vec3) -> PortalMoves {
+        smallvec::smallvec![MovementRecord::straight(from, to)]
+    }
+    fn base_ticked(&self) -> bool {
+        true
+    }
+    fn portal_in_move(&self) -> bool {
+        false
+    }
+    fn portal_size(&self) -> Option<(f32, f32)> {
+        let [width, height, _] = Self::DIMENSIONS;
+        Some((width, height))
+    }
+    fn sweeps_portals(&self) -> bool {
+        true
+    }
+    fn crosses_levels(&self) -> bool {
+        true
+    }
+    fn can_use_portal(
+        &self,
+        base: &EntityBase,
+        lp: &crate::game::server_side::ServerTurn,
+        _game: &crate::game::ServerGame<'_>,
+    ) -> bool {
+        !is_passenger(lp, base.id.get())
+    }
 }
 
 impl MobPortal for sunrise_sim::mobs::MobRead<'_> {
@@ -1492,7 +1535,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// Whether the live entity `key` meets blocks before its base tick (`AbstractArrow`, `ThrowableProjectile`, `AbstractHurtingProjectile`).
-    fn meets_portal_after_move(
+    pub(in crate::game::server_side) fn meets_portal_after_move(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         key: EntityKey,

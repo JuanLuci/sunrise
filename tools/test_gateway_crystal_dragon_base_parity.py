@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""An end crystal goes through portals, and an end crystal's and a dragon's saved `Fire` and `Air` are vanilla's.
+
+`EndCrystal.tick` runs `applyEffectsFromBlocks` and `handlePortal` one after the other, so a crystal in a portal goes through
+in the tick it met it. The former also puts its fire out (`Entity.fireImmune`), as `Entity.baseTick` does the dragon's.
+`LivingEntity.baseTick` gives the dragon back 4 of its air a tick, or takes 1 while its eyes are in water.
+"""
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tools import test_command_exec_parity as driver
+
+GATEWAY = 'end_gateway{Age:200L,exit_portal:[I;8,210,8],ExactTeleport:1b}'
+# name, portal, crystal's place and data, ticks
+CRYSTALS = [(f'{name} at {x} {y} {z}{own}', block, (x, y, z), own, 4)
+            for name, block in (('gateway', GATEWAY), ('nether portal', 'nether_portal[axis=x]'), ('end portal', 'end_portal'))
+            for x, y, z in ((2.5, 200.2, 2.5), (3.9, 200.2, 2.5), (4.1, 200.2, 2.5), (2.5, 198.3, 2.5), (2.5, 197.9, 2.5),
+                            (2.5, 200.8, 3.9))
+            for own in ('', ',PortalCooldown:2', ',Fire:90s', ',Fire:-20s')
+            if name == 'gateway' or own == ',PortalCooldown:2']
+CRYSTALS += [('gateway, one after another', GATEWAY, (2.5, 200.2, 2.5), '', 45)]
+# The last one dies at once.
+DRAGONS = ['Fire:90s', 'Air:100s', 'Air:-30s', 'Air:299s,Fire:5s', 'Air:400s', 'NoAI:0b,Air:20s,Fire:-20s',
+           'Health:0f,Air:50s,Fire:40s,DragonDeathTime:100']
+
+
+def program():
+    ops = []
+
+    def cmd(text, label, result=None):
+        op = {'op': 'cmd', 'cmd': text, 'label': label}
+        if result is not None:
+            op['expect_result'] = result
+        ops.append(op)
+
+    def tick():
+        ops.append({'op': 'tick', 'n': 1})
+
+    cmd('/gamerule spawn_mobs false', 'no spawns')
+    cmd('/gamerule show_advancement_messages false', 'no advancement messages')
+    cmd('/execute in minecraft:the_end run tp @s 28.5 230 8.5', 'to the End, out of the way')
+    ops.append({'op': 'settle'})
+    for name, block, (x, y, z), own, ticks in CRYSTALS:
+        cmd('/setblock 2 200 2 ' + block, name + ': portal', 1)
+        for tag in 'ab' if ticks > 9 else 'a':
+            cmd(f'/summon end_crystal {x} {y} {z} {{Tags:["{tag}"]{own}}}', f'{name}: summon {tag}', 1)
+        for n in range(1, ticks + 1):
+            tick()
+            for tag in 'ab' if ticks > 9 else 'a':
+                cmd(f'/execute if entity @e[tag={tag},x=2,y=197,z=2,dx=2,dy=4,dz=2]', f'{name}: {tag} here at {n}')
+                cmd(f'/execute if entity @e[tag={tag},x=8,y=210,z=8,dx=0,dy=0,dz=0]', f'{name}: {tag} through at {n}')
+                for what in ('Fire', 'Air'):
+                    cmd(f'/data get entity @e[tag={tag},limit=1] {what}', f'{name}: {tag} {what} at {n}')
+        cmd('/tp @e[type=end_crystal] 0 -300 0', name + ': below the world')
+        cmd('/kill @e[type=end_crystal]', name + ': kill')
+        cmd('/fill 1 197 1 4 203 4 air', name + ': remove')
+        cmd('/fill 7 209 7 9 212 9 air', name + ': remove at the exit')
+        tick()
+    # The fight's own dragon, once it has come. No dragon drops experience: the orbs' sizes are random.
+    cmd('/gamerule mob_drops false', 'no drops')
+    ops.append({'op': 'tick', 'n': 40})
+    cmd('/kill @e[type=ender_dragon]', 'the End: kill its dragon')
+    ops.append({'op': 'tick', 'n': 205})
+    for wet in (False, True):
+        if wet:
+            # The dragon's eyes are 6.8 over its feet.
+            cmd('/fill -30 205 -30 -28 208 -28 water', 'water at its eyes')
+        for own in DRAGONS:
+            name = f'dragon {own}' + (' in water' if wet else '')
+            data = ','.join(filter(None, ('' if 'NoAI' in own else 'NoAI:1b', own)))
+            cmd(f'/summon ender_dragon -28.5 200 -28.5 {{{data}}}', name, 1)
+            for n in range(1, 26 if wet else 13):
+                if n > 1:
+                    tick()
+                for what in ('Fire', 'Air', 'Health'):
+                    cmd(f'/data get entity @e[type=ender_dragon,limit=1] {what}', f'{name}: {what} at {n}')
+            # Sunrise holds one dragon in a level: the next waits until this one's death has ended.
+            cmd('/kill @e[type=ender_dragon]', name + ': kill')
+            ops.append({'op': 'tick', 'n': 205})
+            cmd('/execute if entity @e[type=ender_dragon]', name + ': gone')
+    return ops
+
+
+def main():
+    if '--work-dir' not in sys.argv:
+        sys.argv += ['--work-dir', str(driver.lab.LOCAL / 'crystal-dragon-base')]
+    driver.corpus_module.groups = lambda: [('crystal and dragon base', program())]
+    return driver.main()
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
