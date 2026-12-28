@@ -464,6 +464,10 @@ impl<'a> LootItems for ItemCaps<'a> {
         }
     }
 
+    fn potion_effects(&self, potion: &str) -> Vec<(String, i32, i32)> {
+        sunrise_game_data::potions::effects_of(potion)
+    }
+
     /// `MobEffect.isInstantenous` for a registered effect.
     fn effect_instantaneous(&self, id: &Identifier) -> Option<bool> {
         sunrise_game_data::potions::effect(id.as_str()).map(|effect| effect.instant)

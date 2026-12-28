@@ -20,6 +20,21 @@ impl RegistryRows for AnyRow {
     }
 }
 
+/// No tags, prototypes or potions.
+struct NoWorld;
+
+impl crate::loot::item_predicates::PredicateWorld for NoWorld {
+    fn in_tag(&self, _: &str, _: &str, _: &str) -> bool {
+        false
+    }
+    fn stored(&self, _: &str, patch: &[(String, Option<Tag>)]) -> Compound {
+        crate::loot::copy::stack_components(None, patch)
+    }
+    fn potion_effects(&self, _: &str) -> Vec<(String, i32, i32)> {
+        Vec::new()
+    }
+}
+
 impl GenerationSources for AnyRow {
     fn rows(&self) -> &dyn RegistryRows {
         self
@@ -97,26 +112,30 @@ fn typed_nbt_tests_keep_every_number_type() {
     let other = compound(
         "{byte:1,short:5,int:5L,long:5,float:5d,double:5f,bytes:[1b],ints:[1],longs:[1L],list:[B;1b]}",
     );
-    let check = |pattern: &Value| {
-        assert!(custom_data_matches(pattern, Some(&same)), "{pattern}");
+    let check = |matches: &dyn Fn(&Compound) -> bool| {
+        assert!(matches(&same));
         for (key, value) in other.iter() {
             let mut one = same.clone();
             one.insert(key.clone(), value.clone());
-            assert!(!custom_data_matches(pattern, Some(&one)), "{key:?}");
+            assert!(!matches(&one), "{key:?}");
         }
     };
     let node = modifier(&format!("{{type:\"set_custom_data\",tag:{DATA}}}"));
     let FunctionBody::SetCustomData { tag } = body(&node) else {
         panic!("not set_custom_data");
     };
-    check(tag);
+    check(&|data| custom_data_matches(tag, Some(data)));
     let node = modifier(&format!(
         "{{type:\"filtered\",item_filter:{{predicates:{{custom_data:{DATA}}}}}}}"
     ));
     let FunctionBody::Filtered { item_filter, .. } = body(&node) else {
         panic!("not filtered");
     };
-    check(&item_filter["predicates"]["custom_data"]);
+    check(&|data| {
+        let components: Compound =
+            [("minecraft:custom_data".into(), Tag::Compound(data.clone()))].into();
+        item_filter.matchers().holds(&components, &NoWorld)
+    });
     let node = bound(
         InlineKind::Condition,
         &format!(
@@ -133,7 +152,7 @@ fn typed_nbt_tests_keep_every_number_type() {
     else {
         panic!("not entity_properties");
     };
-    check(&predicate["minecraft:nbt"]);
+    check(&|data| custom_data_matches(&predicate.json["minecraft:nbt"], Some(data)));
 }
 
 #[test]
