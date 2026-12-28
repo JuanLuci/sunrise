@@ -27,7 +27,7 @@ pub struct MovementRecord {
     pub original: Option<Vec3>,
 }
 impl MovementRecord {
-    /// A way walked in one line, as one no `Entity.move` recorded.
+    /// A way walked in one line, as one no move recorded.
     pub fn straight(from: Vec3, to: Vec3) -> Self {
         Self {
             from,

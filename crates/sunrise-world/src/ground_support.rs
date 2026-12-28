@@ -51,12 +51,12 @@ pub struct GroundState {
     pub horizontal_collision: bool,
     pub on_ground_no_blocks: bool,
     pub supporting_block: Option<BlockPos>,
-    /// Whether the last recorded `Entity.move` was asked for more of z than of x, which its walk through the blocks
-    /// takes first (`Direction.axisStepOrder`); None before the first.
+    /// Whether the last recorded move was asked for more of z than of x, which its walk through the blocks
+    /// takes first; None before the first.
     pub walks_z_first: Option<bool>,
 }
 impl GroundState {
-    /// The last `Entity.move` as the walk through its blocks takes it, for an entity that went from `from` to `to`.
+    /// The last recorded move as the walk through its blocks takes it, for an entity that went from `from` to `to`.
     pub fn walked(&self, from: Vec3, to: Vec3) -> MovementRecord {
         // Only the order of the axes is read from the move that was asked for.
         let asked = |z_first| Vec3::new(0.0, 0.0, if z_first { 1.0 } else { 0.0 });

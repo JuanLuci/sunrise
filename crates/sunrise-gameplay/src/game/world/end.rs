@@ -1319,8 +1319,8 @@ pub(in crate::game) mod tests {
         });
     }
 
-    /// `Entity.checkInsideBlocks` takes a move past a portal's corner one axis at a time, in the order of the move that
-    /// was asked for, and a way no `Entity.move` recorded in one line.
+    /// The walk takes a move past a portal's corner one axis at a time, in the order of the move that
+    /// was asked for, and a way no move recorded in one line.
     #[test]
     #[ignore = "daily"]
     fn a_recorded_move_meets_a_portal_along_each_axis_in_turn() {

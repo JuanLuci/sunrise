@@ -150,15 +150,15 @@ pub(in crate::game::server_side) trait ServerEntity: Entity {
     fn portal_from(&self) -> Option<Vec3> {
         None
     }
-    /// The moves whose blocks it met this tick (`Entity.applyEffectsFromBlocks`), for one that went from `from` to `to`.
+    /// The moves whose blocks it met this tick, for one that went from `from` to `to`.
     fn portal_moves(&self, from: Vec3, to: Vec3) -> PortalMoves {
         smallvec::smallvec![MovementRecord::straight(from, to)]
     }
-    /// Whether its last tick ran `Entity.baseTick`, whose portal step counts the cooldown down and travels: `AbstractArrow.tick` ends before it in the ground.
+    /// Whether its last tick ran the base tick, whose portal step counts the cooldown down and travels: an arrow's ends before it in the ground.
     fn base_ticked(&self) -> bool {
         true
     }
-    /// Whether its move also ran the portal step in a portal it met (`AbstractArrow.stepMoveAndHit`), before the one of its base tick.
+    /// Whether its move also ran the portal step in a portal it met, as an arrow's does, before the one of its base tick.
     fn portal_in_move(&self) -> bool {
         false
     }
