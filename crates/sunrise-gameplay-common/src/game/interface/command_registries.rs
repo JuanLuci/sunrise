@@ -134,10 +134,16 @@ pub trait CommandRegistriesGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             .iter()
             .map(|entry| entry.id.to_string())
             .collect();
+        let names = definitions
+            .list
+            .iter()
+            .map(|entry| (entry.id.to_string(), entry.description.clone()))
+            .collect();
         let mut tags: Vec<String> = definitions.tags.keys().cloned().collect(); // ORDER-FREE: sorted below
         tags.sort();
         let registries = &mut self.common_mut().ui.registries;
         registries.set_enchantment_ids(ids);
+        registries.enchantment_names = names;
         registries.enchantment_tags = Some(tags);
     }
 

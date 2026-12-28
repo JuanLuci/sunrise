@@ -1155,6 +1155,7 @@ fn content_id(file: &str) -> Option<String> {
         | "test_environment"
         | "test_instance"
         | "slot_source"
+        | "trial_spawner"
         | "world_clock" => kind,
         "worldgen" => {
             return ["worldgen/biome", "worldgen/structure"]
@@ -1315,6 +1316,7 @@ impl DataStore {
             "test_environment",
             "test_instance",
             "trade_set",
+            "trial_spawner",
             "trim_material",
             "trim_pattern",
             "villager_trade",
@@ -2068,6 +2070,13 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    #[test]
+    fn a_packs_trial_spawner_settings_are_content() {
+        assert_eq!(
+            super::content_id("data/pack/trial_spawner/deep/husks.json").as_deref(),
+            Some("trial_spawner/pack:deep/husks")
+        );
+    }
     #[test]
     fn a_pack_level_outside_the_worlds_folder_is_not_a_level() {
         let dir = std::env::temp_dir().join(format!("sunrise-pack-ids-{}", std::process::id()));

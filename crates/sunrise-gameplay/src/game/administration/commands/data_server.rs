@@ -1598,7 +1598,11 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         use sunrise_core::nbt::Tag;
         if self.common.pot_data(&lp.common, pos).is_some() {
+            self.settle_block_fields("minecraft:decorated_pot", &mut tag, None);
             return self.set_pot_data(lp, pos, &tag).unwrap_or(false);
+        }
+        if self.common.data_block_name(&lp.common, pos) == "minecraft:comparator" {
+            self.settle_block_fields("minecraft:comparator", &mut tag, None);
         }
         if let Some(changed) = self.load_comparator_output(lp, pos, &tag) {
             let changed = changed.unwrap_or(false);
@@ -1625,6 +1629,9 @@ impl crate::game::ServerGame<'_> {
                     c.insert(k.into(), v.clone());
                 }
             }
+        }
+        if let Some(Tag::String(kind)) = before.get("id") {
+            self.settle_block_fields(&kind.to_string_lossy(), &mut tag, None);
         }
         let Some((_, mut new)) = self.decode_block_entity_at(lp, key, &tag) else {
             return false;
@@ -1673,6 +1680,23 @@ impl crate::game::ServerGame<'_> {
             .insert((pos[0] >> 4, pos[2] >> 4));
         true
     }
+    /// Leaves of a block entity's new data what its type reads, and logs what it does not.
+    /// `/data` gives the position too, for the log.
+    fn settle_block_fields(
+        &self,
+        kind: &str,
+        tag: &mut sunrise_core::nbt::Tag,
+        at: Option<[i32; 3]>,
+    ) {
+        use sunrise_command::block_fields::{report, settle};
+        let errors = settle(kind, tag, &self.common.ui.registries);
+        if !errors.is_empty() {
+            log::warn!(
+                "Serialization errors:\n{}",
+                report(&errors, at.map(|at| (kind, at)))
+            );
+        }
+    }
     /// The acting player's own UUID: a guest's turn (the window's player on
     /// the server thread) keeps the world owner's in `level`.
     pub(in crate::game::server_side) fn saved_player_uuid(
@@ -1689,7 +1713,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         r: &DataRef,
-        tag: Tag,
+        mut tag: Tag,
     ) -> R<()> {
         match r {
             DataRef::Entity(t) => self.apply_entity_nbt(lp, *t, tag),
@@ -1698,6 +1722,11 @@ impl crate::game::ServerGame<'_> {
                 // second, detached entry in world.block_entities.
                 if self.moving_piston_data(lp, *p).is_some() {
                     return Err(err("commands.data.block.invalid", &[]));
+                }
+                // The block entity's own type reads the data, whatever `id` says.
+                let own = self.block_entity_nbt(lp, *p);
+                if let Some(Tag::String(kind)) = own.as_ref().and_then(|own| own.get("id")) {
+                    self.settle_block_fields(&kind.to_string_lossy(), &mut tag, Some(*p));
                 }
                 if self.set_pot_data(lp, *p, &tag).is_some() {
                     return Ok(());
