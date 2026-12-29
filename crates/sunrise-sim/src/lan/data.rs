@@ -58,17 +58,24 @@ pub const SYNCHRONIZED: &[&str] = &[
     "minecraft:worldgen/block_state_provider",
 ];
 
-/// Append validated load declarations after vanilla, preserving its numeric IDs.
-/// Both the LAN server and a client's prepared built-ins use this same ordering.
-pub fn with_custom_stats(mut builtin: Builtin) -> Builtin {
-    let custom = mod_api::__private::custom_stat_declarations();
-    if !custom.is_empty() {
-        let ids = builtin
-            .registries
-            .entry("minecraft:custom_stat".into())
-            .or_default();
+/// Append validated load declarations (custom statistics, professions' work sites) after vanilla,
+/// preserving its numeric IDs. Both the LAN server and a client's prepared built-ins use this same
+/// ordering.
+pub fn with_mod_declarations(mut builtin: Builtin) -> Builtin {
+    let work_sites = sunrise_world::poi::mod_types();
+    for (registry, declared) in [
+        (
+            "minecraft:custom_stat",
+            mod_api::__private::custom_stat_declarations(),
+        ),
+        ("minecraft:point_of_interest_type", &work_sites[..]),
+    ] {
+        if declared.is_empty() {
+            continue;
+        }
+        let ids = builtin.registries.entry(registry.into()).or_default();
         let mut names = std::mem::take(&mut ids.names);
-        for id in custom {
+        for id in declared {
             if !names.contains(id) {
                 names.push(id.clone());
             }
@@ -162,7 +169,7 @@ where
         .transpose()
         .map_err(|error| error.to_string())?
         .unwrap_or_default();
-    let builtin = with_custom_stats(builtin);
+    let builtin = with_mod_declarations(builtin);
     for (key, ids) in &builtin.registries {
         if is_dynamic_registry(key) {
             continue;
@@ -914,7 +921,7 @@ impl SyncData {
             sunrise_world::json_folder::read(&resources.join("data/minecraft/recipe"))
         });
         let registries_step = startup::step("sync.registries");
-        let builtin = with_custom_stats(
+        let builtin = with_mod_declarations(
             Builtin::find(resources)
                 .and_then(|p| Builtin::load(&p).ok())
                 .ok_or("registries.json not found next to the resources")?,
