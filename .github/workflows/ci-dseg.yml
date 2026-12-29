@@ -1,0 +1,40 @@
+name: ci-dseg
+on:
+  push:
+    branches: [ci-dseg]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  SUNRISE_TELEMETRY_URL: "off"
+  RUST_MIN_STACK: "33554432"
+  SUNRISE_TEST_RESOURCES: /home/runner/res/26.3
+jobs:
+  diario:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '25' }
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
+          rustup toolchain install 1.99.1 --profile minimal
+      - id: prep
+        run: |
+          set -o pipefail
+          python3 .ci-mc.py $HOME/mc
+          cargo +1.99.1 build --release --locked -p sunrise-prepare
+          mkdir -p $HOME/res
+          target/release/sunrise-prepare --prepare --minecraft-dir $HOME/mc --root $PWD --server-jar $HOME/mc/server.jar --output $HOME/res/26.3 2>&1 | tail -40
+          ls $HOME/res/26.3 | wc -l
+      - if: ${{ !cancelled() && steps.prep.outcome == 'success' }}
+        run: |
+          P=$PWD; cd crates/sunrise-gameplay
+          cargo +1.99.1 test --locked --no-run -p sunrise-gameplay --lib > /dev/null 2>&1 || cargo +1.99.1 test --locked --no-run -p sunrise-gameplay --lib
+          E=$(find $P/target/debug/deps -name "sunrise_gameplay-*" -executable -type f | xargs ls -t | head -1); r=0
+          for f in level_open_tests; do echo "== sunrise-gameplay $f"; timeout 2400 $E $f --include-ignored --test-threads 3 > /tmp/o.txt 2>&1 || r=1; grep -aE "FAILED|panicked at|test result" -A6 /tmp/o.txt | cut -c1-500 | head -120; done; exit $r
