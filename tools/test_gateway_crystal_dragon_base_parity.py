@@ -20,6 +20,9 @@ CRYSTALS = [(f'{name} at {x} {y} {z}{own}', block, (x, y, z), own, 4)
                             (2.5, 200.8, 3.9))
             for own in ('', ',PortalCooldown:2', ',Fire:90s', ',Fire:-20s')
             if name == 'gateway' or own == ',PortalCooldown:2']
+# With a floor under the crystal and at the exit, where its fire stays.
+FLOOR = ', on a floor'
+CRYSTALS += [(name + own + FLOOR, block, at, own, 4) for name, block, at, own, _ in CRYSTALS]
 CRYSTALS += [('gateway, one after another', GATEWAY, (2.5, 200.2, 2.5), '', 45)]
 # The last one dies at once.
 DRAGONS = ['Fire:90s', 'Air:100s', 'Air:-30s', 'Air:299s,Fire:5s', 'Air:400s', 'NoAI:0b,Air:20s,Fire:-20s',
@@ -44,6 +47,9 @@ def program():
     ops.append({'op': 'settle'})
     for name, block, (x, y, z), own, ticks in CRYSTALS:
         cmd('/setblock 2 200 2 ' + block, name + ': portal', 1)
+        if name.endswith(FLOOR):
+            cmd(f'/setblock {int(x)} {int(y) - 1} {int(z)} stone', name + ': floor', 1)
+            cmd('/setblock 8 209 8 stone', name + ': floor at the exit', 1)
         for tag in 'ab' if ticks > 9 else 'a':
             cmd(f'/summon end_crystal {x} {y} {z} {{Tags:["{tag}"]{own}}}', f'{name}: summon {tag}', 1)
         for n in range(1, ticks + 1):
@@ -53,9 +59,12 @@ def program():
                 cmd(f'/execute if entity @e[tag={tag},x=8,y=210,z=8,dx=0,dy=0,dz=0]', f'{name}: {tag} through at {n}')
                 for what in ('Fire', 'Air'):
                     cmd(f'/data get entity @e[tag={tag},limit=1] {what}', f'{name}: {tag} {what} at {n}')
+            # Its fire is lit where the trip took it.
+            for where in (f'{int(x)} {int(y)} {int(z)}', '8 210 8'):
+                cmd(f'/execute if block {where} fire', f'{name}: fire at {where} at {n}')
         cmd('/tp @e[type=end_crystal] 0 -300 0', name + ': below the world')
         cmd('/kill @e[type=end_crystal]', name + ': kill')
-        cmd('/fill 1 197 1 4 203 4 air', name + ': remove')
+        cmd('/fill 1 196 1 4 203 4 air', name + ': remove')
         cmd('/fill 7 209 7 9 212 9 air', name + ': remove at the exit')
         tick()
     # The fight's own dragon, once it has come. No dragon drops experience: the orbs' sizes are random.
