@@ -109,7 +109,7 @@ pub fn identity(
     let mut hash = hash_facts(&bytes)?;
     // A root without mod entries keeps its block-only identity.
     let report = match std::fs::read(root.join("registries.json")) {
-        Ok(bytes) => Some(crate::lan::data::with_custom_stats(parse_registries(
+        Ok(bytes) => Some(crate::lan::data::with_mod_declarations(parse_registries(
             &bytes,
         )?)),
         Err(error) if !mod_api::__private::custom_stat_declarations().is_empty() => {

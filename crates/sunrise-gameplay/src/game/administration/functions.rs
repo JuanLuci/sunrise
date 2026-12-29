@@ -780,6 +780,17 @@ impl crate::game::ServerGame<'_> {
         // ones the world's worldgen is built from.
         // World load checks condition errors before these completions read the accepted IDs.
         if let Some(tables) = &self.server.world_tables.0 {
+            let work_sites = tables.stations.professions.pois.names();
+            if !work_sites.is_empty() {
+                let types = &mut reg
+                    .by_registry
+                    .entry("minecraft:point_of_interest_type".to_owned())
+                    .or_default()
+                    .ids;
+                types.extend(work_sites.iter().cloned());
+                types.sort();
+                types.dedup();
+            }
             let (overrides, _) = sunrise_level::datapack::worldgen_overrides(
                 &self.server.fns.0.data,
                 &tables.conditions,

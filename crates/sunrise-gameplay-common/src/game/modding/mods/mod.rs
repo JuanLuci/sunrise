@@ -106,6 +106,30 @@ pub struct CodeSwitches {
     pub(in crate::game) applied: std::sync::atomic::AtomicBool,
 }
 
+impl ModsState {
+    /// The professions the mods declare. The first call asks them, and puts their work sites among
+    /// the names of the point of interest types.
+    pub fn professions(&self) -> &[(String, mod_api::ProfessionDefinition)] {
+        use mod_api::__private::game::RegistrationContextNew;
+        self.profession_declarations.get_or_init(|| {
+            let mut registrar = mod_api::ProfessionDeclarations::default();
+            crate::game::native_hooks::native_register_villager_professions(
+                &mod_api::RegistrationContext::new(),
+                &mut registrar,
+            );
+            let declared = registrar.into_entries();
+            sunrise_world::poi::install_mod_types(
+                declared
+                    .iter()
+                    .flat_map(|(_, definition)| &definition.workstations)
+                    .map(|site| site.poi.0.to_string())
+                    .collect(),
+            );
+            declared
+        })
+    }
+}
+
 pub(in crate::game) type ContentMaterializer =
     fn(
         &Path,

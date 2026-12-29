@@ -96,6 +96,8 @@ pub fn load_resources_for_role(
         None,
         started,
     )?;
+    // Before the first tags bind: they can name the professions' work sites.
+    mods.professions();
     pack.additional_data = additional_data.into();
     drop(pack_step);
     log::info!("load pack tables: {:.2}s", started.elapsed().as_secs_f32()); // java-string: log line
