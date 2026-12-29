@@ -510,6 +510,7 @@ pub trait BlockItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if lp.common.lv.world.block_lock(key) != placed.get("lock") {
             lp.common.lv.world.set_block_lock(key, &placed);
         }
+        lp.common.lv.world.set_block_components(key, &placed);
         Some((placed, custom_data_loaded))
     }
 }
