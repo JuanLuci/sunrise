@@ -934,6 +934,23 @@ impl crate::game::ServerGame<'_> {
             let context = lan::sync::server_data_load(root, &self.common.res.core.item_data)?;
             Ok((candidate, context))
         });
+        let known = |kind: &str, id: &str| match kind {
+            "dimension" | "dimension_type" => sunrise_world::worldgen::overrides::mod_dimensions()
+                .iter()
+                .any(|dimension| dimension.id == id),
+            "chat_type" | "damage_type" => false,
+            fixed if matches!(fixed, "item" | "sound_event") || fixed.ends_with("_type") => {
+                let ids = items.component_registry.ids(&format!("minecraft:{fixed}"));
+                ids.is_empty() || ids.binary_search_by(|known| known.as_str().cmp(id)).is_ok()
+            }
+            _ => false,
+        };
+        let refusals = sunrise_level::datapack::refusals(
+            &data,
+            reload,
+            |value, kind, id| conditions.allows_id(value, kind, id),
+            &known,
+        );
         // A rejected early registry must not hide independent late load errors.
         // No table is installed, even if another owning loader succeeded.
         let errors = [
@@ -946,6 +963,7 @@ impl crate::game::ServerGame<'_> {
             loot.as_ref().err().map(ToString::to_string),
             datapack_candidate.as_ref().err().cloned(),
             sources.as_ref().err().map(ToString::to_string),
+            (!refusals.is_empty()).then(|| refusals.join("\n")),
         ]
         .into_iter()
         .flatten()
