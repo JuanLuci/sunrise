@@ -10,6 +10,7 @@ pub(in crate::game) struct CloneBlockPayload {
     name: Option<Tag>,
     pending: Option<PendingContainerLoot>,
     lock: Option<Tag>,
+    components: Option<Tag>,
     hopper: Option<HopperState>,
 }
 impl crate::game::ServerGame<'_> {
@@ -23,6 +24,7 @@ impl crate::game::ServerGame<'_> {
             name: lp.common.lv.world.block_names.get(&key).cloned(),
             pending: lp.common.lv.world.block_entity_extras(key).pending_loot,
             lock: lp.common.lv.world.block_lock(key).cloned(),
+            components: lp.common.lv.world.block_components(key).cloned(),
             // The clone is a new block entity: it has the cooldown, not the time of the last tick.
             hopper: (lp.lv.hoppers.get(&key))
                 .map(|hopper| HopperState::with_cooldown(hopper.cooldown)),
@@ -58,15 +60,20 @@ impl crate::game::ServerGame<'_> {
                     .pending_loot
                     .extend(payload.pending.map(|pending| (key, pending)));
             });
-            if payload.lock.is_some() || lp.common.lv.world.block_lock(key).is_some() {
+            let world = &lp.common.lv.world;
+            if payload.lock.is_some()
+                || payload.components.is_some()
+                || world.block_lock(key).is_some()
+                || world.block_components(key).is_some()
+            {
                 let mut loaded = self.saved_block_entity(lp, key, false);
-                if let Some(Tag::Compound(map)) = &mut loaded
-                    && let Some(lock) = payload.lock
-                {
-                    map.insert("lock".into(), lock);
+                if let Some(Tag::Compound(map)) = &mut loaded {
+                    let kept = [("lock", payload.lock), ("components", payload.components)];
+                    map.extend(kept.into_iter().filter_map(|(k, v)| Some((k.into(), v?))));
                 }
                 if let Some(loaded) = loaded {
                     lp.common.lv.world.set_block_lock(key, &loaded);
+                    lp.common.lv.world.set_block_components(key, &loaded);
                 }
             }
             match payload.hopper {

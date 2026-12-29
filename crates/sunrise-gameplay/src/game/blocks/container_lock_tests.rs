@@ -21,7 +21,7 @@ fn items(id: &str) -> Option<Tag> {
 }
 
 /// Uses `item` on the stone below 2 200 2.
-fn place(game: &mut ServerGame<'_>, lp: &mut Turn, item: &str) {
+pub(super) fn place(game: &mut ServerGame<'_>, lp: &mut Turn, item: &str) {
     // Refused when nothing is there yet.
     game.run_command(lp, "setblock 2 200 2 air");
     let stack = sunrise_items::item_data::parse_stack(item).unwrap();

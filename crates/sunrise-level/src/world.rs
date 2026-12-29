@@ -1522,6 +1522,13 @@ impl World {
     /// without, as the tag it was loaded or set with carries it (Sunrise's
     /// model holds no field for it).
     pub fn block_lock(&self, key: (i32, i32, i32)) -> Option<&sunrise_core::nbt::Tag> {
+        self.block_source_field(key, "lock")
+    }
+    fn block_source_field(
+        &self,
+        key: (i32, i32, i32),
+        field: &str,
+    ) -> Option<&sunrise_core::nbt::Tag> {
         self.chunks
             .get(&(key.0 >> 4, key.2 >> 4))?
             .saved
@@ -1530,15 +1537,55 @@ impl World {
             .iter()
             .find(|(p, _)| *p == key)?
             .1
-            .get("lock")
+            .get(field)
     }
     /// `LockCode.addToTag` for a tag a command gives a container (`setblock`,
     /// `data merge`): the tag it was set with keeps the lock, so `data get`
     /// shows it, a player's open checks it and the save writes it.
     pub fn set_block_lock(&mut self, key: (i32, i32, i32), tag: &sunrise_core::nbt::Tag) {
+        self.keep_block_field(key, tag, "lock");
+    }
+    /// `BlockEntity.components`: what a block entity keeps of the components it was placed with,
+    /// where Sunrise's model holds none.
+    pub fn block_components(&self, key: (i32, i32, i32)) -> Option<&sunrise_core::nbt::Tag> {
+        use crate::containers::BlockEntity;
+        if matches!(
+            self.block_entities.get(&key)?,
+            BlockEntity::Banner(_) | BlockEntity::CopperGolemStatue(_) | BlockEntity::Mod(_)
+        ) {
+            return None;
+        }
+        self.block_source_field(key, "components")
+            .filter(|kept| matches!(kept, sunrise_core::nbt::Tag::Compound(map) if !map.is_empty()))
+    }
+    /// `BlockEntity.setComponents` with those of `tag`, the block entity as it is saved.
+    pub fn set_block_components(&mut self, key: (i32, i32, i32), tag: &sunrise_core::nbt::Tag) {
+        use crate::containers::BlockEntity;
+        if !matches!(
+            self.block_entities.get(&key),
+            None | Some(
+                BlockEntity::Banner(_) | BlockEntity::CopperGolemStatue(_) | BlockEntity::Mod(_)
+            )
+        ) && [
+            tag.get("components"),
+            self.block_source_field(key, "components"),
+        ]
+        .iter()
+        .any(|kept| matches!(kept, Some(sunrise_core::nbt::Tag::Compound(map)) if !map.is_empty()))
+        {
+            self.keep_block_field(key, tag, "components");
+        }
+    }
+    /// Keeps `field` of `tag` beside the block entity at `key`, or drops it when `tag` has none.
+    fn keep_block_field(
+        &mut self,
+        key: (i32, i32, i32),
+        tag: &sunrise_core::nbt::Tag,
+        field: &str,
+    ) {
         use sunrise_core::nbt::Tag;
-        let lock = tag.get("lock").and_then(|lock| match lock {
-            Tag::Compound(_) => Some(lock.clone()),
+        let value = tag.get(field).and_then(|value| match value {
+            Tag::Compound(map) if field == "lock" || !map.is_empty() => Some(value.clone()),
             _ => None,
         });
         let mut tag = tag.clone();
@@ -1554,12 +1601,12 @@ impl World {
             match at {
                 Some(i) => {
                     if let Tag::Compound(source) = &mut extras.block_entity_sources[i].1 {
-                        match lock {
-                            Some(lock) => {
-                                source.insert("lock".into(), lock);
+                        match value {
+                            Some(value) => {
+                                source.insert(field.into(), value);
                             }
                             None => {
-                                source.remove_str("lock");
+                                source.remove_str(field);
                             }
                         }
                     }
@@ -1567,7 +1614,7 @@ impl World {
                 // A container set at runtime has no source yet: the tag the
                 // command gave is the one it was set with, `id` and position
                 // included (the save checks the id before merging).
-                None if lock.is_some() => extras.block_entity_sources.push((key, tag.clone())),
+                None if value.is_some() => extras.block_entity_sources.push((key, tag.clone())),
                 None => {}
             }
         });
