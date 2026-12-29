@@ -52,7 +52,9 @@ mod ai_pause;
 pub use ai_pause::write_ai_paused;
 mod mob_death;
 mod refs;
+mod save_order;
 mod saved_attributes;
+pub use save_order::in_save_order;
 
 use sunrise_core::nbt::{Compound, Tag};
 use sunrise_world::registry::{BlockRegistry, BlockStateId};

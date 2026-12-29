@@ -528,6 +528,7 @@ impl crate::game::ServerGame<'_> {
             DataRef::Entity(t) => self
                 .in_target_level(lp, *t, |g, lp| g.entity_tag_in_level(lp, *t, false))
                 .flatten()
+                .map(entity_nbt::in_save_order)
                 .ok_or_else(|| err("argument.entity.notfound.entity", &[])),
             DataRef::Block(p) => self
                 .block_entity_nbt(lp, *p)
