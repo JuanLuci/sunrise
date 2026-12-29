@@ -937,6 +937,15 @@ impl crate::game::ServerGame<'_> {
             let context = lan::sync::server_data_load(root, &self.common.res.core.item_data)?;
             Ok((candidate, context))
         });
+        let modded = mod_api::__private::installed_code_ids().next().is_some()
+            || sunrise_sim::save::level_mods::content_mods().is_some_and(|mods| !mods.is_empty());
+        let known = |kind: &str, id: &str| known_without_file(&items, modded, kind, id);
+        let refusals = sunrise_level::datapack::refusals(
+            &data,
+            reload,
+            |value, kind, id| conditions.allows_id(value, kind, id),
+            &known,
+        );
         // A rejected early registry must not hide independent late load errors.
         // No table is installed, even if another owning loader succeeded.
         let errors = [
@@ -949,6 +958,7 @@ impl crate::game::ServerGame<'_> {
             loot.as_ref().err().map(ToString::to_string),
             datapack_candidate.as_ref().err().cloned(),
             sources.as_ref().err().map(ToString::to_string),
+            (!refusals.is_empty()).then(|| refusals.join("\n")),
         ]
         .into_iter()
         .flatten()
@@ -1478,6 +1488,70 @@ fn publish_mob_registry_snapshots(
     ));
 }
 
+/// Whether `id` is in the registry `kind` without a file: the game's own, and what mods register in code.
+///
+/// `None` with mods for a sound or a trigger the game doesn't have: mods name theirs where they use
+/// them, and no list has them.
+fn known_without_file(items: &Items, modded: bool, kind: &str, id: &str) -> Option<bool> {
+    use mod_api::__private as declared;
+    let known = match kind {
+        "dimension" | "dimension_type" => sunrise_world::worldgen::overrides::mod_dimensions()
+            .iter()
+            .any(|dimension| dimension.id == id),
+        "world_clock" => declared::world_clock_declarations()
+            .iter()
+            .any(|clock| clock == id),
+        // The registries no pack adds to.
+        "item"
+        | "block"
+        | "sound_event"
+        | "trigger_type"
+        | "worldgen/biome_source"
+        | "worldgen/block_state_provider_type"
+        | "worldgen/chunk_generator"
+        | "worldgen/carver_type"
+        | "worldgen/density_function_type"
+        | "worldgen/feature_type"
+        | "worldgen/material_condition_type"
+        | "worldgen/material_rule_type"
+        | "worldgen/structure_pool_element"
+        | "worldgen/structure_type" => {
+            let ids = items.component_registry.ids(&format!("minecraft:{kind}"));
+            ids.is_empty()
+                || ids.binary_search_by(|known| known.as_str().cmp(id)).is_ok()
+                || match kind {
+                    "sound_event" | "trigger_type" if modded => return None,
+                    "worldgen/biome_source" => declared::biome_source_declarations()
+                        .iter()
+                        .any(|(ty, ..)| ty == id),
+                    "worldgen/chunk_generator" => declared::chunk_generator_declarations()
+                        .iter()
+                        .any(|(ty, ..)| ty.to_string() == id),
+                    "worldgen/structure_pool_element" => declared::pool_element_type_declarations()
+                        .iter()
+                        .any(|(ty, ..)| ty == id),
+                    "worldgen/feature_type" => declared::feature_type_declarations()
+                        .iter()
+                        .any(|(ty, ..)| ty == id),
+                    "worldgen/block_state_provider_type" => {
+                        declared::block_state_provider_type_declarations()
+                            .iter()
+                            .any(|(ty, ..)| ty == id)
+                    }
+                    "worldgen/structure_type" => declared::structure_type_declarations()
+                        .iter()
+                        .any(|(ty, ..)| ty == id),
+                    _ => false,
+                }
+        }
+        _ => false,
+    };
+    Some(known)
+}
+
+#[cfg(test)]
+#[path = "world_entry_known_names_tests.rs"]
+mod world_entry_known_names_tests;
 #[cfg(test)]
 #[path = "world_entry_loot_tags_tests.rs"]
 mod world_entry_loot_tags_tests;

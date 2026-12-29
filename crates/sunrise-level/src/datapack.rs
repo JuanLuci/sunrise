@@ -183,6 +183,8 @@ use std::{
     path::{Path, PathBuf},
 };
 use sunrise_core::java_string::java_trim;
+mod admission;
+pub use admission::refusals;
 mod selection;
 pub use selection::{IncompleteDiscovery, PackSelectionError, SavedSelection};
 use {
@@ -435,6 +437,45 @@ impl DataPacks {
             source: ResourceSource::indexed_with_layers(files, stacks, None),
             owners,
             hidden,
+        }
+    }
+    /// The same view without the layers `dropped` names, and with the game's own layer as it is
+    /// before the content build merges the mods' files into it.
+    fn without(&self, dropped: impl Fn(&str) -> bool) -> Self {
+        let game = self.layers.iter().position(|(id, _)| id == VANILLA);
+        let prepared = game.map(|layer| self.layers[layer].1.below_overlay());
+        let in_the_game: std::collections::BTreeSet<String> = prepared // LOOKUP
+            .iter()
+            .flat_map(|source| source.list("data/"))
+            .collect();
+        let (mut files, mut stacks) = (BTreeMap::new(), BTreeMap::new()); // LOOKUP
+        let mut owners = BTreeMap::new(); // LOOKUP
+        // ORDER-FREE: sorted keys
+        for (name, found) in &self.owners {
+            let (kept, copies): (Vec<usize>, Vec<_>) = found
+                .iter()
+                .copied()
+                .zip(self.source.stack(name))
+                .filter(|(layer, _)| !dropped(&self.layers[*layer].0))
+                .filter_map(|(layer, copy)| match &prepared {
+                    Some(source) if Some(layer) == game => in_the_game.contains(name).then(|| {
+                        let file = crate::resource_source::Resource::file;
+                        (layer, file(source.clone(), name.clone()))
+                    }),
+                    _ => Some((layer, copy)),
+                })
+                .unzip();
+            if let Some(winner) = copies.last() {
+                files.insert(name.clone(), winner.clone());
+                stacks.insert(name.clone(), copies);
+                owners.insert(name.clone(), kept);
+            }
+        }
+        Self {
+            layers: self.layers.clone(),
+            source: ResourceSource::indexed_with_layers(files, stacks, None),
+            owners,
+            hidden: self.hidden.clone(),
         }
     }
     /// Each layer's id and source, lowest first.

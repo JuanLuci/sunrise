@@ -488,6 +488,14 @@ impl ResourceSource {
     ) -> Self {
         Self::from(Storage::Index(files, BTreeMap::new(), sources, None))
     }
+    /// What an overlay lies over; any other source is itself.
+    pub fn below_overlay(&self) -> Self {
+        match self.0.as_ref() {
+            Storage::Overlay { base, .. } => base.clone(),
+            Storage::ServerProfile(source) => source.below_overlay().restricted_to_server(),
+            _ => self.clone(),
+        }
+    }
     /// The original named sources, when this index represents a composed pack.
     pub fn named_sources(&self) -> &[(String, ResourceSource)] {
         match self.0.as_ref() {
