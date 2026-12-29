@@ -1,0 +1,1 @@
+sunrise-gameplay game::server_side::structure_blocks::tests::a_template_keeps_a_containers_lock_and_name lib daily resources
