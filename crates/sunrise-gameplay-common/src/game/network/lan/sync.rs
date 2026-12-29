@@ -379,7 +379,7 @@ pub fn initialize_world_sync_data(
         sync.data = None;
     }
     sync.damage = Some(FrozenDamage::new(damage, overlay));
-    if overlay.kind("damage_type").next().is_some() {
+    if overlay.changes("damage_type") {
         cached_sync_data(
             sync,
             root,
