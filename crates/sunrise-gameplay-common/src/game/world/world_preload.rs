@@ -119,10 +119,12 @@ pub(in crate::game) fn preload_launch_world(
             let enabled_features = level
                 .as_ref()
                 .map_or(&[][..], |l| l.enabled_features.as_ref());
-            let packs = data_repository(&world_root, &resources, &additional);
-            let vanilla_disabled = sunrise_level::datapack::vanilla_disabled(&world_root);
+            let packs = data_repository(&world_root, &resources, &additional)
+                .unwrap_or_else(|incomplete| incomplete.packs);
+            let saved = sunrise_level::datapack::SavedSelection::read_or_warn(&world_root);
+            let vanilla_disabled = saved.vanilla_disabled();
             let enabled = sunrise_level::datapack::world_selection(
-                &world_root,
+                &saved,
                 &packs,
                 enabled_features,
                 vanilla_disabled,
