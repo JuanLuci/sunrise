@@ -141,9 +141,14 @@ impl ServerGame<'_> {
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         self.sculk_place_entity(lp, state);
         let was_auto = self.command_block_auto(lp, key);
-        if let Some(custom_data_loaded) = self.apply_placed_item_common(lp, pos, stack, game_master)
+        if let Some((placed, custom_data_loaded)) =
+            self.apply_placed_item_common(lp, pos, stack, game_master)
         {
             if custom_data_loaded {
+                if self.common.data_block_name(&lp.common, pos) == "minecraft:hopper" {
+                    let hopper = sunrise_gameplay_common::hoppers::HopperState::load(&placed);
+                    lp.lv.hoppers.insert(key, hopper);
+                }
                 self.notify_block_entity_load_additional(lp, key);
                 // `CommandBlockEntity.loadAdditional` ends in `setAutomatic`: data that
                 // turns the block automatic schedules its first tick, as `/setblock` does.

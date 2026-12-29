@@ -410,15 +410,15 @@ pub trait BlockItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// Shared `BlockItem.updateCustomBlockEntityTag` / `updateBlockEntityComponents`
-    /// decode and install path; returns `Some(custom_data_loaded)` when the block
-    /// entity was replaced.
+    /// decode and install path; returns the data the block entity was replaced
+    /// with and whether the item's own data was loaded, `None` when it was not replaced.
     fn apply_placed_item_common(
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
         pos: [i32; 3],
         stack: &ItemStack,
         game_master: bool,
-    ) -> Option<bool> {
+    ) -> Option<(Tag, bool)> {
         let key = (pos[0], pos[1], pos[2]);
         self.pending.clear(pos);
         let saved = self.saved_block_entity(lp, key, false)?;
@@ -512,7 +512,7 @@ pub trait BlockItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         lp.common.lv.world.block_entities.insert(key, entity);
         lp.common.lv.world.set_block_lock(key, &placed);
         lp.common.lv.world.set_block_components(key, &placed);
-        Some(custom_data_loaded)
+        Some((placed, custom_data_loaded))
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> BlockItemsGameExt1<'__sg> for G {}

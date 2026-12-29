@@ -67,3 +67,21 @@ fn a_container_keeps_the_components_it_was_placed_with() {
         },
     );
 }
+
+#[test]
+#[ignore = "daily"]
+fn a_placed_hopper_keeps_the_cooldown_of_its_data() {
+    with_floor(
+        "a_placed_hopper_keeps_the_cooldown_of_its_data",
+        |game, lp| {
+            place(
+                game,
+                lp,
+                "{id:\"minecraft:hopper\",count:1,components:{\"minecraft:block_entity_data\":{id:\"minecraft:hopper\",TransferCooldown:7}}}",
+            );
+            assert_eq!(game.hopper_cooldown(lp, (2, 200, 2)), 7);
+            place(game, lp, "{id:\"minecraft:hopper\",count:1}");
+            assert_eq!(game.hopper_cooldown(lp, (2, 200, 2)), -1);
+        },
+    );
+}
