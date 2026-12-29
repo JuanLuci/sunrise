@@ -503,6 +503,8 @@ pub struct PortalLevelState {
     pub gateway_arrivals: Vec<GatewayArrival>,
     /// The chunks kept loaded for End gateway travel.
     pub gateway_areas: Vec<(i32, i32)>,
+    /// The end crystals that met a portal this tick, with the block they met it from: they light their fire after the trip.
+    pub crystal_fires: Vec<(EntityKey, [i32; 3])>,
 }
 
 /// The server's entity portal state.
@@ -1970,6 +1972,7 @@ impl crate::game::ServerGame<'_> {
         // block effects before calling Entity.tick, so their refreshed cooldown
         // is decremented (or their new portal handled) in this same tick.
         self.handle_portals(lp, false, true);
+        self.light_travelled_crystals(lp);
     }
     /// The same for the vehicles server players ride, once `tick_guests` has
     /// moved them: a ridden vehicle moves with its rider, after the other

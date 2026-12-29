@@ -1513,15 +1513,6 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
     ) -> sunrise_game_data::Result<()> {
-        let fire = (self.dimension_type(lp).has_ender_dragon_fight)
-            .then(|| {
-                self.common
-                    .pack
-                    .assets
-                    .registry
-                    .default_state("minecraft:fire")
-            })
-            .flatten();
         let Some(crystal) = lp.common.lv.bodies.crystals.get_mut(key) else {
             return Ok(());
         };
@@ -1549,15 +1540,12 @@ impl crate::game::ServerGame<'_> {
             actor.set_fall_distance(fall_distance);
         }
         let b = [p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32];
-        if let Some(fire) = fire
-            && self
-                .common
-                .res
-                .facts()
-                .is_air(lp.common.lv.world.block(b[0], b[1], b[2]))
-            && lp.common.lv.world.loaded(b[0], b[2])
-        {
-            let _ = self.level_set(lp, b, fire);
+        if self.dimension_type(lp).has_ender_dragon_fight {
+            if self.crystal_meets_portal(lp, key) {
+                lp.lv.portal_states.crystal_fires.push((key, b));
+            } else {
+                self.light_crystal(lp, b);
+            }
         }
         Ok(())
     }

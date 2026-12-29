@@ -53,6 +53,9 @@ def program():
                 cmd(f'/execute if entity @e[tag={tag},x=8,y=210,z=8,dx=0,dy=0,dz=0]', f'{name}: {tag} through at {n}')
                 for what in ('Fire', 'Air'):
                     cmd(f'/data get entity @e[tag={tag},limit=1] {what}', f'{name}: {tag} {what} at {n}')
+            # Its fire is lit where the trip took it.
+            for where in (f'{int(x)} {int(y)} {int(z)}', '8 210 8'):
+                cmd(f'/execute if block {where} fire', f'{name}: fire at {where} at {n}')
         cmd('/tp @e[type=end_crystal] 0 -300 0', name + ': below the world')
         cmd('/kill @e[type=end_crystal]', name + ': kill')
         cmd('/fill 1 197 1 4 203 4 air', name + ': remove')
