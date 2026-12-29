@@ -1051,6 +1051,10 @@ pub struct WrittenBook {
     /// Each page's component when it is not a plain string, so that its
     /// click events survive; empty or one per page.
     pub page_tags: Vec<Tag>,
+    /// The title shown where text is filtered.
+    pub title_filtered: Option<String>,
+    /// Each page's component shown where text is filtered: empty when no page has one, or one per page.
+    pub pages_filtered: Vec<Option<Tag>>,
     /// `WrittenBookContent.resolved`: a book whose selectors and scores have
     /// been resolved is never resolved again.
     pub resolved: bool,
@@ -1958,18 +1962,25 @@ fn plain_component(t: &Tag) -> Tag {
 /// the pages (each `{raw: component}`), the generation when it is not 0 and
 /// the resolved flag when it is set.
 fn written_book_tag(w: &WrittenBook) -> Tag {
-    // Filterable values are saved as {raw: ..}.
-    let raw = |t: Tag| Tag::compound([("raw", t)]);
-    let pages = if w.page_tags.len() == w.pages.len() {
-        w.page_tags.iter().cloned().map(raw).collect()
-    } else {
-        w.pages
-            .iter()
-            .map(|p| raw(Tag::String(p.as_str().into())))
-            .collect()
+    // Filterable values are saved as {raw: ..}, and `filtered` when they have one.
+    let filterable = |raw: Tag, filtered: Option<Tag>| {
+        let filtered = filtered.map(|t| ("filtered", t));
+        Tag::compound(std::iter::once(("raw", raw)).chain(filtered))
     };
+    let string = |text: &String| Tag::String(text.as_str().into());
+    let raw: Vec<Tag> = if w.page_tags.len() == w.pages.len() {
+        w.page_tags.clone()
+    } else {
+        w.pages.iter().map(string).collect()
+    };
+    let pages = raw
+        .into_iter()
+        .enumerate()
+        .map(|(i, page)| filterable(page, w.pages_filtered.get(i).cloned().flatten()))
+        .collect();
+    let title_filtered = w.title_filtered.as_ref().map(string);
     let mut fields = vec![
-        ("title", raw(Tag::String(w.title.as_str().into()))),
+        ("title", filterable(string(&w.title), title_filtered)),
         ("author", Tag::String(w.author.as_str().into())),
     ];
     // `optionalFieldOf("pages", List.of())`: no pages, no field.
@@ -1989,7 +2000,22 @@ fn written_book_tag(w: &WrittenBook) -> Tag {
 /// `Filterable`'s raw text), the generation and the pages, whose component
 /// tags are kept apart from their plain text for click events.
 fn written_book_from_tag(b: &Tag) -> WrittenBook {
+    let filtered: Vec<Option<Tag>> = match b.get("pages") {
+        Some(Tag::List(pages)) => pages
+            .iter()
+            .map(|p| p.get("filtered").map(plain_component))
+            .collect(),
+        _ => Vec::new(),
+    };
     WrittenBook {
+        title_filtered: b
+            .get("title")
+            .and_then(|t| t.get("filtered"))
+            .and_then(string),
+        pages_filtered: match filtered.iter().any(Option::is_some) {
+            true => filtered,
+            false => Vec::new(),
+        },
         title: b.get("title").and_then(filterable_text).unwrap_or_default(),
         author: b.get("author").and_then(string).unwrap_or_default(),
         generation: b.get("generation").and_then(int).unwrap_or(0).clamp(0, 3) as u8,
@@ -2053,8 +2079,20 @@ impl WrittenBook {
             pages.push(plain);
             tags.push(resolved);
         }
+        let mut filtered = Vec::with_capacity(self.pages_filtered.len());
+        for tag in &self.pages_filtered {
+            let resolved = tag.as_ref().map(|tag| resolve_page_tag(tag, &mut text));
+            if let Some(resolved) = &resolved {
+                let plain = sunrise_game_data::component::name_text(resolved).plain();
+                if sunrise_core::java_string::utf16_len(&plain) > 32767 {
+                    return false;
+                }
+            }
+            filtered.push(resolved);
+        }
         self.pages = pages;
         self.page_tags = tags;
+        self.pages_filtered = filtered;
         true
     }
 }
@@ -2309,15 +2347,27 @@ fn canonical_other_component(id: &str, tag: &Tag) -> Tag {
     }
     value
 }
+/// Whether a page of a written book, or what is shown where it is filtered, is more than a string.
+fn has_styled_page(book: &Tag) -> bool {
+    let string = |t: &Tag| matches!(t, Tag::String(_));
+    let Some(Tag::List(pages)) = book.get("pages") else {
+        return false;
+    };
+    !pages.iter().all(|page| match page.get("raw") {
+        Some(raw) => string(raw) && page.get("filtered").is_none_or(string),
+        None => string(page),
+    })
+}
 /// `value` of the component `id` as its codec writes it, for a value entering a stack; None when it already has that form, or when the codec here does not take it: a component of a mod, a removal, a transient component, a value a world holds that vanilla refuses. `custom_data` keeps the number types it was written with.
 fn incoming_component(id: &str, value: &Tag) -> Option<Tag> {
     let name = id.strip_prefix("minecraft:")?;
     let settled = match (name, value) {
+        // A page that is more than a string is written as a text's own codec writes it.
+        ("written_book_content", book) => !has_styled_page(book),
         // Free data, and texts, books and stacks that their own readers decode.
         (
             "custom_data"
             | "custom_name"
-            | "written_book_content"
             | "writable_book_content"
             | "bundle_contents"
             | "charged_projectiles"
@@ -3017,8 +3067,9 @@ fn decode_components_map(
         charged: match seen.charged_projectiles {
             Some(Tag::List(list)) => list
                 .iter()
-                .filter_map(|tag| {
-                    crate::item_nbt::item_from_nbt_with_effects(tag, received_effects)
+                .filter_map(|tag| match tag {
+                    Tag::String(_) => template_from_with(tag, received_effects),
+                    _ => crate::item_nbt::item_from_nbt_with_effects(tag, received_effects),
                 })
                 .collect(),
             _ => Vec::new(),
@@ -5420,6 +5471,34 @@ mod written_book_tests {
             ..book
         };
         assert_eq!(written_book_tag(&unresolved).get("resolved"), None);
+    }
+
+    /// The kept values are those of the vanilla 26.3 server.
+    #[test]
+    fn a_book_and_a_charged_item_are_kept_as_their_codecs_write_them() {
+        let parse = |t: &str| sunrise_core::nbt::parse_snbt(t).unwrap().0;
+        let cases = [
+            (
+                r#"{"minecraft:written_book_content":{title:{raw:"t",filtered:"u"},author:"a",pages:[{raw:"a",filtered:"b"},["c",{text:"d"}]]}}"#,
+                r#"{"minecraft:written_book_content":{title:{raw:"t",filtered:"u"},author:"a",pages:[{raw:"a",filtered:"b"},{raw:{extra:["d"],text:"c"}}]}}"#,
+            ),
+            (
+                r#"{"minecraft:charged_projectiles":["arrow"]}"#,
+                r#"{"minecraft:charged_projectiles":[{id:"minecraft:arrow",count:1}]}"#,
+            ),
+        ];
+        for (given, kept) in cases {
+            let (damage, extra) = decode_components(Some(&parse(given)));
+            let stack = ItemStack {
+                item: "minecraft:stick".into(),
+                count: 1,
+                damage,
+                extra,
+            };
+            let written = component_snapshot(&stack).unwrap();
+            let same = written == parse(kept) || written == parse(&kept.replace(",count:1", ""));
+            assert!(same, "{written:?}");
+        }
     }
 
     /// `ItemStackTemplate.CODEC` reads `count` with `intRange(1, 99)`: outside it

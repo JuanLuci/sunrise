@@ -838,6 +838,8 @@ pub(crate) fn network_stack_projecting(
                 sunrise_protocol::item::Component::WrittenBook(
                     sunrise_protocol::item::WrittenBook {
                         title: w.title.clone(),
+                        title_filtered: w.title_filtered.clone(),
+                        pages_filtered: w.pages_filtered.clone(),
                         author: w.author.clone(),
                         generation: i32::from(w.generation),
                         pages: if w.page_tags.len() == w.pages.len() {
@@ -849,7 +851,6 @@ pub(crate) fn network_stack_projecting(
                                 .collect()
                         },
                         resolved: true,
-                        ..Default::default()
                     },
                 ),
             ));
