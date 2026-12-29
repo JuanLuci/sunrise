@@ -54,6 +54,67 @@ fn a_locked_container_closes_the_window_that_was_open() {
 
 #[test]
 #[ignore = "daily"]
+fn a_vehicle_opened_over_its_own_window_keeps_its_items() {
+    use mod_api::EntityId;
+    use sunrise_core::geometry::Vec3;
+    use sunrise_gameplay_common::game::minecarts::{CART_KEY_Y, CartKind, Minecart, cart_key};
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+    };
+    sunrise_gameplay_common::game::in_own_process(
+        concat!(
+            module_path!(),
+            "::a_vehicle_opened_over_its_own_window_keeps_its_items"
+        )
+        .split_once("::")
+        .unwrap()
+        .1,
+        || {
+            super::super::native_guest_turn_tests::with_guests(|game| {
+                game.with_turn(|game, lp| {
+                    let guest = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                    let at = game
+                        .server
+                        .players
+                        .body_view(guest)
+                        .unwrap()
+                        .body
+                        .position();
+                    let at = Vec3::new(at[0], at[1], at[2]);
+                    let mut cart = Minecart::new(CartKind::Chest, at);
+                    cart.items[4] =
+                        Some(sunrise_items::items::ItemStack::new("minecraft:stone", 3));
+                    let base = EntityBase::new(
+                        EntityId::new(6110).unwrap(),
+                        cart_key(CartKind::Chest),
+                        [0, 0, 0, 6110],
+                        at,
+                        DEFAULT_MAX_AIR,
+                    );
+                    game.admit_new_cart(lp, base, ColdBase::new(), cart);
+                    let key = (i32::MAX - 15, CART_KEY_Y, 6110);
+                    let vehicle = super::super::acting_state::entity_key_of(lp, 6110).unwrap();
+                    for window in ["first", "second"] {
+                        game.show_cart_container(lp, vehicle);
+                        lp.common.pl.container = None;
+                        let opened = game.lan_open_container(lp, 12, key);
+                        assert_eq!(opened, MenuOpen::Opened, "{window}");
+                        let Some(BlockEntity::Chest(items)) =
+                            lp.common.lv.world.block_entities.get(&key)
+                        else {
+                            panic!("nothing under the {window} window");
+                        };
+                        assert_eq!(items[4].as_ref().unwrap().count, 3, "{window}");
+                    }
+                })
+            });
+        },
+    );
+}
+
+#[test]
+#[ignore = "daily"]
 fn a_spectator_opens_every_block_with_a_menu_but_no_unrolled_chest() {
     sunrise_gameplay_common::game::in_own_process(
         concat!(
