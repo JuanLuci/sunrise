@@ -168,26 +168,38 @@ fn generic_entries_follow_real_server_tables_and_atomic_reload() {
         &pack.join("data/registry_entry_test/not_a_registry/fake.json"),
         "{}",
     );
-    write(
-        &pack.join("data/registry_entry_test/worldgen/noise_settings/broken.json"),
-        "{}",
-    );
+    // A file that leaves out a key keeps the world from opening; these fail in what the keys hold.
     // Listing the registry decodes every unused file: a range past 32-bit heights is refused.
-    write(
-        &pack.join("data/registry_entry_test/worldgen/noise_settings/overflow.json"),
-        r#"{"noise":{"min_y":2147483647,"height":1}}"#,
-    );
+    for (name, noise) in [
+        ("broken", serde_json::json!({})),
+        (
+            "overflow",
+            serde_json::json!({"min_y":2147483647,"height":1}),
+        ),
+    ] {
+        write(
+            &pack.join(format!(
+                "data/registry_entry_test/worldgen/noise_settings/{name}.json"
+            )),
+            serde_json::json!({
+                "noise": noise, "default_block": {}, "default_fluid": {}, "noise_router": {},
+                "material_rule": {}, "spawn_target": [], "sea_level": 0,
+                "disable_mob_generation": false, "legacy_random_source": false,
+            })
+            .to_string(),
+        );
+    }
     write(
         &pack.join("data/registry_entry_test/tags/worldgen/structure/towns.json"),
         r#"{"values":["minecraft:village_plains"]}"#,
     );
     write(
         &pack.join("data/registry_entry_test/tags/worldgen/structure/rejected.json"),
-        r#"{"values":["minecraft:village_plains","registry_entry_test:missing"]}"#,
+        r##"{"values":["minecraft:village_plains","#registry_entry_test:missing"]}"##,
     );
     write(
         &pack.join("data/registry_entry_test/tags/mob_effect/rejected.json"),
-        r#"{"values":["minecraft:speed","registry_entry_test:missing"]}"#,
+        r##"{"values":["minecraft:speed","#registry_entry_test:missing"]}"##,
     );
     for (kind, member) in [
         ("enchantment", "minecraft:sharpness"),
@@ -299,7 +311,7 @@ fn generic_entries_follow_real_server_tables_and_atomic_reload() {
                         host(&sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
                             .registry_entry_in_tag(&village, "registry_entry_test:rejected"),
                         Some(false),
-                        "a required missing holder rejects the whole tag"
+                        "a required missing tag rejects the whole tag"
                     );
                     assert_eq!(
                         host(&sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
