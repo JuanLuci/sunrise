@@ -588,7 +588,7 @@ fn zombified_piglin_step(m: &mut Mob, cx: &mut Cx) {
     }
     // NeutralMob.updatePersistentAnger(level, true): an existing target
     // refreshes the persistent anger on every server AI step.
-    if let Some(target) = m.ai.target {
+    if let Some(target) = m.hunted(cx.w) {
         m.extra.flag2 = true;
         m.extra.angry_at = Some(target);
         m.extra.anger = 400 + m.random.next_int_bound(381).unwrap_or(0);
@@ -596,7 +596,7 @@ fn zombified_piglin_step(m: &mut Mob, cx: &mut Cx) {
         m.extra.flag2 = false;
     }
     // maybeAlertOthers every 4 to 6 seconds while seeing the target.
-    if let Some(target) = m.ai.target {
+    if let Some(target) = m.hunted(cx.w) {
         if m.extra.counter2 > 0 {
             m.extra.counter2 -= 1;
         } else {

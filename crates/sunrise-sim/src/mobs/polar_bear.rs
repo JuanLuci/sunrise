@@ -192,10 +192,10 @@ pub fn ai_step(m: &mut Mob, base: &mut EntityBase, synced: MobSyncedRef<'_>, w: 
     if m.extra.counter > 0 {
         m.extra.counter -= 1;
     }
-    if m.ai.target.is_some() {
+    if let Some(target) = m.hunted(w) {
         // Anger follows the target and starts over every tick it is held:
         // 20 to 39 seconds (`PERSISTENT_ANGER_TIME`).
-        m.extra.flag2 = m.ai.target == Some(Who::Player);
+        m.extra.flag2 = target == Who::Player;
         m.extra.anger = 400 + m.random.next_int_bound(381).unwrap_or(0);
     } else if m.extra.anger > 0 {
         m.extra.anger -= 1;

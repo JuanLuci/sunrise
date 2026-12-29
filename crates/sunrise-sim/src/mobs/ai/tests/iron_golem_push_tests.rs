@@ -53,6 +53,9 @@ fn an_iron_golem_targets_the_monster_that_bumps_it() {
         zombie > 0,
         "a zombie that bumps the golem is taken as its target"
     );
+    let mut safe = mob(5, Species::Zombie, "monster");
+    safe.1.flags.set(BaseFlags::INVULNERABLE, true);
+    assert_eq!(hits(safe), 0, "a zombie that cannot be hurt is no target");
     assert_eq!(
         hits(mob(3, Species::Creeper, "monster")),
         0,

@@ -384,7 +384,7 @@ fn can_attack(m: &Mob, w: &MobWorld, who: Who) -> bool {
         Who::Mob(id) => {
             let Some(s) = w.seen(id) else { return false };
             s.alive
-                && !s.playing_dead
+                && s.seen_as_enemy()
                 && (m.species() != Species::Breeze || s.species == Species::IronGolem)
         }
     }

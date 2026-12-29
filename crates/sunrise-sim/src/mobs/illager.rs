@@ -541,17 +541,14 @@ impl Goal for CrossbowAttack {
     #[inline]
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
         holding_crossbow(m)
-            && m.ai
-                .target
-                .and_then(|t| cx.w.target_info(t))
+            && m.target_info(cx.w)
                 .is_some_and(|t| t.alive && !(t.is_player && t.creative))
     }
     #[inline]
     fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        let valid =
-            m.ai.target
-                .and_then(|t| cx.w.target_info(t))
-                .is_some_and(|t| t.alive && !(t.is_player && t.creative));
+        let valid = m
+            .target_info(cx.w)
+            .is_some_and(|t| t.alive && !(t.is_player && t.creative));
         valid && holding_crossbow(m)
     }
     #[inline]

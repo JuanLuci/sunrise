@@ -4003,6 +4003,9 @@ mod in_wall_tests;
 #[path = "ai/tests/inside_walk_tests.rs"]
 mod inside_walk_tests;
 #[cfg(test)]
+#[path = "ai/tests/invulnerable_target_tests.rs"]
+mod invulnerable_target_tests;
+#[cfg(test)]
 #[path = "ai/tests/iron_golem_push_tests.rs"]
 mod iron_golem_push_tests;
 #[cfg(test)]

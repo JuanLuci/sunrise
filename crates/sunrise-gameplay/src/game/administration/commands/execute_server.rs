@@ -409,6 +409,16 @@ impl crate::game::ServerGame<'_> {
                                 Who::Mob(i) => self.level_entity(lp, i as i32),
                             }
                         })
+                        // `Mob.getTarget` answers with none while its target can't be attacked.
+                        .filter(|&found| {
+                            attacker
+                                || !matches!(
+                                    found,
+                                    Target::Mob(_) | Target::Player | Target::Guest(_)
+                                )
+                                || mob_read_row(lp, id)
+                                    .is_some_and(|m| self.native_mob_valid_target(lp, m, found))
+                        })
                         .into_iter()
                         .collect(),
                     _ => Vec::new(),

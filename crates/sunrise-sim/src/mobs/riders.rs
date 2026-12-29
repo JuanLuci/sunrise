@@ -457,7 +457,7 @@ pub fn drive(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWo
     let Some((seen, t)) = rider.and_then(|r| {
         r.target
             .and_then(|target| w.target_info(target))
-            .filter(|t| t.alive && !(t.is_player && t.creative))
+            .filter(|t| t.alive && t.can_be_seen_as_enemy && !(t.is_player && t.creative))
             .map(|t| (r, t))
     }) else {
         return;
