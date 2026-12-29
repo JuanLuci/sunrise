@@ -3139,6 +3139,95 @@ fn a_realms_new_world_uploads_instead_of_creating_locally() {
     let _ = fs::remove_dir_all(&f.root);
 }
 
+#[test]
+fn reset_tiles_take_tab_focus_and_clear_it_on_activation() {
+    let mut f = Fixture::new();
+    let mut screen = crate::realms::Screen::new();
+    screen.subscreen = crate::realms::SubScreen::ResetWorld {
+        server: crate::realms::client::RealmServer::default(),
+        slot: 1,
+        kind: crate::realms::ResetKind::Empty,
+        creation: None,
+        templates: None,
+        job: None,
+        reset: None,
+        error: None,
+    };
+    f.title.mode = Mode::Realms(screen);
+
+    for id in 70..=76 {
+        f.title.tab_dir(false, (854.0, 480.0));
+        assert_eq!(f.title.focused_button, Some(id));
+    }
+
+    f.title.focused_button = Some(71);
+    let (action, sound) = f.title.confirm_key_size((854.0, 480.0));
+    assert!(matches!(action, Action::None));
+    assert!(sound);
+    assert_eq!(f.title.focused_button, None);
+    assert!(matches!(
+        &f.title.mode,
+        Mode::Realms(screen) if matches!(screen.subscreen, crate::realms::SubScreen::UploadSelect { .. })
+    ));
+
+    let mut screen = crate::realms::Screen::new();
+    screen.subscreen = crate::realms::SubScreen::ResetWorld {
+        server: crate::realms::client::RealmServer::default(),
+        slot: 1,
+        kind: crate::realms::ResetKind::Empty,
+        creation: None,
+        templates: None,
+        job: None,
+        reset: None,
+        error: None,
+    };
+    f.title.mode = Mode::Realms(screen);
+    f.title.focused_button = Some(70);
+    let (action, sound) = f.title.confirm_key_size((854.0, 480.0));
+    assert!(matches!(action, Action::None));
+    assert!(sound);
+    assert_eq!(f.title.focused_button, None);
+    assert!(matches!(f.title.mode, Mode::Create { .. }));
+    let _ = fs::remove_dir_all(&f.root);
+}
+
+/// `FrameButton` takes the pointer over all of its 60x69 rectangle and nowhere else.
+#[test]
+fn the_generate_tile_opens_create_world_across_its_whole_rectangle() {
+    let mut f = Fixture::new();
+    let size = (854.0, 480.0);
+    let (tx, ty) = (305.0, 63.0);
+    for (dx, dy, opens) in [
+        (0.0, 0.0, true),
+        (30.0, 34.0, true),
+        (59.5, 68.5, true),
+        (-1.0, 0.0, false),
+        (60.0, 0.0, false),
+        (0.0, -1.0, false),
+        (0.0, 69.0, false),
+    ] {
+        let mut screen = crate::realms::Screen::new();
+        screen.subscreen = crate::realms::SubScreen::ResetWorld {
+            server: crate::realms::client::RealmServer::default(),
+            slot: 1,
+            kind: crate::realms::ResetKind::Empty,
+            creation: None,
+            templates: None,
+            job: None,
+            reset: None,
+            error: None,
+        };
+        f.title.mode = Mode::Realms(screen);
+        f.title.click(tx + dx, ty + dy, size);
+        assert_eq!(
+            matches!(f.title.mode, Mode::Create { .. }),
+            opens,
+            "at ({dx}, {dy})"
+        );
+    }
+    let _ = fs::remove_dir_all(&f.root);
+}
+
 /// `CreateWorldScreen.openFresh`'s cancel for the tile: the screen the reset screen was
 /// opened from (the configuration screen), not the world list.
 #[test]

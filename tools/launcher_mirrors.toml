@@ -6,13 +6,13 @@ version = 1
 launcher = "smod"
 sources = ["crates/sunrise-mod-package/src"]
 note = ".smod, the manifest and the registry index; the game keeps the content fence"
-surface = "sha256:426e8c92d7bfba9b11280738a86de56bc2171654591d6fbb58cedb74d2a7c569"
+surface = "sha256:18b8e684171d3240325f6d46ad1364ecb95083f95e96ee2c69a9428fae8e2a74"
 
 [[mirror]]
 launcher = "sdk"
 sources = ["crates/sunrise-mod-package/src", "crates/sunrise-native-build/src"]
 note = "the read-only half of the SDK index (sdk.json) and the native-build contract"
-surface = "sha256:55ae09411d33eb2cdda18736852c1328b78853947d0027753a73e28ccff2e12f"
+surface = "sha256:e68eb63a52be127c74c40c2d863cf1a5adfa6ad08c09c4ecb7b7a01ce6412316"
 
 [[mirror]]
 launcher = "nbt"
@@ -36,7 +36,7 @@ surface = "sha256:319f98bbd8422e148e6c8ff199bf6e385052576fa4bcb75975fd5da56b0195
 launcher = "system"
 sources = ["crates/sunrise-system/src"]
 note = "OS, CPU, GPU and memory facts"
-surface = "sha256:a80dfaec087d84d243c8f99e7dc9fb9a359b2e63eb5bf844e4abb6f724fd2b08"
+surface = "sha256:c868b8f3ab17a90af40d7b522ae29862a3c3aa18cb06663e08b683ea0ad8bce0"
 
 [[mirror]]
 launcher = "addresses"

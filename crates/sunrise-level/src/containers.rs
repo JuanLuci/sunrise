@@ -555,7 +555,7 @@ impl StockItemContainer {
                 speed: 1.0,
                 recipes_used: HashMap::new(),
             }),
-            Self::Crafter => BlockEntity::Crafter(Crafter::default()),
+            Self::Crafter => BlockEntity::Crafter(Box::default()),
             Self::Brewing => BlockEntity::Brewing(Box::new(crate::brewing::BrewingStand::new())),
             Self::Jukebox => BlockEntity::Jukebox(Jukebox::default()),
             Self::Shelf => BlockEntity::Shelf(Box::default()),
@@ -628,10 +628,10 @@ impl BlockEntity {
     fn for_factory(name: &str) -> Option<Self> {
         let name = vanilla_factory(name)?;
         if let Some(hanging) = crate::signs_data::sign_kind(name) {
-            return Some(Self::Sign(crate::signs_data::SignData {
+            return Some(Self::Sign(Box::new(crate::signs_data::SignData {
                 hanging,
                 ..Default::default()
-            }));
+            })));
         }
         if let Some(container) = StockItemContainer::for_factory(name) {
             return Some(container.build());

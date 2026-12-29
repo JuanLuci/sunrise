@@ -439,8 +439,15 @@ impl DataPacks {
             hidden,
         }
     }
-    /// The same view without the layers `dropped` names.
+    /// The same view without the layers `dropped` names, and with the game's own layer as it is
+    /// before the content build merges the mods' files into it.
     fn without(&self, dropped: impl Fn(&str) -> bool) -> Self {
+        let game = self.layers.iter().position(|(id, _)| id == VANILLA);
+        let prepared = game.map(|layer| self.layers[layer].1.below_overlay());
+        let names: std::collections::BTreeSet<String> = prepared // LOOKUP
+            .into_iter()
+            .flat_map(|source| source.list("data/"))
+            .collect();
         let (mut files, mut stacks) = (BTreeMap::new(), BTreeMap::new()); // LOOKUP
         let mut owners = BTreeMap::new(); // LOOKUP
         // ORDER-FREE: sorted keys
@@ -450,6 +457,13 @@ impl DataPacks {
                 .copied()
                 .zip(self.source.stack(name))
                 .filter(|(layer, _)| !dropped(&self.layers[*layer].0))
+                .filter_map(|(layer, copy)| match prepared {
+                    Some(source) if Some(layer) == game => names.contains(name).then(|| {
+                        let file = crate::resource_source::Resource::file;
+                        (layer, file(source.clone(), name.clone()))
+                    }),
+                    _ => Some((layer, copy)),
+                })
                 .unzip();
             if let Some(winner) = copies.last() {
                 files.insert(name.clone(), winner.clone());

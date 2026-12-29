@@ -1433,13 +1433,13 @@ impl<'a: 'b, 'b, T: std::ops::Deref<Target = Ticks>> mod_api::LevelRandomHost
     }
 }
 
-impl<
-    'a: 'b,
-    'b,
-    L: std::ops::Deref<Target = super::GameLevel<'a>>,
-    T: std::ops::DerefMut<Target = Ticks>,
-> mod_api::LevelTicksHost for LevelTicks<'b, L, T>
+impl<'a: 'b, 'b, T: std::ops::DerefMut<Target = Ticks>> mod_api::LevelTicksHost
+    for LevelTicks<'b, &mut super::GameLevel<'a>, T>
 {
+    fn cancel_block_tick(&mut self, pos: [i32; 3], block: mod_api::BlockKey) -> bool {
+        self.level
+            .native_cancel_block_tick(&mut self.ticks, pos, block)
+    }
     fn schedule_block_tick(&mut self, pos: [i32; 3], block: mod_api::BlockKey, delay: i32) -> bool {
         self.level
             .native_schedule_block_tick(&mut self.ticks, pos, block, delay)
@@ -1471,6 +1471,63 @@ impl<
         priority: mod_api::TickPriority,
     ) -> bool {
         self.level.native_schedule_fluid_tick_with_priority(
+            &mut self.ticks,
+            pos,
+            fluid,
+            delay,
+            priority,
+        )
+    }
+}
+
+impl<'a: 'b, 'b, T: std::ops::DerefMut<Target = Ticks>> mod_api::LevelTicksHost
+    for LevelTicks<'b, &super::GameLevel<'a>, T>
+{
+    fn cancel_block_tick(&mut self, pos: [i32; 3], block: mod_api::BlockKey) -> bool {
+        self.level
+            .native_cancel_block_tick_shared(&mut self.ticks, pos, block)
+    }
+    fn schedule_block_tick(&mut self, pos: [i32; 3], block: mod_api::BlockKey, delay: i32) -> bool {
+        self.level.native_schedule_block_tick_with_priority_shared(
+            &mut self.ticks,
+            pos,
+            block,
+            delay,
+            mod_api::TickPriority::Normal,
+        )
+    }
+    fn schedule_fluid_tick(&mut self, pos: [i32; 3], fluid: &str, delay: i32) -> bool {
+        self.level.native_schedule_fluid_tick_with_priority_shared(
+            &mut self.ticks,
+            pos,
+            fluid,
+            delay,
+            mod_api::TickPriority::Normal,
+        )
+    }
+    fn schedule_block_tick_with_priority(
+        &mut self,
+        pos: [i32; 3],
+        block: mod_api::BlockKey,
+        delay: i32,
+        priority: mod_api::TickPriority,
+    ) -> bool {
+        self.level.native_schedule_block_tick_with_priority_shared(
+            &mut self.ticks,
+            pos,
+            block,
+            delay,
+            priority,
+        )
+    }
+    fn schedule_fluid_tick_with_priority(
+        &mut self,
+        pos: [i32; 3],
+        fluid: &str,
+        delay: i32,
+        priority: mod_api::TickPriority,
+    ) -> bool {
+        self.level.native_schedule_fluid_tick_with_priority_shared(
             &mut self.ticks,
             pos,
             fluid,

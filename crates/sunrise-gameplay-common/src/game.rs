@@ -988,6 +988,12 @@ pub struct GameLevel<'w> {
     pub cake_probe: bool,
     pub cake_requested: std::cell::Cell<bool>,
     pub cake_answer: Option<bool>,
+    /// Tick writes queued through a shared `&GameLevel` (`update_shape`) while a transaction is
+    /// open, flushed immediately into the innermost transaction frame when the hook returns.
+    pub pending_tick_writes: std::cell::RefCell<Vec<journal_level_effects::PendingWrite>>,
+    /// Chunks dirtied by an immediate tick cancellation through a shared `&GameLevel`
+    /// (`update_shape`), flushed immediately into `world.modified` when the hook returns.
+    pub dirty_tick_chunks: std::cell::RefCell<Vec<(i32, i32)>>,
     pub api_level: Option<mod_api::LevelRef>,
     pub level_key: transactions::LevelKey,
     pub part_state_index: Option<

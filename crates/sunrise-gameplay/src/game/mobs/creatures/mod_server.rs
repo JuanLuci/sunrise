@@ -6026,7 +6026,13 @@ impl crate::game::ServerGame<'_> {
         if wind {
             return self.wind_charge_hit(lp, key, p, hit);
         }
-        let atp = [at.x, at.y, at.z];
+        // ShulkerBullet.tick has already moved the entity through its full
+        // delta before its hit effects; other projectiles land at the ray point.
+        let atp = if matches!(p.kind, ProjectileKind::ShulkerBullet { .. }) {
+            [pos.x, pos.y, pos.z]
+        } else {
+            [at.x, at.y, at.z]
+        };
         // A wither skull's hit on a part or crystal goes through `wither_skull_hit` below.
         if let Hit::Entity {
             who: Who::Mob(id), ..
@@ -7084,7 +7090,14 @@ impl crate::game::ServerGame<'_> {
             }
             m.despawn = result;
             let kept = mob_synced_ref(&lp.common.lv.store, key).is_none_or(|synced| {
-                sunrise_sim::mobs::ai::despawn_check(&mut m, &base, synced, &world)
+                sunrise_sim::mobs::ai::despawn_check(
+                    &mut m,
+                    &base,
+                    synced,
+                    world.rides,
+                    world.difficulty.effective == 0.0,
+                    nearest_player,
+                )
             });
             m.despawn = mod_api::Despawn::default();
             kept
@@ -7108,110 +7121,20 @@ impl crate::game::ServerGame<'_> {
             .world_inputs
             .as_ref()
             .expect("walk mob world inputs");
-        let dimension_type = self.dimension_type(lp);
-        let environment = self.dim_environment(lp);
-        let side = DespawnSide(&self.common.health_resources.damage);
+        let peaceful = inputs.default_difficulty.effective == 0.0;
         let rides = crate::game::server_side::mob_rides::ServerMobRides::from_parts(
             lp.common.lv.store.view(),
             self.server.levels.0.directory(),
             &self.server.players,
         )
         .with_known_key(base.id.get(), lp.common.lv.store.instance(), key);
-        let world = MobWorld {
-            mob_maps: self.mob_maps(),
-            professions: self.stations().professions.as_ref(),
-            trading_players: None,
-            loop_context: &self.common.loop_context,
-            side: &side,
-            variant_tables: Some(self.world_variants()),
-            world: &lp.common.lv.world,
-            registry: self.common.pack.assets.registry,
-            facts: self.common.res.facts(),
-            fluid_tables: &self.common.motion.fluids,
-            attributes: self.common.motion.attributes(),
-            movement: &self.common.motion.blocks,
-            collision: self.common.collision,
-            suffocation: self.level_suffocation(),
-            data: self.common.res.mob_data(),
-            player: None,
-            player_selection: None,
-            player_identity: None,
-            controlling_player_movement: None,
-            nearest_player,
-            others: &[],
-            passenger_objects: &[],
-            rides: &rides,
-            live_mobs: None,
-            dragon: inputs.dragon,
-            armor_stands: None,
-            leash_boats: &[],
-            others_grid: None,
-            others_index: None,
-            others_villagers: None,
-            others_solid: None,
-            daylight: inputs.daylight,
-            monsters_burn: inputs.monsters_burn,
-            env: sunrise_sim::mobs::world::MobEnv {
-                sky_darken: inputs.sky_darken,
-                bees_stay_in_hive: inputs.bees_stay_in_hive,
-                inputs: Some(sunrise_sim::mobs::world::EnvInputs {
-                    environment,
-                    rain: inputs.rain,
-                    thunder: inputs.thunder,
-                    clocks: inputs.clocks.clone(),
-                    dim: dimension_type,
-                    biome_zoom: Some(inputs.biome_zoom),
-                }),
-            },
-            game_time: inputs.game_time,
-            day_time: inputs.day_time,
-            raining: inputs.raining,
-            thundering: inputs.thundering,
-            level: inputs.level,
-            block_tags: &self.items().block_tags,
-            block_tag_flags: self.items().block_tag_flags.bits(),
-            landing: &self.common.motion.landing,
-            biomes: world_biomes!(self.common),
-            mob_griefing: inputs.mob_griefing,
-            universal_anger: inputs.universal_anger,
-            pvp: inputs.pvp,
-            mob_drops: inputs.mob_drops,
-            max_entity_cramming: inputs.max_entity_cramming,
-            difficulty: inputs.default_difficulty,
-            dimension_type,
-            world_seed: inputs.world_seed,
-            sea_level: inputs.sea_level,
-            teams: sunrise_sim::mobs::teams::TeamsView {
-                board: &self.common.score.board,
-                actors: &sunrise_sim::mobs::teams::NoActors,
-            },
-            items: Some(self.items()),
-            tags: self
-                .server
-                .world_tables
-                .0
-                .as_ref()
-                .map(|t| &**t.tag_generation()),
-            lid_openers: &lp.lv.lid_openers,
-            mod_effects: None,
-            mob_hooks: None,
-            goal_host: None,
-            asks_animal_tame: inputs.asks_animal_tame,
-            asks_living_destroy_block: inputs.asks_living_destroy_block,
-            asks_baby_spawn: inputs.asks_baby_spawn,
-            who_lookup: None,
-            border: Some(lp.common.lv.border.geometry()),
-            section_writer: None,
-            chunk_cursor: None,
-        };
         let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
             return true;
         };
         m.despawn = mod_api::Despawn::default();
-        let kept = mob_synced_ref(&lp.common.lv.store, key)
-            .is_none_or(|synced| sunrise_sim::mobs::ai::despawn_check(m, base, synced, &world));
-        m.despawn = mod_api::Despawn::default();
-        kept
+        mob_synced_ref(&lp.common.lv.store, key).is_none_or(|synced| {
+            sunrise_sim::mobs::ai::despawn_check(m, base, synced, &rides, peaceful, nearest_player)
+        })
     }
     /// Builds the walk's shared `MobWorld` inputs once per creature pass and again after each invalidation.
     pub(in crate::game) fn ensure_walk_mob_world_inputs(
@@ -7277,7 +7200,6 @@ impl crate::game::ServerGame<'_> {
             goal_host: authoritative && hooks.goal_host(),
             asks_animal_tame: hooks.animal_tame(),
             asks_living_destroy_block: hooks.living_destroy_block(),
-            asks_baby_spawn: hooks.baby_spawn(),
             host_player: self.player_view(lp),
             host_identity: self.player_identity(lp),
             default_difficulty,
@@ -10568,41 +10490,6 @@ use sunrise_gameplay_common::game::creatures::world_view::WorldViewExt as _;
 use sunrise_gameplay_common::game::end_common::EndGameExt as _;
 
 use sunrise_gameplay_common::game::weather::WeatherGameExt as _;
-
-/// The side data `despawn_check` never reads, so the unheard-hook despawn path lends a world without building the game's side.
-struct DespawnSide<'a>(&'a sunrise_world::damage_source::Catalog);
-
-impl sunrise_sim::motion::SideLevel for DespawnSide<'_> {
-    fn is_raining_at(&self, _: &sunrise_level::world::World, _: BlockPos) -> bool {
-        false
-    }
-    fn enabled_features(&self) -> &Arc<[String]> {
-        static FEATURES: std::sync::LazyLock<Arc<[String]>> =
-            std::sync::LazyLock::new(Arc::default);
-        &FEATURES
-    }
-    fn tag_items(&self) -> Option<&sunrise_items::items::Items> {
-        None
-    }
-    fn damage_types(&self) -> &sunrise_world::damage_source::Catalog {
-        self.0
-    }
-    fn block_entity(
-        &self,
-        _: &sunrise_level::world::World,
-        _: BlockPos,
-    ) -> Option<mod_api::BlockEntityRef> {
-        None
-    }
-    fn block_entity_data(
-        &self,
-        _: &sunrise_level::world::World,
-        _: &sunrise_world::registry::BlockRegistry,
-        _: mod_api::BlockEntityRef,
-    ) -> Option<mod_api::Compound> {
-        None
-    }
-}
 
 #[cfg(test)]
 mod projectile_block_effects_tests;

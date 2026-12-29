@@ -997,10 +997,13 @@ fn reasons(
             == Some("minecraft:crafting_special_repairitem")
     };
     let recipes = values.get("recipe").into_iter().flatten(); // ORDER-FREE: sorted keys
-    if let Some((id, _)) = recipes.clone().rfind(|(_, value)| repairs(value)) {
-        let packs = recipes.filter(|(_, value)| repairs(value)).count();
+    let packs: Vec<&String> = recipes
+        .filter(|(_, value)| repairs(value))
+        .map(|(id, _)| id)
+        .collect();
+    if !packs.is_empty() {
         let games = view.kinds["recipe"].entries.iter(); // ORDER-FREE: any() is order-free
-        let again = packs > 1
+        let again = packs.len() > 1
             || games.filter(|(_, pack)| !**pack).any(|(id, _)| {
                 let bytes = data.source.read(&file("recipe", id)).ok();
                 bytes.is_some_and(|bytes| {
@@ -1008,10 +1011,12 @@ fn reasons(
                 })
             });
         if again {
-            refused.push(format!(
-                "{}: another recipe is a crafting_special_repairitem",
-                file("recipe", id)
-            ));
+            refused.extend(packs.into_iter().map(|id| {
+                format!(
+                    "{}: another recipe is a crafting_special_repairitem",
+                    file("recipe", id)
+                )
+            }));
         }
     }
 
@@ -1264,6 +1269,45 @@ mod tests {
         assert_eq!(
             check(&[&game(), &sample, &world]),
             ["data/test/worldgen/template_pool/a.json: no key fallback"]
+        );
+    }
+
+    /// The content build merges the mods' files into the game's own layer too.
+    #[test]
+    fn a_mods_file_merged_into_the_games_is_not_a_packs() {
+        let bad = [
+            (
+                "minecraft/tags/timeline/all",
+                r#"{"values":["minecraft:day","test:none"]}"#,
+            ),
+            ("test/recipe/a", r#"{"type":"crafting_special_repairitem"}"#),
+        ];
+        let sample = pack("sample", &bad);
+        let changes = sample.list("data/").into_iter().map(|name| {
+            let copy = crate::resource_source::Resource::file(sample.source.clone(), name.clone());
+            (name, copy)
+        });
+        let merged = ResourceSource::overlay_with_layers(
+            game().source.clone(),
+            changes.collect(),
+            BTreeSet::new(),
+            BTreeMap::new(),
+            None,
+        );
+        let merged = DataPack::from_source("vanilla".into(), merged);
+        let check = |world: &[(&str, &str)]| {
+            let data = DataPacks::new(&[&merged, &sample, &pack("file/a", world)]);
+            refusals(&data, false, |_, _, _| true, &|_, _| Some(false))
+        };
+        let harmless = (
+            "minecraft/tags/timeline/all",
+            r#"{"values":["minecraft:day"]}"#,
+        );
+        assert_eq!(check(&[harmless]), [""; 0]);
+        let repair = ("test/recipe/b", bad[1].1);
+        assert_eq!(
+            check(&[harmless, repair]),
+            ["data/test/recipe/b.json: another recipe is a crafting_special_repairitem"]
         );
     }
 

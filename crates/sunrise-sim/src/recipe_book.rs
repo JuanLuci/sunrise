@@ -490,10 +490,11 @@ impl Book {
     /// `ingredient`'s items as its display resolves them (the cycling order
     /// of ghost slots and the overlay).
     pub fn items_of(&self, ingredient: &Ingredient) -> Vec<String> {
-        ingredient.shown.as_ref().map_or_else(
-            || ingredient.order.clone(),
-            |stacks| stacks.iter().map(|stack| stack.item.to_string()).collect(),
-        )
+        ingredient
+            .display_stacks()
+            .into_iter()
+            .map(|stack| stack.item.to_string())
+            .collect()
     }
     /// `RecipeBookComponent.fillGhostRecipe` of a book type: the result and the
     /// ingredients faded into the menu's slots, in the order the component
@@ -805,15 +806,6 @@ fn ghost_of_entry(
     fuel_empty: bool,
     items: &crate::items::Items,
 ) -> Vec<GhostSlot> {
-    let stacks = |ingredient: &Ingredient| -> Vec<ItemStack> {
-        ingredient.shown.clone().unwrap_or_else(|| {
-            ingredient
-                .order
-                .iter()
-                .map(|i| ItemStack::new(i, 1))
-                .collect()
-        })
-    };
     let mut out = Vec::new();
     match book_type {
         BookType::Crafting => {
@@ -830,7 +822,7 @@ fn ghost_of_entry(
                     let Some(i) = ingredient else { continue };
                     let list = match entry.stacks.iter().find(|s| s.0 == i) {
                         Some(shown) => shown.1.clone(),
-                        None => stacks(requirements[i]),
+                        None => requirements[i].display_stacks(),
                     };
                     if !list.is_empty() {
                         out.push(GhostSlot {
@@ -849,7 +841,7 @@ fn ghost_of_entry(
             if let Display::Furnace(ingredient) = &entry.display {
                 out.push(GhostSlot {
                     target: GhostTarget::Input,
-                    items: stacks(ingredient),
+                    items: ingredient.display_stacks(),
                 });
                 if fuel_empty {
                     out.push(GhostSlot {
@@ -2493,7 +2485,7 @@ mod tests {
         book.use_server_entries(&[tnt], &names(&tags));
         let entry = &book.entries[book.entry_of_display(10).unwrap()];
         assert_eq!(entry.id, "server:10");
-        assert_eq!(entry.requirements()[0].order, ["minecraft:diamond"]);
+        assert_eq!(*entry.requirements()[0].order, ["minecraft:diamond"]);
     }
     #[test]
     fn the_entries_taken_join_the_group_of_the_ones_kept() {
@@ -2798,9 +2790,9 @@ mod tests {
             crate::recipe_book::Book::default().items_of(&ingredient),
             ["minecraft:diamond"]
         );
-        assert_eq!(ingredient.order, ["minecraft:apple"]);
+        assert_eq!(*ingredient.order, ["minecraft:apple"]);
         let placement = crate::crafting::Placement::of(vec![Some(ingredient)], None);
-        assert_eq!(placement.ingredients[0].order, ["minecraft:apple"]);
+        assert_eq!(*placement.ingredients[0].order, ["minecraft:apple"]);
         // 26.3 TagSlotDisplay carries an item HolderSet, including the # prefix.
         let tags = Items::for_tests(std::collections::HashMap::from([(
             "minecraft:planks".into(),

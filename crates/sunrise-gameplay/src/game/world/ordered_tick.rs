@@ -43,7 +43,6 @@ pub(in crate::game) struct WalkMobWorldInputs {
     pub goal_host: bool,
     pub asks_animal_tame: bool,
     pub asks_living_destroy_block: bool,
-    pub asks_baby_spawn: bool,
     pub host_player: Option<sunrise_sim::mobs::PlayerView>,
     pub host_identity: Option<([i32; 4], u32)>,
     pub default_difficulty: sunrise_sim::mobs::spawning::LocalDifficulty,

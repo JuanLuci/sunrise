@@ -1632,7 +1632,31 @@ impl crate::game::ServerGame<'_> {
         let mut rows = LentMobs::owned(column, &lp.common.lv.store);
         let outcome =
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self, lp, &mut rows)));
-        let (column, working) = rows.into_parts();
+        let parts = rows.into_parts();
+        self.end_lending(lp, parts, outcome)
+    }
+
+    /// [`Self::with_lent_mobs`] for an `f` that needs only the rows: each is read from the store
+    /// where it stands, so nothing is copied for the mobs `f` never writes.
+    pub(in crate::game) fn with_lent_mob_rows<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        f: impl FnOnce(&mut LentMobs<'_>) -> R,
+    ) -> R {
+        let column = std::mem::take(&mut lp.common.lv.bodies.mobs);
+        let mut rows = LentMobs::over(column, &lp.common.lv.store);
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mut rows)));
+        let parts = rows.into_parts();
+        self.end_lending(lp, parts, outcome)
+    }
+
+    /// Returns the lent rows, then what the lending gave or its panic.
+    fn end_lending<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        (column, working): (SlotColumn<Mob>, Working),
+        outcome: std::thread::Result<R>,
+    ) -> R {
         self.return_lent_mobs(lp, column, working, None);
         match outcome {
             Ok(result) => result,
@@ -2864,6 +2888,36 @@ impl crate::game::ServerGame<'_> {
                 }
                 Pause::Stab { events: raised } => {
                     let stabs = st.events.split_off(st.events.len() - *raised);
+                    // `tick_until_pause` runs pre-tick and baseTick before `update_using_item`
+                    // can pause for a stab. Their earlier sounds (including saved hurt sounds,
+                    // species pre-tick sounds, and ambient) must precede the stab; leave all
+                    // non-sound events at their existing delivery point.
+                    let mut index = 0;
+                    while index < st.events.len() {
+                        if !matches!(
+                            &st.events[index],
+                            MobEvent::Sound(..) | MobEvent::SoundId(..)
+                        ) {
+                            index += 1;
+                            continue;
+                        }
+                        let sound = st.events.remove(index);
+                        if index < st.resume_from {
+                            st.resume_from -= 1;
+                        }
+                        if index < st.brain_from {
+                            st.brain_from -= 1;
+                        }
+                        match sound {
+                            MobEvent::Sound(name, at, volume, pitch) => {
+                                self.server_play_sound(&full_id(name), at, volume, pitch);
+                            }
+                            MobEvent::SoundId(name, at, volume, pitch) => {
+                                self.server_play_sound(&name, at, volume, pitch);
+                            }
+                            _ => unreachable!("only sound events are removed before a stab"),
+                        }
+                    }
                     for delivery in route_stab_events(stabs, st.resume_guest, &st.guest_ids, id) {
                         match delivery {
                             StabDelivery::Host(event) => {

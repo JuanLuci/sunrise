@@ -1832,7 +1832,11 @@ impl crate::game::ServerGame<'_> {
         // the fork's borrow shape), so the host is put back for the match and taken out
         // again on the way through.
         self.server.lan = Some(host);
-        let mut timings = EventTimings::new(sunrise_level::spans::NOTE_MS);
+        let mut timings = std::mem::replace(
+            &mut self.server.event_timings,
+            EventTimings::new(sunrise_level::spans::NOTE_MS),
+        );
+        timings.clear();
         #[derive(Clone, Copy)]
         enum EventCategory {
             Movement,
@@ -2331,10 +2335,13 @@ impl crate::game::ServerGame<'_> {
         if timed && let Some(host) = self.server.lan.as_ref() {
             let elapsed = note_event(host, previous, &mut timings);
             category_spans.add(prev_category.take(), elapsed);
-            for burst in timings.bursts() {
+            for burst in timings.drain_bursts() {
                 sunrise_level::spans::note(burst.ms, || describe_burst(host, &burst));
             }
+        } else {
+            timings.clear();
         }
+        self.server.event_timings = timings;
         #[cfg(test)]
         if DROP_LAN_IN_TICK.with(|drop_once| drop_once.replace(false)) {
             let _ = self.server.lan.take();
@@ -6141,6 +6148,27 @@ pub(in crate::game) mod sources_tests {
         assert_eq!(key(&files), key(&files.clone()));
         assert_ne!(key(&files), key(&changed));
         assert_ne!(key(&files), key(&[]));
+    }
+
+    /// Startup and the world bind other registries to their conditions; only a load
+    /// that can hold a condition is told apart by them.
+    #[test]
+    fn the_server_sources_key_ignores_conditions_only_for_vanilla_data() {
+        use sunrise_world::conditions::LoadConditions;
+        let files = vec![("recipe/a:b".to_owned(), vec![b"{}".to_vec()])];
+        let key = |conditions: LoadConditions, files: &[(String, Vec<Vec<u8>>)]| {
+            overlay_key(&PackOverlay {
+                conditions: &conditions,
+                files,
+                ..PackOverlay::default()
+            })
+        };
+        let bound = |conditions: LoadConditions| conditions.with_features(["test:feature"]);
+        let vanilla = LoadConditions::vanilla;
+        let modded = || LoadConditions::new(["testmod"]);
+        assert_eq!(key(vanilla(), &[]), key(bound(vanilla()), &[]));
+        assert_ne!(key(vanilla(), &files), key(bound(vanilla()), &files));
+        assert_ne!(key(modded(), &[]), key(bound(modded()), &[]));
     }
     include!("sulfur_cube_meta_tests.rs");
 }

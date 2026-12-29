@@ -131,12 +131,14 @@ pub fn despawn_check(
     m: &mut Mob,
     base: &EntityBase,
     synced: MobSyncedRef<'_>,
-    w: &MobWorld,
+    rides: &dyn crate::mobs::MobRides,
+    peaceful: bool,
+    nearest_player: Option<Vec3>,
 ) -> bool {
     if base.is_removed() || synced.pending_removal().is_some() {
         return false;
     }
-    check_despawn(m, base, synced, w)
+    check_despawn(m, base, synced, rides, peaceful, nearest_player)
 }
 /// `Mob.requiresCustomPersistence` and its overrides: a passenger or a leashed mob, a raider in a raid, an enderman carrying a block, a tame nautilus, a sulfur cube holding a block or let out of a bucket, a fish or axolotl let out of a bucket and every tadpole (`AbstractFish`/`Axolotl`: `fromBucket()`). The spawn caps do not count these mobs either (`createState` in `spawn_cap.rs`).
 pub fn requires_custom_persistence(
@@ -164,7 +166,9 @@ pub(super) fn check_despawn(
     m: &mut Mob,
     base: &EntityBase,
     synced: MobSyncedRef<'_>,
-    w: &MobWorld,
+    rides: &dyn crate::mobs::MobRides,
+    peaceful: bool,
+    nearest_player: Option<Vec3>,
 ) -> bool {
     // A mannequin is a LivingEntity, which never despawns.
     if m.species() == Species::Mannequin {
@@ -176,24 +180,6 @@ pub(super) fn check_despawn(
         mod_api::Despawn::Deny => return true,
         _ => {}
     }
-    check_despawn_at(
-        m,
-        base,
-        synced,
-        w.rides,
-        w.difficulty.effective == 0.0,
-        w.nearest_player,
-    )
-}
-/// Distance, peaceful, and idle-timeout portion of `Mob.checkDespawn`.
-pub(super) fn check_despawn_at(
-    m: &mut Mob,
-    base: &EntityBase,
-    synced: MobSyncedRef<'_>,
-    rides: &dyn crate::mobs::MobRides,
-    peaceful: bool,
-    nearest_player: Option<Vec3>,
-) -> bool {
     // Mob.checkDespawn discards disallowed types even when persistent or NoAI.
     if peaceful && !m.kind.allowed_in_peaceful() {
         return false;

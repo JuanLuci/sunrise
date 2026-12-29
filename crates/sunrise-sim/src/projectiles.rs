@@ -1971,13 +1971,19 @@ impl Projectile {
         }
 
         // Impact is gated on survival after baseTick and swept block effects.
+        // ShulkerBullet.tick moves the full delta before it resolves the hit;
+        // the ray's contact point belongs to Hit, not the bullet's position.
         if impact && self.bullet_hurt.is_none() {
             if let Some((who, at)) = best {
-                *pos = at;
+                if !matches!(&self.kind, ProjectileKind::ShulkerBullet { .. }) {
+                    *pos = at;
+                }
                 return (false, Hit::Entity { who, at });
             }
             if let Some((at, cell, face)) = block {
-                *pos = at;
+                if !matches!(&self.kind, ProjectileKind::ShulkerBullet { .. }) {
+                    *pos = at;
+                }
                 return (
                     false,
                     Hit::Block {
@@ -4545,6 +4551,75 @@ mod tests {
         }
         assert!((falling.pos.y - 101.6).abs() < 1e-6, "{}", falling.pos.y);
         assert_eq!(held.pos, Vec3::new(0.5, 110.0, 0.5));
+    }
+
+    #[test]
+    fn a_shulker_bullet_keeps_its_full_move_when_it_hits() {
+        let start = Vec3::new(0.5, 100.5, 0.5);
+        let destination = Vec3::new(2.0, 100.5, 0.5);
+        let bullet = || {
+            let mut p = Rig::new(
+                ProjectileKind::ShulkerBullet {
+                    target: None,
+                    dir: None,
+                    steps: 0,
+                    delta: [0.0; 3],
+                },
+                start,
+                None,
+            );
+            p.no_gravity = true;
+            p.vel = Vec3::new(1.5, 0.0, 0.0);
+            p
+        };
+
+        let mut block = bullet();
+        let (keep, hit) = block.tick(&Wall(Vec::new()));
+        assert!(!keep, "a block hit discards the bullet");
+        assert!(matches!(hit, Hit::Block { .. }), "{hit:?}");
+        assert_eq!(block.pos, destination);
+
+        let target = Aabb::new(Vec3::new(1.0, 100.0, 0.0), Vec3::new(1.25, 101.0, 1.0));
+        let mut entity = bullet();
+        let (keep, hit) = entity.tick(&Empty(vec![(Who::Mob(7), target)]));
+        assert!(!keep, "an entity hit discards the bullet");
+        assert!(
+            matches!(
+                hit,
+                Hit::Entity {
+                    who: Who::Mob(7),
+                    ..
+                }
+            ),
+            "{hit:?}"
+        );
+        assert_eq!(entity.pos, destination);
+
+        let mut snowball = Rig::new(ProjectileKind::Snowball, start, None);
+        snowball.no_gravity = true;
+        snowball.vel = Vec3::new(1.5, 0.0, 0.0);
+        let (keep, hit) = snowball.tick(&Wall(Vec::new()));
+        assert!(!keep, "a snowball block hit discards it");
+        assert!(matches!(hit, Hit::Block { .. }), "{hit:?}");
+        assert_eq!(snowball.pos, Vec3::new(1.0, start.y, start.z));
+
+        let target = Aabb::new(
+            Vec3::new(1.0, start.y - 0.5, 0.0),
+            Vec3::new(1.25, start.y + 0.5, 1.0),
+        );
+        let mut snowball = Rig::new(ProjectileKind::Snowball, start, None);
+        snowball.no_gravity = true;
+        snowball.vel = Vec3::new(1.5, 0.0, 0.0);
+        let (keep, hit) = snowball.tick(&Empty(vec![(Who::Mob(7), target)]));
+        assert!(!keep, "a snowball entity hit discards it");
+        let Hit::Entity {
+            who: Who::Mob(7),
+            at,
+        } = hit
+        else {
+            panic!("expected a snowball entity hit, got {hit:?}");
+        };
+        assert_eq!(snowball.pos, at);
     }
 
     /// Vanilla 26.3 `ShulkerBullet.tick` rotation witness recorded by `tools/test_shulker_bullet_parity.py`.

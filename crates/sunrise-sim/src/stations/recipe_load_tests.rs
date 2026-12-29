@@ -658,7 +658,7 @@ fn recipe_rule_views_share_station_and_crafting_parses() {
         else {
             panic!("missing stonecutting rule")
         };
-        assert_eq!(input.order, ["minecraft:stone"]);
+        assert_eq!(*input.order, ["minecraft:stone"]);
         assert_eq!(result.count, 2);
         assert_eq!(stations.stonecutting[0].result, *result);
         let smith = &serialized(&recipes, "minecraft:smithing_transform")[0];
@@ -666,7 +666,7 @@ fn recipe_rule_views_share_station_and_crafting_parses() {
         else {
             panic!("missing smithing rule")
         };
-        assert_eq!(base.order, ["minecraft:stone"]);
+        assert_eq!(*base.order, ["minecraft:stone"]);
         assert_eq!(result.item.as_deref(), Some("minecraft:diamond"));
         assert!(
             smith.results.is_empty(),
@@ -701,7 +701,7 @@ fn recipe_rule_views_share_station_and_crafting_parses() {
         assert!(
             matches!(pattern, crate::crafting::RecipeTrimPattern::Reference(id) if id == "minecraft:coast")
         );
-        assert_eq!(addition.order, ["minecraft:iron_ingot"]);
+        assert_eq!(*addition.order, ["minecraft:iron_ingot"]);
         assert!(trim.results.is_empty());
         assert!(
             transmute.results.is_empty(),
