@@ -121,7 +121,7 @@ def stored_nbt():
                 'amplifier': 'effects:{speed:{amplifier:{min:%s}}}', 'far': 'distance:{absolute:{max:%s}}', 'height': 'location:{position:{x:{min:%s}}}',
             }.items():
                 cmd('/execute as @e[tag=%s] at @s if predicate {type:"entity_properties",entity:"this",predicate:{%s}}' % (who, test % f), f'flag {who} {name} {f}')
-        cmd('/execute if predicate {type:"location_check",predicate:{can_see_sky:%s}}' % f, f'flag sky {f}: test')
+        cmd('/execute positioned 3 200 0 if predicate {type:"location_check",predicate:{can_see_sky:%s}}' % f, f'flag sky {f}: test')
         cmd('/execute if slots block 2 200 0 {type:"limit_slots",limit:%s,slot_source:{type:"slot_range",slots:"container.*"}}' % f, f'flag limit {f}: test')
     return ops
 
