@@ -2013,24 +2013,16 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let packs = [memory_pack("file/a", &[]), memory_pack("file/b", &[])];
         let settings = root.path().join("datapacks.json");
-        fs::write(
-            &settings,
-            r#"{"enabled":["file/b","file/gone","vanilla","file/a","vanilla"]}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            world_selection(root.path(), &packs, &[], false),
-            ["file/b", "vanilla", "file/a"]
-        );
-        fs::write(&settings, r#"{"enabled":["file/b","file/a"]}"#).unwrap();
-        assert_eq!(
-            world_selection(root.path(), &packs, &[], false),
-            ["vanilla", "file/b", "file/a"]
-        );
-        assert_eq!(
-            world_selection(root.path(), &packs, &[], true),
-            ["file/b", "file/a"]
-        );
+        let select = |text: &str, vanilla_disabled| {
+            fs::write(&settings, text).unwrap();
+            let saved = SavedSelection::read(root.path()).unwrap();
+            world_selection(&saved, &packs, &[], vanilla_disabled)
+        };
+        let doubled = r#"{"enabled":["file/b","file/gone","vanilla","file/a","vanilla"]}"#;
+        assert_eq!(select(doubled, false), ["file/b", "vanilla", "file/a"]);
+        let older = r#"{"enabled":["file/b","file/a"]}"#;
+        assert_eq!(select(older, false), ["vanilla", "file/b", "file/a"]);
+        assert_eq!(select(older, true), ["file/b", "file/a"]);
     }
 
     #[test]
