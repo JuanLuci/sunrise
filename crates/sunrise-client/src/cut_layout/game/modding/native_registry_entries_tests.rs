@@ -168,15 +168,27 @@ fn generic_entries_follow_real_server_tables_and_atomic_reload() {
         &pack.join("data/registry_entry_test/not_a_registry/fake.json"),
         "{}",
     );
-    write(
-        &pack.join("data/registry_entry_test/worldgen/noise_settings/broken.json"),
-        "{}",
-    );
+    // A file that leaves out a key keeps the world from opening; these fail in what the keys hold.
     // Listing the registry decodes every unused file: a range past 32-bit heights is refused.
-    write(
-        &pack.join("data/registry_entry_test/worldgen/noise_settings/overflow.json"),
-        r#"{"noise":{"min_y":2147483647,"height":1}}"#,
-    );
+    for (name, noise) in [
+        ("broken", serde_json::json!({})),
+        (
+            "overflow",
+            serde_json::json!({"min_y":2147483647,"height":1}),
+        ),
+    ] {
+        write(
+            &pack.join(format!(
+                "data/registry_entry_test/worldgen/noise_settings/{name}.json"
+            )),
+            serde_json::json!({
+                "noise": noise, "default_block": {}, "default_fluid": {}, "noise_router": {},
+                "material_rule": {}, "spawn_target": [], "sea_level": 0,
+                "disable_mob_generation": false, "legacy_random_source": false,
+            })
+            .to_string(),
+        );
+    }
     write(
         &pack.join("data/registry_entry_test/tags/worldgen/structure/towns.json"),
         r#"{"values":["minecraft:village_plains"]}"#,
