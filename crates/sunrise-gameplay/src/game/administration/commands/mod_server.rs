@@ -1456,7 +1456,10 @@ impl crate::game::ServerGame<'_> {
             "function" => self.cmd_function(lp, ctx),
             "return.value" | "return.fail" => self.cmd_return(id, ctx),
             "schedule.function" | "schedule.clear" => self.cmd_schedule(lp, id, ctx),
-            "reload" => self.cmd_reload(lp),
+            "reload" => {
+                self.tell_refused_reload(lp, |game, lp| game.cmd_reload(lp).map(|_| ()));
+                Ok(0)
+            }
             id if id.starts_with("datapack.") => self.cmd_datapack(lp, id, ctx),
             id if id.starts_with("bossbar.") => self.cmd_bossbar(lp, id, ctx),
             id if id.starts_with("data.") => self.cmd_data(lp, id, ctx),

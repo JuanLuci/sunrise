@@ -261,7 +261,7 @@ fn reload_command_prepares_world_before_applying_listeners_and_preserves_tables_
                     Box::new(Missing),
                 )])
                 .unwrap();
-                assert!(!game.run_command(lp, "reload"));
+                assert!(game.reload_refused_by(lp, "reload"));
                 assert_eq!(state.load(Ordering::SeqCst), 1);
                 assert_eq!(
                     old,
@@ -499,6 +499,55 @@ fn dedicated_world_open_publishes_crafting_item_tags() {
 }
 
 #[cfg(feature = "client")]
+/// The recipe book has neither a recipe without ingredients nor one a filter took out, but the
+/// advancements that name them are read, as the game opens such a world.
+#[test]
+#[ignore = "daily"]
+fn a_recipe_the_book_lacks_doesnt_keep_the_world_shut() {
+    let scratch = tempfile::tempdir().unwrap();
+    let world = scratch.path().join("world");
+    let pack = world.join("datapacks/test");
+    let put = |path: &str, text: &str| write(&pack.join(path), text);
+    put(
+        "pack.mcmeta",
+        r#"{"pack":{"description":"Recipe fixture"}}"#,
+    );
+    put(
+        "data/minecraft/tags/item/planks.json",
+        r#"{"replace":true,"values":[]}"#,
+    );
+    put(
+        "data/test/recipe_filter/no_smelting.json",
+        r#"{"filters":[{"type":"minecraft:smelting","remove":true}]}"#,
+    );
+    write(
+        &world.join("datapacks.json"),
+        r#"{"enabled":["file/test"],"disabled":[]}"#,
+    );
+    with_game(|game| {
+        game.with_turn(|game, lp| {
+            game.load_world(lp, request(&world)).unwrap();
+            for lacking in ["minecraft:stick", "minecraft:glass"] {
+                assert!(!game.stations().recipe_index.contains(lacking), "{lacking}");
+            }
+            assert!(game.run_command(lp, "reload"));
+            put(
+                "data/test/advancement/named.json",
+                r#"{"criteria":{"made":{"trigger":"crafter_recipe_crafted","conditions":{"recipes":"test:none"}}}}"#,
+            );
+            let refused = game
+                .reload_datapacks(lp, true, &game.level.enabled_features.clone())
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(
+                refused.contains("Unbound values in registry recipe: [test:none]"),
+                "{refused}"
+            );
+        });
+    });
+}
+
 #[test]
 #[ignore = "daily"]
 fn missing_original_at_reload_preserves_the_published_data_and_reports_its_owners() {
@@ -726,7 +775,7 @@ fn server_reload_delivers_mod_files_overrides_and_preserves_all_data_on_failure(
                 write(&function, "say new");
                 reject.store(true, Ordering::Relaxed);
                 game.server.chat_capture = Some(Vec::new());
-                assert!(!game.run_command(lp, "reload"));
+                assert!(game.run_command(lp, "reload"));
                 let replies = game.server.chat_capture.take().unwrap();
                 let replies: Vec<_> = replies.iter().map(|reply| reply.plain()).collect();
                 let refused =
@@ -745,7 +794,7 @@ fn server_reload_delivers_mod_files_overrides_and_preserves_all_data_on_failure(
                     game.server.fns.0.store.functions["reload_test:keep"],
                     old_function
                 );
-                assert!(!game.run_command(lp, "datapack disable \"file/test\""));
+                assert!(game.reload_refused_by(lp, "datapack disable \"file/test\""));
                 assert_eq!(
                     std::fs::read(world.join("datapacks.json")).unwrap(),
                     old_selection
@@ -1205,7 +1254,7 @@ fn server_reload_retains_listeners_for_other_hooks() {
                 );
                 write(&data, "4");
                 reject.store(true, Ordering::Relaxed);
-                assert!(!game.run_command(lp, "reload"));
+                assert!(game.reload_refused_by(lp, "reload"));
                 let kept = game.reload_resources().listener(&key).unwrap();
                 assert_eq!(
                     *kept.live.lock().unwrap(),
