@@ -5,6 +5,7 @@ Each pair of packs hides some files and gives them back. The second pack is turn
 one too. A registry's entry stays until the world opens again, in both. Files whose absence makes vanilla refuse the reload, and
 keep the old data, are left out: Sunrise does not refuse all of those yet.
 """
+import itertools
 import json
 import re
 import sys
@@ -30,15 +31,17 @@ PACKS = {
     'tag-block':(['tags/block/wolves_spawnable_on.json'],['/execute if block 2 200 2 #minecraft:wolves_spawnable_on','/execute if block 2 200 2 #minecraft:dirt']),
     'tag-block-used':(['tags/block/dirt.json'],['/execute if block 2 200 2 #minecraft:dirt','/execute if block 2 200 2 #minecraft:mineable/shovel']),
     'tag-fluid':(['tags/fluid/water.json'],['/execute if entity @s']),
-    'tag-enchant':(['tags/enchantment/tradeable.json'],['/enchant @s minecraft:mending']),
-    'tag-trade':(['tags/villager_trade/farmer/level_1.json'],['/execute if entity @s']),
+    'tag-enchant':(['tags/enchantment/tradeable.json'],['/enchant @s minecraft:mending', ('librarian', 1), ('librarian', 4), ('fletcher', 5)]),
+    'tag-trade':(['tags/villager_trade/farmer/level_1.json'],[('farmer', 1)]),
+    'tag-map':(['tags/worldgen/structure/on_[a-z_]*(village|swamp_hut|jungle_pyramid|trial_chambers)_maps.*'],[('cartographer', 2), ('cartographer', 3)]),
     'tag-replaced':(['tags/item/boats.json'],['/item replace entity @s weapon.mainhand with oak_boat','/execute if items entity @s weapon.mainhand #boats']),
     'enchant-provider':(['enchantment_provider/.*'],['/execute if entity @s']),
     'reg-painting':(['painting_variant/kebab.json'],['/summon painting 2 201 5 {variant:"minecraft:kebab"}','/data get entity @e[type=painting,limit=1] variant','/kill @e[type=painting]']),
     'reg-damage':(['damage_type/cactus.json'],['/damage @s 0 minecraft:cactus']),
     'reg-enchant':(['enchantment/mending.json'],['/item replace entity @s weapon.mainhand with diamond_sword','/enchant @s minecraft:mending']),
     'reg-jukebox':(['jukebox_song/13.json'],['/item replace entity @s weapon.mainhand with music_disc_13','/data get entity @s SelectedItem']),
-    'reg-trade':(['villager_trade/farmer/1/.*'],['/execute if entity @s']),
+    'reg-trade':(['villager_trade/farmer/1/.*'],[('farmer', 1)]),
+    'reg-trade-set':(['trade_set/farmer/level_1.json'],[('farmer', 1)]),
     'part-not':([{'namespace': 'minecraft', 'path': '^recipe/(?!stick)s.{2,7}[.]json$'}],RECIPES),
     'any-case':([{'namespace': '(?i)^MINECRAFT$', 'path': '(?i)^RECIPE/STICK[.]JSON$'}],RECIPES),
     'counted':([{'path': '^recipe/[a-z]{5}[.]json$'}],RECIPES),
@@ -55,6 +58,20 @@ PACKS = {
 
 # The filters that vanilla doesn't read, so nothing has to be given back.
 KEPT = {'broken', 'one-broken', 'not-text', 'not-an-entry'}
+
+
+def offers(job, level, number):
+    """What new villagers of a level offer: a world keeps its trades through a reload."""
+    for seed in range(4):
+        uuid = f'00000000-0000-0000-0000-{number * 4 + seed:012x}'
+        yield f'/random reset minecraft:trade_set/{job}/level_{level} {seed} false false'
+        yield ('/summon villager 2 200 2 {Tags:["v"],UUID:[I;0,0,0,%d],NoAI:1b,NoGravity:1b,VillagerData:{profession:"%s",level:%d,type:"plains"}}'
+               % (number * 4 + seed, job, level))
+        yield {'op': 'mob_interact', 'uuid': uuid}
+        yield f'/data get entity {uuid} Offers'
+        yield {'op': 'close_menu'}
+        yield '/tp @e[tag=v] 8 -200 8'
+        yield '/kill @e[tag=v]'
 
 
 def pattern(path):
@@ -99,11 +116,18 @@ def groups():
     ops = [cmd(line, 'setup') for line in ['/forceload add 0 0', '/fill 0 199 0 15 199 15 stone', '/tp @s 8.5 200 8.5',
                                            '/gamerule show_advancement_messages false', '/datapack list', *BLOCKS]]
     ops += [{'op': 'settle'}, {'op': 'tick', 'n': 10}]
+    numbers = itertools.count(1)
+
+    def ask(asked, label):
+        for line in asked:
+            lines = offers(*line, next(numbers)) if isinstance(line, tuple) else [line]
+            yield from (cmd(line, label) if isinstance(line, str) else line for line in lines)
+
     for i, (kind, (_, asked)) in enumerate(PACKS.items()):
-        ops += [cmd(line, kind + ' before') for line in asked]
+        ops += ask(asked, kind + ' before')
         for side, state in (('k', 'hidden'), ('f', 'after')):
             ops += [cmd(f'/datapack disable "file/k{i:02}-{side}"', f'{kind} {state}'), {'op': 'settle'}, {'op': 'tick', 'n': 3}]
-            ops += [cmd(line, f'{kind} {state}') for line in ['/datapack list enabled', *asked]]
+            ops += ask(['/datapack list enabled', *asked], f'{kind} {state}')
     return [('pack filters', ops)]
 
 

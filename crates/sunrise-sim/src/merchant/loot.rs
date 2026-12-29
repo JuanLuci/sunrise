@@ -20,8 +20,8 @@ use sunrise_world::loot::access::{
 use sunrise_world::loot::bind::{
     BindError, GenerationSources, LootGeneration, LootReadNeeds, LootRegistry,
 };
-use sunrise_world::loot::kinds::RegistryKind;
 use sunrise_world::loot::eval::apply_function;
+use sunrise_world::loot::kinds::RegistryKind;
 use sunrise_world::loot::roll_random::RollRandom;
 use sunrise_world::loot::tree::{FunctionId, HolderSetNode};
 use sunrise_world::loot::visit::VisitStack;
