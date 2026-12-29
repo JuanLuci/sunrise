@@ -19,15 +19,7 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        let message = sunrise_game_data::text::Text::translate(
-            if too_high {
-                "build.tooHigh"
-            } else {
-                "build.tooLow"
-            },
-            &[sunrise_game_data::text::Text::literal(limit.to_string())],
-        )
-        .with_color(sunrise_game_data::text::RED);
+        let message = crate::game::server_side::titles_server::build_limit_text(too_high, limit);
         host.hub.send_to(
             conn,
             &C::SystemChat(play::SystemChat {

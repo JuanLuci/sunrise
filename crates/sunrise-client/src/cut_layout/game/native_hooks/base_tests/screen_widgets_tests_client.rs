@@ -3360,6 +3360,7 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
     struct InputMutator {
         fired: Arc<AtomicBool>,
         last_release_handled: Arc<AtomicBool>,
+        veto_block_editor_close: Arc<AtomicBool>,
     }
 
     #[mod_api::__subscriptions]
@@ -3403,15 +3404,28 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
             self.last_release_handled
                 .store(event.was_release_handled, Ordering::SeqCst);
         }
+
+        fn screen_opening(
+            &self,
+            _host: &dyn ClientHost,
+            event: &mut ScreenOpeningEvent<'_>,
+        ) -> Option<ScreenOpening> {
+            (event.current.id == "block_editor"
+                && event.new.id == "playing"
+                && self.veto_block_editor_close.load(Ordering::SeqCst))
+            .then_some(ScreenOpening::Cancel)
+        }
     }
 
     let fired = Arc::new(AtomicBool::new(false));
     let last_release_handled = Arc::new(AtomicBool::new(false));
+    let veto_block_editor_close = Arc::new(AtomicBool::new(false));
     let mods = vec![ModEntry::new(
         "input_mutator",
         Box::new(InputMutator {
             fired: fired.clone(),
             last_release_handled: last_release_handled.clone(),
+            veto_block_editor_close: veto_block_editor_close.clone(),
         }),
     )]
     .into();
@@ -3964,6 +3978,40 @@ fn press_id_and_mutating_widgets_from_screen_input_hooks_and_lazy_discovery() {
                 game.client.screen_state.0.widgets.active_redirect_button(),
                 None
             );
+
+            // A missing block entity asks to close the editor. If a screen hook vetoes that
+            // transition, restoring the block entity must let the existing editor keep working.
+            use sunrise_level::containers::BlockEntity;
+            use sunrise_level::structure_block::{StructureBlock, StructureMode};
+            let block_editor_pos = (0, 64, 0);
+            assert!(lp
+                .common
+                .lv
+                .world
+                .block_entities
+                .remove(&block_editor_pos)
+                .is_some());
+            veto_block_editor_close.store(true, Ordering::SeqCst);
+            let _ = game.hud_layers(lp, [640, 480]);
+            assert_eq!(
+                game.client.screen,
+                Screen::BlockEditor,
+                "a vetoed close keeps the block editor screen open"
+            );
+            lp.common.lv.world.block_entities.insert(
+                block_editor_pos,
+                BlockEntity::StructureBlock(Box::new(StructureBlock::new(StructureMode::Load))),
+            );
+            assert!(
+                game.at(lp).screen_widgets().unwrap().press(alpha_id),
+                "the editor's existing Alpha widget still dispatches after the entity returns"
+            );
+            assert_eq!(
+                std::mem::take(&mut *be_log.lock().unwrap()),
+                vec!["button:1".to_owned()],
+                "the retained editor handles the existing Alpha action"
+            );
+            veto_block_editor_close.store(false, Ordering::SeqCst);
             game.close_block_editor(lp);
             game.observe_screen(lp);
 

@@ -150,6 +150,7 @@ pub(crate) mod tests {
                     with_game_role(root.clone(), role, |game| {
                         game.with_turn(|game, lp| {
                             let request = WorldRequest {
+                                safe_mode: false,
                                 owner: None,
                                 chunk_reports: sunrise_sim::chunk_io::PROCESS_REPORTS.clone(),
                                 save_root: world.clone(),

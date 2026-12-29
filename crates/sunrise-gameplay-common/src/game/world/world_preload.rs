@@ -121,12 +121,18 @@ pub(in crate::game) fn preload_launch_world(
                 .map_or(&[][..], |l| l.enabled_features.as_ref());
             let packs = data_repository(&world_root, &resources, &additional)
                 .unwrap_or_else(|incomplete| incomplete.packs);
-            let enabled =
-                sunrise_level::datapack::enabled_ids(&world_root, &packs, enabled_features);
+            let saved = sunrise_level::datapack::SavedSelection::read_or_warn(&world_root);
+            let vanilla_disabled = saved.vanilla_disabled();
+            let enabled = sunrise_level::datapack::select_enabled(
+                &saved,
+                &packs,
+                enabled_features,
+                vanilla_disabled,
+            );
             let stack = crate::game::function_pack_stack::PackStack::new(
                 &builtin_source,
                 &data_source,
-                false,
+                vanilla_disabled,
                 packs,
                 enabled,
                 enabled_features,

@@ -763,7 +763,7 @@ impl crate::game::ServerGame<'_> {
             }
             Target::Cart(_) => {
                 super::body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.carts, id)
-                    .map(|c| c.kind.id().to_owned())
+                    .map(|c| c.id().to_owned())
             }
             _ => None,
         };
@@ -852,11 +852,41 @@ impl crate::game::ServerGame<'_> {
             // answer; the source position gives the knockback its direction.
             Target::Player | Target::Guest(_) => {
                 // `DamageSource(type, by, cause)`: the death message names the
-                // causing entity, else the direct one. A mob is noted by
-                // `hurt_player_from`, a player here.
-                let named = match cause.or(by) {
-                    Some(t @ (Target::Player | Target::Guest(_))) => Some(self.target_name(lp, t)),
-                    _ => None,
+                // causing entity, else the direct one, for every entity kind.
+                // A causing mob is noted by `hurt_player_from` via `KnownCause::Entity`.
+                let source_note = match classify_damage_source_note(by, cause) {
+                    DamageSourceNoteKind::HandledByMob | DamageSourceNoteKind::None => {
+                        ResolvedDamageSourceNote::None
+                    }
+                    DamageSourceNoteKind::Cause { target: t, living } => {
+                        let name = self.target_name(lp, t);
+                        if let Some(id) = self.network_entity_id(lp, t) {
+                            let item = match t {
+                                Target::Player => self.main_hand_custom_name(lp),
+                                Target::Guest(conn) => {
+                                    self.player_main_hand_custom_name(lp, Some(conn))
+                                }
+                                Target::Stand(stand_id) => {
+                                    self.stand_main_hand_custom_name(lp, stand_id)
+                                }
+                                _ => None,
+                            };
+                            ResolvedDamageSourceNote::Cause {
+                                id: id as u32,
+                                name,
+                                item,
+                                living,
+                            }
+                        } else {
+                            log::warn!(
+                                "Sunrise: /damage: {t:?} has no entity id; the death message names it, without kill credit"
+                            );
+                            ResolvedDamageSourceNote::Direct(name)
+                        }
+                    }
+                    DamageSourceNoteKind::Direct(t) => {
+                        ResolvedDamageSourceNote::Direct(self.target_name(lp, t))
+                    }
                 };
                 let attacker = match cause {
                     Some(Target::Mob(i)) => KnownCause::Entity(i),
@@ -877,8 +907,23 @@ impl crate::game::ServerGame<'_> {
                 let attack = self.current_attack(lp);
                 self.for_player(lp, target, |g, lp| {
                     g.with_attack(lp, attack, |g, lp| {
-                        if let Some(name) = named {
-                            g.note_direct_entity(lp, ty, name);
+                        match source_note {
+                            ResolvedDamageSourceNote::Cause {
+                                id,
+                                name,
+                                item,
+                                living: true,
+                            } => g.note_player_attacker(lp, ty, id, name, item),
+                            ResolvedDamageSourceNote::Cause {
+                                id,
+                                name,
+                                item: _,
+                                living: false,
+                            } => g.note_uncredited_attacker(lp, ty, id, name, None, false),
+                            ResolvedDamageSourceNote::Direct(name) => {
+                                g.note_direct_entity(lp, ty, name);
+                            }
+                            ResolvedDamageSourceNote::None => {}
                         }
                         let earlier = damage_broadcasts(lp);
                         let hurt =
@@ -1090,6 +1135,54 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
+    }
+}
+
+/// How `hurt_target_from_source` notes a damage source for a player's
+/// `CombatTracker` (`DamageSource.getLocalizedDeathMessage`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::game::server_side) enum DamageSourceNoteKind {
+    /// A causing mob: `hurt_player_from` notes it through `KnownCause::Entity`.
+    HandledByMob,
+    /// Any other causing entity (`DamageSource.causingEntity`): its `living`
+    /// flag matches `source.getEntity() instanceof LivingEntity`
+    /// (`CombatTracker.shouldEnterCombat` and `DamageSource.getLocalizedDeathMessage`).
+    Cause { target: Target, living: bool },
+    /// A direct entity (`DamageSource.directEntity`) without a causing entity.
+    Direct(Target),
+    /// Neither causing nor direct entity.
+    None,
+}
+
+enum ResolvedDamageSourceNote {
+    Cause {
+        id: u32,
+        name: Text,
+        item: Option<Text>,
+        living: bool,
+    },
+    Direct(Text),
+    None,
+}
+
+/// Classify `(direct, cause)` for `DamageSource.getLocalizedDeathMessage`.
+pub(in crate::game::server_side) fn classify_damage_source_note(
+    by: Option<Target>,
+    cause: Option<Target>,
+) -> DamageSourceNoteKind {
+    match cause {
+        Some(Target::Mob(_)) => DamageSourceNoteKind::HandledByMob,
+        Some(target) => DamageSourceNoteKind::Cause {
+            target,
+            living: matches!(
+                target,
+                Target::Player | Target::Guest(_) | Target::Stand(_) | Target::Dragon(_)
+            ),
+        },
+        None => match by {
+            Some(target) => DamageSourceNoteKind::Direct(target),
+            None => DamageSourceNoteKind::None,
+        },
     }
 }
 

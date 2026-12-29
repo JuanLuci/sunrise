@@ -9,7 +9,7 @@ fn dry_grass_binds_its_sound_to_the_player_with_a_level_random_seed() {
     let assets = crate::assets::Assets::load(&root).unwrap();
     let facts = BlockFacts::load(&root, assets.registry).unwrap();
     let collision = crate::collisions::load(&root, assets.registry).unwrap();
-    let tables = AnimateTables::load(&root, assets.registry).unwrap();
+    let tables = AnimateTables::load(&root, assets.registry, &assets.block_tags).unwrap();
     let biomes = Biomes::load(&sunrise_assets::resource_source::ResourceRoot::directory(
         root.clone(),
     ))

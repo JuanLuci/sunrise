@@ -184,6 +184,8 @@ pub enum Alert {
     /// `symlink_warning.title.world`
     /// (`NoticeWithLinkScreen.createWorldSymlinkWarningScreen`).
     Symlink,
+    /// `datapackFailure.safeMode.failed.title`.
+    SafeMode,
 }
 #[derive(Clone, Debug)]
 pub enum Mode {
@@ -271,6 +273,11 @@ pub enum Mode {
         /// An AlertScreen, not the access failure.
         alert: Option<Alert>,
     },
+    /// The data packs of the world failed to load: Safe Mode opens it with vanilla's alone, Back
+    /// leaves it closed.
+    PacksRefused {
+        world: WorldEntry,
+    },
     /// `CreateWorldScreen.applyNewPackConfig`'s ConfirmScreen when the selected packs fail to
     /// load: Back reopens the Data Packs screen with the selection it had, Reset with the default.
     PackValidationFailed {
@@ -332,6 +339,10 @@ pub enum Action {
     /// `ConfirmLinkScreen.copyToClipboard`.
     CopyText(String),
     Play {
+        folder: String,
+    },
+    /// Opens the world with the vanilla data pack only, this once.
+    PlaySafe {
         folder: String,
     },
     Create {
@@ -659,6 +670,7 @@ impl Mode {
             Self::Recover { .. } => "world_recover",
             Self::Recovered { .. } => "world_recovered",
             Self::Error { .. } => "error",
+            Self::PacksRefused { .. } => "packs_refused",
             Self::PackValidationFailed { .. } => "pack_validation_failed",
             Self::Multiplayer(screen) => screen.id(),
             Self::MultiplayerWarning { .. } => "multiplayer_warning",
@@ -666,6 +678,14 @@ impl Mode {
             Self::BanNotice(_) => "ban_notice",
         }
     }
+}
+
+/// What the screen of a world whose data packs failed to load says.
+fn packs_refused_message() -> String {
+    lang::get_or(
+        "datapackFailure.title",
+        "Errors in the currently selected data pack(s) prevented the world from loading.\nYou can either try to load it with only the vanilla data pack (\"Safe Mode\"), or go back to the title screen and fix it manually.",
+    )
 }
 
 impl Title {
@@ -1363,6 +1383,31 @@ impl Title {
         });
     }
 
+    /// The world in `folder` did not open because its data packs failed to load.
+    pub fn packs_refused(&mut self, folder: &str) {
+        let world = list_worlds(&self.saves)
+            .into_iter()
+            .find(|w| w.folder == folder)
+            .unwrap_or_else(|| {
+                WorldEntry::corrupted(folder.to_owned(), std::time::SystemTime::now())
+            });
+        self.set_mode(Mode::PacksRefused { world });
+    }
+
+    /// The world in `folder` did not open in safe mode either.
+    pub fn safe_mode_failed(&mut self, folder: &str) {
+        self.return_to_list(Some(folder));
+        let return_to = Box::new(self.mode.clone());
+        self.set_mode(Mode::Error {
+            message: lang::get_or(
+                "datapackFailure.safeMode.failed.description",
+                "This world contains invalid or corrupted save data.",
+            ),
+            return_to,
+            alert: Some(Alert::SafeMode),
+        });
+    }
+
     /// A client-lib decision for the game to admit before applying it.
     pub fn take_pending_toast(&mut self) -> Option<crate::toasts::SystemToast> {
         let (title, message) = self.pending_toast.take()?.text();
@@ -2012,6 +2057,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     join(&[&get("recover_world.done.title", "Recovery done"), &message]),
                 )
             }
+            Mode::PacksRefused { .. } => ScreenInfo::new("packs_refused", packs_refused_message()),
             Mode::PackValidationFailed { .. } => ScreenInfo::new(
                 "pack_validation_failed",
                 get(
@@ -2027,6 +2073,10 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                     Some(Alert::Recreate) => {
                         get("selectWorld.recreate.error.title", "An error occurred!")
                     }
+                    Some(Alert::SafeMode) => get(
+                        "datapackFailure.safeMode.failed.title",
+                        "Failed to load world in Safe Mode",
+                    ),
                     Some(Alert::Symlink) => get(
                         "symlink_warning.title.world",
                         "The world folder contains links",
@@ -2770,6 +2820,15 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             (Mode::Recover { .. } | Mode::Recovered { .. }, Some(91 | 93)) => {
                 self.escape();
                 Action::None
+            }
+            (Mode::PacksRefused { world }, Some(id @ (104 | 105))) => {
+                let folder = world.folder.clone();
+                self.return_to_list(Some(&folder));
+                if id == 104 {
+                    Action::PlaySafe { folder }
+                } else {
+                    Action::None
+                }
             }
             (Mode::PackValidationFailed { .. }, Some(id @ (104 | 105))) => {
                 self.answer_pack_validation(id == 104);
@@ -3792,6 +3851,8 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         match &self.mode {
             // OptimizeWorldScreen: `shouldCloseOnEsc` is false; the Backup wait takes no input.
             Mode::Backup { .. } | Mode::Optimize { .. } => {}
+            // Escape does not close it either: one of its two buttons answers.
+            Mode::PacksRefused { .. } => {}
             Mode::MissingMods { .. } => self.leave_closed_for_missing_mods(),
             // BackupConfirmScreen.keyPressed: Escape runs `onCancel`, the Edit World screen again.
             Mode::OptimizeConfirm { world, name, .. } | Mode::AdoptBiomeRegions { world, name } => {

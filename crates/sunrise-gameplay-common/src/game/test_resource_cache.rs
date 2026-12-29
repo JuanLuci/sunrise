@@ -367,6 +367,7 @@ pub fn hydrate_common_hit(
             registry,
             properties: cached.pack.assets.properties.clone(),
             material_states: cached.pack.assets.material_states,
+            block_tags: cached.pack.assets.block_tags.clone(),
             blocks_fluid_flow: cached.pack.assets.blocks_fluid_flow.clone(),
         });
         let old = &cached.pack.chunk_context;

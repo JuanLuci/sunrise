@@ -24,10 +24,10 @@ pub use frame_model::{
 mod equipment;
 pub use equipment::{ArmorSlot, EquipmentModel, WornLayer, WornModel};
 
-// The invisible body a viewer still sees (`Entity.isInvisibleTo`), beside this file.
+// The invisible body paths (`LivingEntityRenderer.getRenderType`), beside this file.
 #[path = "invisible_body.rs"]
 mod invisible_body;
-pub use invisible_body::render_seen_invisible;
+pub use invisible_body::{render_invisible_outline, render_seen_invisible};
 
 /// Whether a mixin build installed a patched copy of the free function `$function` of this
 /// module. The prebuilt game's staging pass answers it from the function's replacement slot; a
@@ -1100,6 +1100,35 @@ pub fn layers(m: &Mob, synced: MobSyncedRef<'_>, age: f32) -> Vec<Layer> {
         _ => {}
     }
     v
+}
+/// Whether vanilla draws `layer` (of [`layers`]) on an invisible mob, or in its silhouette pass.
+fn drawn_on_invisible(species: Species, layer: &Layer, outline_only: bool) -> bool {
+    use Species as S;
+    match species {
+        // SheepWoolLayer turns into an outline; SheepWoolUndercoatLayer never draws.
+        S::Sheep => outline_only && matches!(&*layer.model, "sheep#wool" | "sheep_baby#wool"),
+        // SlimeOuterLayer: an outline too.
+        S::Slime => outline_only,
+        // LlamaDecorLayer is equipment, which has no `isInvisible` check.
+        S::Llama | S::TraderLlama => true,
+        // EyesLayer, the Breeze's layers and the always visible creaking eyes: no outline.
+        S::Spider | S::CaveSpider | S::Enderman | S::Phantom | S::Breeze | S::Creaking => {
+            !outline_only
+        }
+        S::Wolf
+        | S::Cat
+        | S::IronGolem
+        | S::SulfurCube
+        | S::CopperGolem
+        | S::Drowned
+        | S::Stray
+        | S::Bogged
+        | S::TropicalFish
+        | S::Villager
+        | S::ZombieVillager => false,
+        // HorseMarkingLayer; no other species has a stock layer.
+        _ => false,
+    }
 }
 /// Whether this renderer has the generic head item route (`CustomHeadLayer`).
 pub fn has_head_item_layer(m: &Mob) -> bool {
@@ -3063,9 +3092,14 @@ fn render_selected(
         poses,
     );
     let mut all_layers = layers(m, synced, s.age);
+    if synced.invisible() {
+        // A body the viewer still sees is `forceTransparent`; a full alpha one is its outline.
+        let outline_only = paint.is_some_and(|tint| tint >> 24 == 0xFF);
+        all_layers.retain(|layer| drawn_on_invisible(m.species(), layer, outline_only));
+    }
     all_layers.extend(equipment);
     // WardenRenderer: the translucent emissive layers fade with the animations.
-    if m.species() == Species::Warden {
+    if m.species() == Species::Warden && !synced.invisible() {
         for (model, texture, a) in super::warden::emissive_layers(m, base, alpha) {
             if a > 0.0 {
                 all_layers.push(Layer {
@@ -5578,6 +5612,62 @@ mod emissive_tests {
         assert!(inside(&v[..4], 0.0) && inside(&v[4..8], 0.25) && inside(&v[8..], 0.5));
         assert!(v[..8].iter().all(|(_, light)| *light == 7));
         assert!(v[8..].iter().all(|(_, light)| *light == FULL_BRIGHT));
+    }
+
+    /// `SheepWoolLayer`, `SheepWoolUndercoatLayer` and `EyesLayer` on an invisible mob.
+    #[test]
+    fn an_invisible_mob_draws_only_the_layers_vanilla_submits() {
+        let atlas = |name: &str| {
+            let u = match name {
+                "entity/sheep/sheep_wool" => 0.25,
+                "entity/sheep/sheep_wool_undercoat" => 0.5,
+                "entity/spider/spider_eyes" => 0.75,
+                _ => 0.0,
+            };
+            Some([u, 0.0, u + 0.25, 1.0])
+        };
+        // The left edge of each quad's sprite, for the seen body and then the outline pass.
+        let drawn = |species: Species| {
+            let (mut m, mut models) = silverfish();
+            let k = Arc::make_mut(&mut m.kind);
+            k.species = species;
+            let eyes = k.model_name();
+            let visuals = models.types.get_mut(&k.id).unwrap();
+            for key in ["sheep#wool", "sheep#wool_undercoat", eyes] {
+                visuals.layers.insert(key.into(), visuals.model.clone());
+            }
+            m.extra.color = 1;
+            let base = render_test_base(&m);
+            let mut synced = render_test_synced(&m);
+            synced.set_invisible(true);
+            let data = ClientMobData::default();
+            let source = ClientMobRender {
+                models: &models,
+                data: &data,
+            };
+            [render_seen_invisible, render_invisible_outline].map(|render| {
+                let mut out = Vec::new();
+                render(
+                    &m,
+                    &base,
+                    m.server_old(),
+                    synced.read(),
+                    0.0,
+                    glam::DVec3::ZERO,
+                    &atlas,
+                    7,
+                    &source,
+                    &[],
+                    &mut FrameDraw::default(),
+                    &mut out,
+                );
+                out.chunks(4)
+                    .map(|quad| quad.iter().map(|v| v.uv[0]).fold(1.0, f32::min))
+                    .collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(drawn(Species::Sheep), [vec![0.0], vec![0.0, 0.25]]);
+        assert_eq!(drawn(Species::Spider), [vec![0.0, 0.75], vec![0.0]]);
     }
 
     #[test]

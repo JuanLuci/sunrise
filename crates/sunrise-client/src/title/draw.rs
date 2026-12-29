@@ -614,6 +614,17 @@ impl Title {
                     centered(atlas, batch, line, top + 17.0 + i as f32 * 9.0, u32::MAX);
                 }
             }
+            Mode::PacksRefused { .. } => {
+                crate::ui::menu_background_full(batch, atlas, w, h, false);
+                phases(crate::screen_draw::RenderPhase::Background, batch);
+                let message = super::packs_refused_message();
+                let lines = message
+                    .split('\n')
+                    .flat_map(|line| wrapped(atlas, line, w - 50.0));
+                for (i, line) in lines.enumerate() {
+                    centered(atlas, batch, &line, 70.0 + i as f32 * 9.0, u32::MAX);
+                }
+            }
             Mode::PackValidationFailed { .. } => {
                 crate::ui::menu_background_full(batch, atlas, w, h, false);
                 phases(crate::screen_draw::RenderPhase::Background, batch);
@@ -680,6 +691,11 @@ impl Title {
                         Alert::Recreate => (
                             "selectWorld.recreate.error.title",
                             "An error occurred!",
+                            u32::MAX,
+                        ),
+                        Alert::SafeMode => (
+                            "datapackFailure.safeMode.failed.title",
+                            "Failed to load world in Safe Mode",
                             u32::MAX,
                         ),
                         Alert::Symlink => (

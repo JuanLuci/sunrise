@@ -1057,7 +1057,7 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 .map_or_else(|| "minecraft:oak_boat".into(), |b| b.entity_type()),
             Target::Cart(id) => key(id)
                 .and_then(|key| bodies.carts.get(key))
-                .map_or_else(|| "minecraft:minecart".into(), |c| c.kind.id().into()),
+                .map_or_else(|| "minecraft:minecart".into(), |c| c.id().into()),
             Target::Other(id) => crate::game::side_ops::player::SideOps::side_other_entity_kind(
                 self.side_state(),
                 lp,
@@ -1147,6 +1147,18 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                     || Text::translate("entity.minecraft.ominous_item_spawner", &[]),
                     |name| sunrise_game_data::scoreboard::remove_click_events(&name),
                 ),
+            Target::Stand(id) => {
+                if let Some(name) = key(id)
+                    .and_then(|key| bodies.armor_stands.get(key))
+                    .and_then(|stand| stand.custom_name.as_ref())
+                {
+                    return sunrise_game_data::scoreboard::remove_click_events(name);
+                }
+                if let Some(name) = self.custom_name_of(&lp.common, id) {
+                    return name;
+                }
+                Text::translate("entity.minecraft.armor_stand", &[])
+            }
             // A general row keeps its name on the row, not in a saved compound.
             Target::General(id) => {
                 match key(id)

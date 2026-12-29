@@ -47,7 +47,7 @@ impl ServerGame<'_> {
         let mut gate = sunrise_sim::move_gate::armed(
             &self.common.loop_context,
             id,
-            c.kind.id(),
+            c.id(),
             sunrise_world::entity_move::MoverType::SelfMovement,
             delta,
         );
@@ -149,7 +149,7 @@ impl ServerGame<'_> {
             {
                 return (false, vertical);
             }
-            let entity = (id, c.kind.id());
+            let entity = (id, c.id());
             let response = self
                 .common
                 .body_motion(&lp.common, &game_side!(lp; self))

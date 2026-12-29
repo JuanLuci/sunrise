@@ -44,7 +44,7 @@ use sunrise_gameplay_common::game::api_values::block_edit::block_predicate_match
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::store::{
     base::BaseFlags, entity_store::SyncBits, key::EntityKey, occupant::ServerOccupant,
-    owner::ServerTarget, section_index::unpack_section,
+    owner::ServerTarget,
 };
 use sunrise_world::registry::BlockStateId;
 
@@ -244,49 +244,6 @@ impl crate::game::ServerGame<'_> {
             })
             .collect()
     }
-    /// Sorts what a selector found in the level in place, as `EntitySelector.addEntities` lists it:
-    /// in `EntityLookup.getEntities` order, the order the entities were added to the level, or with
-    /// a search box (`boxed`) in `EntitySectionStorage.getEntities` order: sections by x, then by z
-    /// and y as their packed keys sort (negative after non-negative), each in joining order.
-    pub(in crate::game) fn order_selected(
-        lp: &crate::game::server_side::ServerTurn,
-        found: &mut [(Target, f64)],
-        boxed: bool,
-    ) {
-        if found.len() < 2 {
-            return;
-        }
-        let store = &lp.common.lv.store;
-        if boxed {
-            found.sort_by_cached_key(|(target, _)| {
-                target
-                    .entity_id()
-                    .and_then(|id| entity_key_of(store, id))
-                    .and_then(|key| store.sections().section_of(ServerOccupant::Entity(key)))
-                    .map_or((i32::MAX, u32::MAX, u32::MAX, u32::MAX), |seat| {
-                        let section = unpack_section(seat.section);
-                        (section.x, section.z as u32, section.y as u32, seat.at)
-                    })
-            });
-            return;
-        }
-        let mut added: FxHashMap<i32, usize> = found // LOOKUP: places by id
-            .iter()
-            .filter_map(|(target, _)| Some((target.non_player_entity_id()?, usize::MAX)))
-            .collect();
-        for (at, (_, base)) in store.iter_live_lookup_order().enumerate() {
-            if let Some(place) = added.get_mut(&base.id.wire()) {
-                *place = at;
-            }
-        }
-        found.sort_by_cached_key(|(target, _)| {
-            target
-                .non_player_entity_id()
-                .and_then(|id| added.get(&id).copied())
-                .unwrap_or(usize::MAX)
-        });
-    }
-
     /// `ServerLevel.getEntityOrPart` for a part: the `EnderDragonPart` of the
     /// level in place with this network id. `level_entity` does not find it,
     /// as `Level.getEntity` does not: no selector or command reaches a part.
@@ -555,6 +512,7 @@ impl crate::game::ServerGame<'_> {
                 lp.common.pl.pitch = pitch.clamp(-90.0, 90.0);
             }
         }
+        self.sync_acting_player_store_body(lp);
         from
     }
 

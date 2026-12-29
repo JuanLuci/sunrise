@@ -1,8 +1,12 @@
 //! The order `@e` and `@n` list entities in, as vanilla 26.3 `EntitySelector.addEntities` finds
 //! them: with a search box, `EntitySectionStorage` order (sections, then the order each entity
 //! joined its section); with none, `EntityLookup` order (the order they were added to the level).
+//! Players are in both like any other entity. A selector of players only lists them as
+//! `EntitySelector.findPlayers` does: in join order, or in the order they joined the level.
 use crate::game::native_entity_refs::tests::{prepare_entity_ticking_neighborhood, with_game_at};
-use crate::game::server_side::ServerTurn;
+use crate::game::native_guest_turn_tests as guests;
+use crate::game::server_side::{Dim, ServerTurn};
+use sunrise_core::geometry::Vec3;
 use sunrise_core::nbt::Tag;
 use sunrise_core::position::ChunkPos;
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
@@ -27,6 +31,26 @@ fn with_level(test: impl FnOnce(&mut Game<'_>, &mut ServerTurn)) {
             test(game, lp);
         });
     });
+}
+
+/// [`with_level`] on a server with the players `conns`, joined in that order but in no level
+/// until [`enter`].
+fn with_players(conns: &[u32], test: impl FnOnce(&mut Game<'_>, &mut ServerTurn)) {
+    with_level(|game, lp| {
+        guests::open_fixture_hub(game, lp);
+        for &conn in conns {
+            guests::add_fixture_guest(game, conn);
+        }
+        test(game, lp);
+    });
+}
+
+/// Adds the player `conn` to the level in place at `at`, tagged `tag`.
+fn enter(game: &mut Game<'_>, lp: &mut ServerTurn, conn: u32, tag: &str, at: [f64; 3]) {
+    let at = Vec3::new(at[0], at[1], at[2]);
+    let motion = sunrise_sim::motion::PlayerMotion::new(game.motion, at);
+    guests::give_admitted_guest_body(game, lp, conn, motion, false);
+    run(game, lp, &format!("tag guest{conn} add {tag}"));
 }
 
 /// Run `command` as the console, which must succeed.
@@ -260,5 +284,155 @@ fn a_selector_of_players_never_reads_the_other_entities() {
             assert_eq!(tracked(selector), 0, "{selector}");
         }
         assert_eq!(tracked("@e[scores={none=1}]"), 1);
+    });
+}
+
+#[test]
+#[ignore = "daily"]
+fn a_player_is_listed_among_the_entities_in_the_order_it_was_added() {
+    with_players(&[12], |game, lp| {
+        const ORIGIN: &str = "0.0 66.0 0.0";
+        summon(game, lp, "a", "marker", "1.5 66 1.5", "");
+        summon(game, lp, "b", "marker", "1.5 66 -1.5", "");
+        enter(game, lp, 12, "p", [-1.5, 66.0, 1.5]);
+        summon(game, lp, "c", "marker", "-1.5 66 1.5", "");
+        summon(game, lp, "d", "marker", "1.25 66 1.25", "");
+        // Section x -1 first; in x 0, z 0 before z -1.
+        let sections = ["p", "c", "a", "d", "b"];
+        for (selector, expected) in [
+            ("@e", &["a", "b", "p", "c", "d"][..]),
+            ("@e[x=0]", &["a", "b", "p", "c", "d"]),
+            ("@e[limit=3]", &["a", "b", "p"]),
+            ("@e[distance=..10]", &sections),
+            ("@e[x=-8,y=60,z=-8,dx=16,dy=16,dz=16]", &sections),
+            // `a`, `b`, `c` and the player are equally far.
+            ("@e[sort=nearest]", &["d", "a", "b", "p", "c"]),
+            ("@e[sort=furthest]", &["a", "b", "p", "c", "d"]),
+            ("@e[distance=..10,sort=nearest]", &["d", "p", "c", "a", "b"]),
+            (
+                "@e[distance=..10,sort=furthest]",
+                &["p", "c", "a", "b", "d"],
+            ),
+            ("@n[tag=!d]", &["a"]),
+            ("@n[distance=..10,tag=!d]", &["p"]),
+        ] {
+            assert_eq!(listed(game, lp, ORIGIN, selector), expected, "{selector}");
+        }
+    });
+}
+
+#[test]
+#[ignore = "daily"]
+fn a_player_joins_a_section_after_the_entities_already_in_it() {
+    with_players(&[12], |game, lp| {
+        const ORIGIN: &str = "0.0 66.0 0.0";
+        const NEAR: &str = "@e[distance=..40]";
+        enter(game, lp, 12, "p", [1.5, 66.0, 1.5]);
+        for (tag, at) in [
+            ("a", "2.5 66 2.5"),
+            ("b", "2.5 66 -2.5"),
+            ("c", "-2.5 66 2.5"),
+            ("d", "2.5 82 2.5"),
+        ] {
+            summon(game, lp, tag, "marker", at, "");
+        }
+        for (to, expected) in [
+            ("1.75 66 1.75", ["c", "p", "a", "d", "b"]),
+            ("1.5 82 1.5", ["c", "a", "d", "p", "b"]),
+            ("1.5 66 -1.5", ["c", "a", "d", "b", "p"]),
+            ("-1.5 66 1.5", ["c", "p", "a", "d", "b"]),
+            // Back where it began, now after `a`.
+            ("1.5 66 1.5", ["c", "a", "p", "d", "b"]),
+        ] {
+            run(game, lp, &format!("tp guest12 {to}"));
+            assert_eq!(listed(game, lp, ORIGIN, NEAR), expected, "at {to}");
+            assert_eq!(listed(game, lp, ORIGIN, "@e"), ["p", "a", "b", "c", "d"]);
+        }
+    });
+}
+
+#[test]
+#[ignore = "daily"]
+fn players_alone_are_listed_as_they_joined_the_server_or_the_level() {
+    with_players(&[12, 13], |game, lp| {
+        const ORIGIN: &str = "0.0 66.0 0.0";
+        enter(game, lp, 13, "second", [1.5, 66.0, 1.5]);
+        summon(game, lp, "a", "marker", "1.5 66 1.5", "");
+        // A lower section than `second` is in.
+        enter(game, lp, 12, "first", [-1.5, 66.0, 1.5]);
+        let (joined, entered) = (["first", "second"], ["second", "first"]);
+        for (selector, expected) in [
+            ("@a", &joined[..]),
+            ("@e[type=player]", &joined),
+            ("@e[gamemode=!spectator]", &joined),
+            ("@a[sort=nearest]", &joined),
+            ("@p", &["first"]),
+            ("@a[distance=..10]", &entered),
+            ("@a[x=0]", &entered),
+            ("@e[type=player,distance=..10]", &entered),
+            ("@p[distance=..10]", &["second"]),
+            ("@e", &["second", "a", "first"]),
+            ("@e[distance=..10]", &["first", "second", "a"]),
+            ("@e[type=!marker,distance=..10]", &joined),
+        ] {
+            assert_eq!(listed(game, lp, ORIGIN, selector), expected, "{selector}");
+        }
+    });
+}
+
+#[test]
+#[ignore = "daily"]
+fn each_level_lists_its_own_players_among_its_entities() {
+    with_players(&[12, 13], |game, lp| {
+        const ORIGIN: &str = "0.0 66.0 0.0";
+        const NETHER: &str = "0.0 66.0 0.0 in minecraft:the_nether";
+        game.set_root_dim(lp, Dim::Nether).unwrap();
+        prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
+        game.server
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .guests
+            .update_connection(12, |guest| {
+                guest.dimension = Dim::Nether.id().to_owned();
+            });
+        enter(game, lp, 12, "under", [1.5, 66.0, 1.5]);
+        game.set_root_dim(lp, Dim::Overworld).unwrap();
+        summon(game, lp, "a", "marker", "1.5 66 1.5", "");
+        enter(game, lp, 13, "over", [1.5, 66.0, 1.5]);
+        summon(game, lp, "b", "marker", "1.5 66 1.5", "");
+        let every: Vec<&str> = game
+            .loaded_level_order(lp)
+            .into_iter()
+            .flat_map(|dim| match dim {
+                Dim::Overworld => &["a", "over", "b"][..],
+                Dim::Nether => &["under"],
+                _ => &[],
+            })
+            .copied()
+            .collect();
+        assert_eq!(listed(game, lp, ORIGIN, "@e"), every);
+        for origin in [ORIGIN, NETHER] {
+            assert_eq!(listed(game, lp, origin, "@a"), ["under", "over"]);
+        }
+        for (origin, all, players) in [
+            (ORIGIN, &["a", "over", "b"][..], ["over"]),
+            (NETHER, &["under"], ["under"]),
+        ] {
+            assert_eq!(listed(game, lp, origin, "@e[distance=..10]"), all);
+            assert_eq!(listed(game, lp, origin, "@a[distance=..10]"), players);
+        }
+        // The player who runs the command is in their own level only.
+        game.as_player(lp, 13, |game, lp| {
+            for selector in ["@a[distance=..10]", "@e[distance=..10]"] {
+                assert_eq!(listed(game, lp, NETHER, selector), ["under"], "{selector}");
+            }
+            assert_eq!(
+                listed(game, lp, ORIGIN, "@e[distance=..10]"),
+                ["a", "over", "b"]
+            );
+        })
+        .unwrap();
     });
 }

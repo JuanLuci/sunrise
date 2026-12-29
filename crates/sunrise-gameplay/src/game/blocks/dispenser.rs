@@ -740,7 +740,7 @@ impl crate::game::ServerGame<'_> {
             _ if sunrise_gameplay_common::game::boats_common::any_boat_wood(&item).is_some() => {
                 self.dispense_boat(lp, pos, facing, stack)
             }
-            _ if super::minecarts::CartKind::from_id(&item).is_some() => {
+            _ if super::minecarts::CartType::dispensed_from(&item).is_some() => {
                 self.dispense_minecart(lp, pos, facing, stack)
             }
             _ => self.dispense_default_method(lp, pos, facing, stack)?,
@@ -1505,7 +1505,7 @@ impl crate::game::ServerGame<'_> {
         facing: Direction,
         stack: ItemStack,
     ) -> Dispensed {
-        let Some(kind) = super::minecarts::CartKind::from_id(&stack.item) else {
+        let Some(cart) = super::minecarts::CartType::dispensed_from(&stack.item) else {
             return (
                 self.dispense_default_in_level(lp, pos, facing, stack),
                 CLICK,
@@ -1543,7 +1543,7 @@ impl crate::game::ServerGame<'_> {
         };
         let at = Vec3::new(x, base_y + y_offset, z);
         let id = EntityId::new(self.take_entity_id()).expect("take_entity_id mints non-zero ids");
-        let new = self.create_minecart(lp, id, kind, at, &stack, false);
+        let new = self.create_minecart(lp, id, cart, at, &stack, false);
         let at = new.position();
         lp.common
             .lv
@@ -1553,7 +1553,7 @@ impl crate::game::ServerGame<'_> {
         let key = self.admit_created_cart(lp, new);
         self.lan_add_joined(lp, key);
         if self.server.serving.is_some() || self.common.options.dedicated.is_some() {
-            self.native_vehicle_create(lp, kind.id(), [at.x, at.y, at.z]);
+            self.native_vehicle_create(lp, cart.id(), [at.x, at.y, at.z]);
         }
         (shrink(stack), CLICK)
     }

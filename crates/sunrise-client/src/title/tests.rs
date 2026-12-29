@@ -1024,6 +1024,52 @@ fn a_failed_pack_validation_restores_the_selection_and_reopens_the_pack_screen()
 }
 
 #[test]
+fn a_world_whose_packs_fail_to_load_offers_safe_mode() {
+    let mut f = Fixture::new();
+    f.world("World", "My world");
+    f.title.packs_refused("World");
+    let buttons: Vec<_> = f
+        .title
+        .buttons(481.0, 263.0)
+        .into_iter()
+        .map(|b| (b.label, b.x, b.y, b.w))
+        .collect();
+    assert_eq!(
+        buttons,
+        [
+            ("Safe Mode".to_owned(), 85.0, 139.0, 150.0),
+            ("Back".to_owned(), 245.0, 139.0, 150.0)
+        ]
+    );
+    // Escape does not close it.
+    f.title.escape();
+    assert!(matches!(f.title.mode, Mode::PacksRefused { .. }));
+    assert_eq!(
+        f.click("Safe Mode"),
+        Action::PlaySafe {
+            folder: "World".into()
+        }
+    );
+    assert!(matches!(f.title.mode, Mode::Select { .. }));
+
+    f.title.packs_refused("World");
+    assert_eq!(f.click("Back"), Action::None);
+    assert!(matches!(f.title.mode, Mode::Select { .. }));
+
+    // Safe mode failed too: an alert, and Back is the world list.
+    f.title.safe_mode_failed("World");
+    assert!(matches!(
+        f.title.mode,
+        Mode::Error {
+            alert: Some(Alert::SafeMode),
+            ..
+        }
+    ));
+    assert_eq!(f.click("Back"), Action::None);
+    assert!(matches!(f.title.mode, Mode::Select { .. }));
+}
+
+#[test]
 fn preparing_takes_no_input() {
     let mut f = Fixture::new();
     f.enter_create_world_for_packs();

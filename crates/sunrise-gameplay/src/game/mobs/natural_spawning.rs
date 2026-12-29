@@ -4805,6 +4805,171 @@ mod tests {
         });
     }
 
+    #[derive(Clone, Copy)]
+    enum TagEdit {
+        Keep,
+        Replace,
+        Clear,
+    }
+
+    struct SpawnerTagListener {
+        edit: TagEdit,
+        seen: std::sync::Arc<std::sync::Mutex<Vec<Vec<String>>>>,
+    }
+
+    #[mod_api::__subscriptions]
+    impl mod_api::Hooks for SpawnerTagListener {
+        fn finalize_spawn(
+            &self,
+            _: &dyn mod_api::Host,
+            event: &mut mod_api::FinalizeSpawnEvent<'_>,
+        ) -> mod_api::Flow {
+            let current = event.mob.tags().unwrap();
+            self.seen.lock().unwrap().push(current);
+            match self.edit {
+                TagEdit::Keep => {}
+                TagEdit::Replace => {
+                    assert_eq!(event.mob.remove_tag("drop"), Ok(true));
+                    assert_eq!(event.mob.add_tag("added"), Ok(true));
+                }
+                TagEdit::Clear => {
+                    assert_eq!(event.mob.remove_tag("keep"), Ok(true));
+                    assert_eq!(event.mob.remove_tag("drop"), Ok(true));
+                }
+            }
+            mod_api::Flow::Continue
+        }
+    }
+
+    /// Configured `Tags` on block spawners and trial spawners survive when no mod listens,
+    /// when a `finalize_spawn` listener returns `Flow::Continue` untouched, and reflect
+    /// listener tag additions and removals cleanly (#8676).
+    #[test]
+    #[ignore = "daily"]
+    fn spawner_configured_tags_survive_and_apply_finalize_spawn_edits() {
+        use crate::game::native_entity_refs::tests::with_game_at;
+        use sunrise_gameplay_common::game::commands_common::Target;
+        use sunrise_level::chunk::block_entity::Next;
+        use sunrise_sim::mobs::spawner::{SpawnData, SpawnDataExt, Spawner};
+        use sunrise_sim::mobs::trial_spawner::{TrialSpawner, TrialState};
+
+        let root = crate::prepared_test_root::prepared_root(&[
+            sunrise_core::prepared_test_support::SERVER_INPUTS,
+            sunrise_core::prepared_test_support::WORLDGEN_INPUTS,
+        ]);
+        with_game_at(root, |game| {
+            game.with_turn(|game, lp| {
+                spawn_check_world(game, lp, Vec3::new(0.5, 70.0, 0.5));
+                let key = (2, 70, 2);
+                let configured_entity = || {
+                    let mut entity = Compound::default();
+                    entity.insert("id".into(), Tag::String(SULFUR_CUBE.into()));
+                    entity.insert(
+                        "Tags".into(),
+                        Tag::List(vec![Tag::String("keep".into()), Tag::String("drop".into())]),
+                    );
+                    entity
+                };
+
+                for is_trial in [false, true] {
+                    for (edit, expected) in [
+                        (None, vec!["keep", "drop"]),
+                        (Some(TagEdit::Keep), vec!["keep", "drop"]),
+                        (Some(TagEdit::Replace), vec!["keep", "added"]),
+                        (Some(TagEdit::Clear), Vec::new()),
+                    ] {
+                        let before = mob_keys(lp);
+                        let entities = game.server.next_entity;
+                        lp.common
+                            .lv
+                            .world
+                            .random
+                            .get_mut()
+                            .set_seed(if is_trial { 9 } else { 7 });
+                        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+                        let tick =
+                            |game: &mut crate::game::ServerGame<'_>,
+                             lp: &mut crate::game::server_side::ServerTurn| {
+                                if is_trial {
+                                    let mut spawner = TrialSpawner {
+                                        next_spawn_data: Some(SpawnData::new(
+                                            configured_entity(),
+                                            None,
+                                            None,
+                                        )),
+                                        ..Default::default()
+                                    };
+                                    game.server_tick_trial_spawner(
+                                        lp,
+                                        key,
+                                        &mut spawner,
+                                        TrialState::Active,
+                                        false,
+                                    )
+                                    .unwrap();
+                                } else {
+                                    let mut spawner = Spawner {
+                                        spawn_delay: 0,
+                                        spawn_count: 1,
+                                        next: Some(Next::Own(SpawnData::new(
+                                            configured_entity(),
+                                            None,
+                                            None,
+                                        ))),
+                                        ..Default::default()
+                                    };
+                                    game.server_tick_spawner_of(lp, key, &mut spawner, None)
+                                        .unwrap();
+                                }
+                            };
+                        match edit {
+                            None => tick(game, lp),
+                            Some(edit) => mod_platform::testing::with_mods(
+                                vec![mod_api::ModEntry::new(
+                                    "spawner-tags",
+                                    Box::new(SpawnerTagListener {
+                                        edit,
+                                        seen: seen.clone(),
+                                    }),
+                                )]
+                                .into(),
+                                || tick(game, lp),
+                            ),
+                        }
+                        if edit.is_some() {
+                            assert_eq!(
+                                *seen.lock().unwrap(),
+                                vec![vec!["keep".to_owned(), "drop".to_owned()]],
+                                "finalize_spawn should see the configured tags (trial={is_trial})"
+                            );
+                        }
+                        let spawned = lp
+                            .common
+                            .lv
+                            .bodies
+                            .mobs
+                            .iter()
+                            .find(|(mob_key, _)| !before.contains(mob_key))
+                            .map(|(mob_key, _)| mob_key)
+                            .expect("the configured spawner mob joined");
+                        let id = lp.common.lv.store.base(spawned).unwrap().id.get();
+                        let mut expected_owned: Vec<String> =
+                            expected.iter().map(|s| (*s).to_owned()).collect();
+                        expected_owned.sort_unstable();
+                        let mut live_tags = game.tags_of(lp, Target::Mob(id));
+                        live_tags.sort_unstable();
+                        assert_eq!(
+                            live_tags, expected_owned,
+                            "live tags should match expected (trial={is_trial})"
+                        );
+                        discard_added(game, lp, &before);
+                        game.server.next_entity = entities;
+                    }
+                }
+            });
+        });
+    }
+
     /// No listener and a listener that changes nothing finalize and draw as vanilla; a cancel
     /// skips finalization and its draws, the mob still spawning; `spawn_cancelled` adds no mob.
     /// The veto is an admission decision, independent of the three draws and the

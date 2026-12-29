@@ -1279,7 +1279,11 @@ impl GameLevel<'_> {
         mut from: RemovalRow<'_>,
     ) -> RemovingBlockEntity {
         let key = (pos.x, pos.y, pos.z);
+        let container = self.world.block_entities.mod_container(old.0).cloned();
+        // Slots that are only an item handler are no `Container`: they have no loot table to roll.
+        let handler_only = container.as_ref().is_some_and(|c| c.handler_only);
         match &mut from {
+            _ if handler_only => {}
             RemovalRow::Placed => {
                 self.unpack_loot(super::container_loot_level::LootTarget::Block(key), None);
             }
@@ -1366,14 +1370,19 @@ impl GameLevel<'_> {
         }
         let entity = from.row(&self.world.block_entities, key);
         let name = self.facts.get(old).name.clone();
-        // BaseContainerBlockEntity.preRemoveSideEffects: Containers.dropContents
-        // visits every declared slot, even if its empty storage hasn't been materialized.
+        // BlockEntity.preRemoveSideEffects: Containers.dropContents of a `Container` visits every
+        // declared slot, even if its empty storage hasn't been materialized. Slots that are only
+        // an item handler are the mod's to drop.
         let kind = if let Some(BlockEntity::Mod(m)) = entity
-            && let Some(container) = self.world.block_entities.mod_container(old.0)
+            && let Some(container) = &container
         {
-            PreRemove::Contents {
-                slots: container.slots.max(m.items.len()),
-                furnace: false,
+            if handler_only {
+                PreRemove::Nothing
+            } else {
+                PreRemove::Contents {
+                    slots: container.slots.max(m.items.len()),
+                    furnace: false,
+                }
             }
         } else {
             removal::pre_remove(&name)

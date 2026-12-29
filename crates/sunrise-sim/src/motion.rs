@@ -12,12 +12,7 @@ use crate::{
     Result, assets::Assets, collisions::SceneCollisions, living_attributes::attribute_error,
     mobs::LivingLend, store::entity_store::SyncBits, world::World,
 };
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    io,
-    path::Path,
-    sync::Arc,
-};
+use std::{collections::BTreeSet, io, path::Path, sync::Arc};
 use sunrise_core::{
     geometry::{Aabb, Direction, Vec3, VoxelShape, traverse_blocks, trig},
     position::BlockPos,
@@ -57,7 +52,6 @@ use sunrise_world::{
     movement_support::{self, MovementLocation},
     registry::{BlockStateId, BlockTableFile},
     world_movement::MovementRequest,
-    worldgen::tags::TagDefinitions,
 };
 mod body_restitution;
 mod exclusions;
@@ -235,20 +229,10 @@ impl MotionResources {
             player_init::load_player_attributes(root, finalize_attributes)?;
         let file = BlockTableFile::open(&root.join("movement-properties.nbt"), assets.registry)?;
         let properties = MovementProperties::from_table(file.table("movement")?)?;
-        // LOOKUP
-        let bundle: BTreeMap<String, String> =
-            sunrise_world::json_file::read(&root.join("block-tags.json"))?;
-        let mut definitions = TagDefinitions::with_conventions("block")?;
-        // ORDER-FREE: each tag is bound by name into sorted sets, never by file order.
-        for (name, text) in bundle {
-            definitions.apply_json(&name, "vanilla", &text)?;
-        }
-        let built = definitions
-            .bind(|name, _| assets.registry.default_state(name).map(|_| name.to_owned()));
-        // Assets::load reports unresolved block tags. An omitted tag has no members here.
+        // ORDER-FREE: each tag is read by name into sorted sets, never by file order.
         let tag = |name: &str| {
-            built
-                .tags
+            assets
+                .block_tags
                 .get(name)
                 .into_iter()
                 .flatten()

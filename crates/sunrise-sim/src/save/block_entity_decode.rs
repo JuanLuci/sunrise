@@ -82,7 +82,10 @@ pub fn overlay_block_entity_source(
                 block_entity_encode::DataFields {
                     lock: original.get("lock"),
                     custom_name: custom_name.as_ref(),
-                    pending: PendingContainerLoot::from_tag(original).as_ref(),
+                    pending: randomizable_container(&e, block)
+                        .then(|| PendingContainerLoot::from_tag(original))
+                        .flatten()
+                        .as_ref(),
                     hopper_cooldown,
                 },
                 items,
@@ -305,6 +308,13 @@ pub fn block_mod_item_slots(block: &str) -> usize {
         .map_or(0, |container| container.slots)
 }
 
+/// Whether a mod block's block entity is a `RandomizableContainer`: it declares slots, not for its handler only.
+fn mod_randomizable(block: &str) -> bool {
+    block_mod_item_slots(block) > 0
+        && !mod_api::__private::parts_installation::block_container(block)
+            .is_some_and(|container| container.handler_only)
+}
+
 /// The container's size is its declaration's (`NonNullList.withSize`), not the last
 /// occupied slot's: a saved `Items` list is sparse, so every reader (a menu, a loot
 /// fill) must see the declared list. Rows past the declaration stay where they are.
@@ -315,13 +325,13 @@ pub(super) fn pad_declared_slots(items: &mut Vec<Option<crate::items::ItemStack>
 }
 
 /// A `RandomizableContainer`: a chest, barrel, shulker box, dispenser or hopper, or a mod
-/// block entity whose block declares container slots. Its `LootTable` and `LootTableSeed`
-/// wait beside it until its first access rolls them.
+/// block entity whose block declares container slots that are not for its item handler only.
+/// Its `LootTable` and `LootTableSeed` wait beside it until its first access rolls them.
 pub fn randomizable_container(e: &crate::containers::BlockEntity, block: &str) -> bool {
     match e {
         // EnderChestBlockEntity is no container, and reads no table.
         crate::containers::BlockEntity::Chest(_) => !crate::containers::is_ender_chest(block),
-        crate::containers::BlockEntity::Mod(_) => block_mod_item_slots(block) > 0,
+        crate::containers::BlockEntity::Mod(_) => mod_randomizable(block),
         _ => false,
     }
 }
@@ -362,7 +372,7 @@ pub fn decode_block_entity_replacing(
     items: &crate::items::Items,
 ) -> Option<((i32, i32, i32), crate::containers::BlockEntity)> {
     let slots = block_mod_item_slots(block);
-    let loot_first = (slots > 0)
+    let loot_first = mod_randomizable(block)
         .then(|| without_container_loot(tag, block_entity_encode::mod_items_path(block)))
         .flatten();
     let tag = loot_first.as_ref().unwrap_or(tag);
@@ -377,6 +387,13 @@ pub fn decode_block_entity_replacing(
             }
             // Any saved stacks past the declared size stay out of the menu but on disk.
             pad_declared_slots(&mut m.items, slots);
+            // `loadWithComponents` loads onto the same object: its menu's `ContainerData`, which
+            // nothing saves, is still what it was.
+            if let Some(crate::containers::BlockEntity::Mod(old)) = previous
+                && old.id() == m.id()
+            {
+                m.data.clone_from(&old.data);
+            }
             true
         }
         _ => crate::block_entity_types::valid(block, &saved_id)

@@ -419,7 +419,8 @@ impl crate::game::ServerGame<'_> {
         };
         self.block_can_place(lp, *p, *i, stack.unwrap_or(&air))
     }
-    /// `BlockItemAccessor.getContainer`: the slots of the block's `Container`, none without one.
+    /// `BlockItemAccessor.getContainer`: the size of the `Container` at `p`, `None` for a block
+    /// entity that is none, such as a mod's whose slots are for its item handler only.
     pub(in crate::game::server_side) fn block_container_size(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -434,6 +435,7 @@ impl crate::game::ServerGame<'_> {
             BlockEntity::Mod(_) => world
                 .block_entities
                 .mod_container(state.0)
+                .filter(|c| !c.handler_only)
                 .map_or(0, |c| c.slots),
             entity => {
                 let name = &self.common.res.facts().get(state).name;

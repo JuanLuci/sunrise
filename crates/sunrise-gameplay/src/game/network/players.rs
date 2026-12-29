@@ -1832,7 +1832,7 @@ impl crate::game::ServerGame<'_> {
             .then_some(HomeRefusal::DirectoryClash)
     }
 
-    /// Homes a settled `body` in `level` over `conn`: its directory row moves there, the body leaves the store of a previous home in another level, then its record home settles; a refused bind publishes nothing.
+    /// Homes a settled `body` in `level` over `conn`: its directory row moves there, a previous body, or this one in another level, leaves its store, then its record home settles; a refused bind publishes nothing.
     pub(in crate::game) fn register_player_home(
         &mut self,
         lp: &mut ServerTurn,
@@ -1875,7 +1875,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         if let Some(prev) = prev
-            && prev.level != level
+            && (prev.level != level || prev.body != body)
         {
             let installed = lp.common.lv.store.instance();
             if prev.level == installed {

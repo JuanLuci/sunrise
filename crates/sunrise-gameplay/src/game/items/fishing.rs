@@ -850,10 +850,9 @@ impl crate::game::ServerGame<'_> {
                 .unwrap_or(0.0) as f32;
             let luck = hook.luck as f32 + owner_luck;
             // Check against current tables because a reload may have added or removed the table.
-            let table = hook
-                .medium
-                .as_ref()
-                .and_then(|m| self.medium_table(m.mod_id, m.loot_table.as_deref()?));
+            let table = hook.medium.as_ref().and_then(|medium| {
+                self.admitted_medium_table(medium.mod_id, medium.loot_table.as_deref())
+            });
             let table = table.as_deref().unwrap_or(FISHING_TABLE);
             let this = Subject::Store { key, baby: false };
             let attacker = self.loot_subject(lp, Target::Player);
@@ -1714,6 +1713,22 @@ impl crate::game::ServerGame<'_> {
         Some((key, hook, hook.owner_ref?.uuid()))
     }
 
+    /// The owner's fishing status with the table a catch would currently roll.
+    pub fn hook_status(
+        &self,
+        lp: &sunrise_gameplay_common::game::CommonTurn,
+        owner: u128,
+    ) -> Option<serde_json::Value> {
+        let (_, hook) = self.common.own_hook(lp, owner)?;
+        let table = hook.medium.as_ref().map(|medium| {
+            self.admitted_medium_table(medium.mod_id, medium.loot_table.as_deref())
+                .unwrap_or_else(|| FISHING_TABLE.to_owned())
+        });
+        let mut status = self.common.hook_status(lp, owner)?;
+        status["loot_table"] = serde_json::json!(table);
+        Some(status)
+    }
+
     /// The table `id` a mod's medium names, as a catch rolls it: None, so vanilla's table rolls, for an id that is not an identifier or names no table, with one warning.
     pub(in crate::game::server_side) fn medium_table(
         &self,
@@ -1745,6 +1760,11 @@ impl crate::game::ServerGame<'_> {
             warned.push((mod_id, id.to_owned()));
         }
         None
+    }
+
+    /// The table the current medium answer admits, or vanilla's table when it does not.
+    fn admitted_medium_table(&self, mod_id: &'static str, id: Option<&str>) -> Option<String> {
+        id.and_then(|id| self.medium_table(mod_id, id))
     }
 }
 

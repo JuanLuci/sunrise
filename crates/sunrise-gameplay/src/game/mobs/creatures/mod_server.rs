@@ -3981,17 +3981,19 @@ impl crate::game::ServerGame<'_> {
             let at = [p.position.x, p.position.y, p.position.z];
             self.server_play_sound("minecraft:enchant.thorns.hit", at, 1.0, 1.0);
         }
-        lp.pl.combat.0.forget_noted(outcome.canceled);
-        if mod_api::__private::listened(mod_api::HookId::LivingKnockback)
-            && lp.common.pl.player.as_ref().is_some_and(|player| {
-                player.events[events_before..].iter().any(|event| {
+        // A hit the damage cooldown or an immunity refused adds no criterion event.
+        let hit_taken = lp.common.pl.player.as_ref().is_some_and(|player| {
+            player.events.get(events_before..).is_some_and(|new| {
+                new.iter().any(|event| {
                     matches!(
                         event,
                         sunrise_sim::motion::MotionEvent::Health(HealthEvent::Criterion { .. })
                     )
                 })
             })
-        {
+        });
+        lp.pl.combat.0.forget_noted(outcome.canceled || !hit_taken);
+        if mod_api::__private::listened(mod_api::HookId::LivingKnockback) && hit_taken {
             self.commit_pending_hurt_memories(lp, damage_type, Some(&attack));
         }
         if outcome.hurt || outcome.sound {

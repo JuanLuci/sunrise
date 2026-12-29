@@ -791,6 +791,9 @@ impl crate::game::ClientGame<'_> {
             Mode::Optimize { world } => {
                 json!({ "mode": "optimize-world", "folder": world.folder, "name": world.name })
             }
+            Mode::PacksRefused { world } => {
+                json!({ "mode": "packs-refused", "folder": world.folder, "name": world.name })
+            }
             Mode::PackValidationFailed { .. } => json!({ "mode": "pack-validation-failed" }),
             Mode::LowDiskSpace { world } => {
                 json!({ "mode": "low-disk-space", "folder": world.folder, "name": world.name })

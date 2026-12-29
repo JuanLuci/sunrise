@@ -282,6 +282,8 @@ mod frame_tests;
 #[cfg(test)]
 mod pack_atlas_tests;
 mod pack_post;
+#[cfg(test)]
+mod section_quad_alpha_tests;
 // The client's `Frame` as the shadow light reads it: a `UniformFrameView`; the uniforms
 // themselves come from `sunrise-render-shaderpack`.
 pub mod pack_uniforms;

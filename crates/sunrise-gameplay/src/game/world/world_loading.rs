@@ -24,6 +24,8 @@ pub struct WorldRequest {
     /// The account the world opens under, for an integrated server
     /// (`IntegratedServer.getSingleplayerProfile`): its name and UUID.
     pub owner: Option<(String, u128)>,
+    /// Open the world with the vanilla data pack only, this once.
+    pub safe_mode: bool,
     #[cfg(test)]
     pub(super) stem_order: Option<&'static [&'static str]>,
 }
@@ -39,6 +41,8 @@ pub struct PreparedWorld {
     /// The owner's offline UUID and the account's, when an older world moved its
     /// owner at open (`playerdata::migrate_owner`): entities migrate as they load.
     pub owner_migration: Option<(u128, u128)>,
+    /// The world opens with the vanilla data pack only (`WorldRequest::safe_mode`).
+    pub(in crate::game) safe_mode: bool,
     created: bool,
     save_reporter: Arc<sunrise_sim::chunk_io::SaveFailureReporter>,
     chunk_reports: Arc<sunrise_sim::chunk_io::Reports>,
@@ -148,6 +152,7 @@ impl WorldRequest {
             rule_registry,
             chunk_reports: sunrise_sim::chunk_io::PROCESS_REPORTS.clone(),
             owner: None,
+            safe_mode: false,
             #[cfg(test)]
             stem_order: None,
         })
@@ -181,6 +186,7 @@ impl WorldRequest {
             rule_registry,
             chunk_reports,
             owner,
+            safe_mode,
             ..
         } = self;
         let name = name.as_deref();
@@ -338,6 +344,7 @@ impl WorldRequest {
             refused: None,
             rand_sequences,
             owner_migration,
+            safe_mode,
             created,
             save_reporter,
             chunk_reports,
@@ -2114,6 +2121,7 @@ mod tests {
             game.with_turn(|game, lp| {
                 let request = WorldRequest {
                     owner: None,
+                    safe_mode: false,
                     chunk_reports: sunrise_sim::chunk_io::PROCESS_REPORTS.clone(),
                     stem_order: None,
                     save_root: dir.clone(),

@@ -603,7 +603,9 @@ impl crate::game::ServerGame<'_> {
                     }
                     self.retire_worldgen_parts_if_closed();
                 }
-                return Err(error.diagnostic().into());
+                return Err(Box::new(function_pack_stack::PacksRefused(
+                    error.diagnostic().to_string(),
+                )));
             }
         };
         let world_loading::PreparedTerrain {
@@ -1435,6 +1437,9 @@ impl crate::game::ServerGame<'_> {
                     }
                     PlayerEffect::RespawnAnchor => {
                         self.respawn_anchor_used(lp, [pos.x, pos.y, pos.z])?
+                    }
+                    PlayerEffect::BuildLimitTooHigh(max_y) => {
+                        self.server_send_build_limit_message(lp, true, max_y);
                     }
                     PlayerEffect::InteractLoot(_) => {}
                 },

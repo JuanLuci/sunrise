@@ -31,10 +31,15 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
     ) {
-        sunrise_gameplay_common::game::container_loot_level::take_block_pending(
-            &mut lp.common.lv.world,
+        let world = &mut lp.common.lv.world;
+        if sunrise_gameplay_common::game::container_loot_level::take_block_pending(
+            world,
             (pos[0], pos[1], pos[2]),
-        );
+        )
+        .is_some()
+        {
+            world.modified.insert((pos[0] >> 4, pos[2] >> 4));
+        }
     }
     pub(in crate::game::server_side) fn apply_clone_payload(
         &mut self,

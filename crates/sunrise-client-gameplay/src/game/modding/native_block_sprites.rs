@@ -746,8 +746,12 @@ mod block_tint_color_tests {
                     &old.chunk.assets,
                     &old.mesh.render,
                     game.res.facts(),
-                    sunrise_client::models::load_visibility(&game.options.resources, registry)
-                        .unwrap(),
+                    sunrise_client::models::load_visibility_with_tags(
+                        &game.options.resources,
+                        registry,
+                        &old.chunk.assets.block_tags,
+                    )
+                    .unwrap(),
                     None,
                 )
                 .unwrap()

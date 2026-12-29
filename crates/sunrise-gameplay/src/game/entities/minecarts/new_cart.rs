@@ -19,12 +19,12 @@ impl NewCart {
 }
 
 impl crate::game::ServerGame<'_> {
-    /// The cart an item makes at `at`: it takes the data of `stack`, then under `minecart_improvements` starts on the rail it is over, turned along it.
+    /// The cart an item makes at `at`: it takes the data of `stack`, then under `minecart_improvements` starts on the rail it is over, turned along it. A cart its item adds bare meets neither.
     pub(in crate::game::server_side) fn create_minecart(
         &self,
         lp: &ServerTurn,
         id: EntityId,
-        kind: CartKind,
+        kind: CartType,
         at: Vec3,
         stack: &ItemStack,
         by_player: bool,
@@ -34,9 +34,13 @@ impl crate::game::ServerGame<'_> {
         let mut cart = Minecart::new(kind, at);
         let (mut position, mut velocity) = (at, Vec3::ZERO);
         let own = cart.to_nbt((at, Vec3::ZERO), uuid, None, self.items());
+        let bare = by_player && kind.placed_bare();
         let op = by_player && self.acting_player_is_op(lp);
-        let tag =
-            sunrise_sim::block_entity_item::stack_configured_entity_by(stack, kind.id(), &own, op);
+        let tag = if bare {
+            own.clone()
+        } else {
+            sunrise_sim::block_entity_item::stack_configured_entity_by(stack, kind.id(), &own, op)
+        };
         let mut raw = None;
         if tag != own {
             let mut loaded = cart.clone();
@@ -57,7 +61,7 @@ impl crate::game::ServerGame<'_> {
                 );
             }
         }
-        if self.minecart_improvements() {
+        if !bare && self.minecart_improvements() {
             let pos = self.rail_block(lp, position, true);
             if let Some(rail) = self.rail(lp, Some(id.get()), pos[0], pos[1], pos[2]) {
                 position = Self::adjust_to_rails(&mut cart, position, velocity, pos, rail.shape);

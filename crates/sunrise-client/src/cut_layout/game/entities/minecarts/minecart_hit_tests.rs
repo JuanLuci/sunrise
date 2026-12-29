@@ -146,27 +146,33 @@ fn a_broken_cart_drops_its_item_under_its_name() {
     let mut fixture = game_with_player(&mut resources);
     let game = fixture.game_mut();
     game.with_turn(|game, lp| {
-        assert!(game.run_command(lp, r#"summon minecart 8.5 64 8.5 {CustomName:"Boat"}"#));
-        assert_eq!(lp.common.lv.bodies.carts.iter().len(), 1);
-        let cart = first_cart_key(lp);
-        assert_eq!(
-            lp.common.lv.bodies.carts.get(cart).unwrap().kind,
-            CartKind::Rideable
-        );
-        assert!(game.hurt_cart_result(lp, cart, 100.0, false, false, CartHit::default()));
-        assert_eq!(
-            lp.common.lv.bodies.carts.iter().len(),
-            0,
-            "the cart is broken"
-        );
-        assert_eq!(lp.common.lv.bodies.items.len(), 1, "the cart item alone");
-        let stack = &lp.common.lv.bodies.items.iter().next().unwrap().1.stack;
-        assert_eq!(&*stack.item, "minecraft:minecart");
-        assert_eq!(
-            stack.custom_name().as_deref(),
-            Some("Boat"),
-            "the drop is named as the cart was"
-        );
+        for (kind, item) in [
+            (CartKind::Rideable, "minecraft:minecart"),
+            (CartKind::Chest, "minecraft:chest_minecart"),
+            (CartKind::Hopper, "minecraft:hopper_minecart"),
+        ] {
+            let summon = format!(r#"summon {} 8.5 64 8.5 {{CustomName:"Boat"}}"#, kind.id());
+            assert!(game.run_command(lp, &summon));
+            assert_eq!(lp.common.lv.bodies.carts.iter().len(), 1);
+            let cart = first_cart_key(lp);
+            assert_eq!(lp.common.lv.bodies.carts.get(cart).unwrap().kind, kind);
+            assert!(game.hurt_cart_result(lp, cart, 100.0, false, false, CartHit::default()));
+            assert_eq!(
+                lp.common.lv.bodies.carts.iter().len(),
+                0,
+                "the cart is broken"
+            );
+            assert_eq!(lp.common.lv.bodies.items.len(), 1, "the cart item alone");
+            let stack = &lp.common.lv.bodies.items.iter().next().unwrap().1.stack;
+            assert_eq!(&*stack.item, item);
+            assert_eq!(
+                stack.custom_name().as_deref(),
+                Some("Boat"),
+                "the drop is named as the cart was"
+            );
+            assert!(game.run_command(lp, "kill @e[type=item]"));
+            assert!(lp.common.lv.bodies.items.is_empty());
+        }
     });
 }
 

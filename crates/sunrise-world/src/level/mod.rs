@@ -457,7 +457,7 @@ pub enum LevelEvent {
         a: i32,
         b: i32,
     },
-    /// A player-side effect of [`Behaviours::use_without_item`].
+    /// A player-side effect of block interaction or placement.
     Player {
         pos: BlockPos,
         state: BlockStateId,

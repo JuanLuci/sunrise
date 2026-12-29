@@ -2,9 +2,7 @@ use super::*;
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
 use sunrise_assets::{item_model::ItemModels, resource_source::ResourceRoot};
-use sunrise_world::{
-    block_render::FaceVisibility, item_defaults::ItemData, registry::BlockRegistry,
-};
+use sunrise_world::{block_render::FaceVisibility, item_defaults::ItemData};
 use {
     crate::game::client_side::resource_tables_client::ClientPackParts,
     crate::game::client_side::resource_tables_client::ClientPackResources,
@@ -98,12 +96,9 @@ impl CorePresentation for ClientCorePresentation {
         })
         .map_err(|e| e.to_string())
     }
-    fn visibility(
-        root: &Path,
-        registry: &'static BlockRegistry,
-    ) -> std::result::Result<FaceVisibility, String> {
+    fn visibility(root: &Path, assets: &Assets) -> std::result::Result<FaceVisibility, String> {
         startup::time("core.visibility", || {
-            models::load_visibility(root, registry)
+            models::load_visibility_with_tags(root, assets.registry, &assets.block_tags)
         })
         .map_err(|e| e.to_string())
     }

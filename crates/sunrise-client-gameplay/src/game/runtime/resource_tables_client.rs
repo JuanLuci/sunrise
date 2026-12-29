@@ -242,12 +242,13 @@ pub(in crate::game) fn load_animate_tables(
     root: &Path,
     registry: &sunrise_world::registry::BlockRegistry,
     biomes: &Biomes,
+    block_tags: &std::collections::BTreeMap<String, Vec<String>>,
 ) -> Result<(
     sunrise_client::animate_tick::AnimateTables,
     sunrise_client::fog::FogTables,
 )> {
     let _step = startup::step("rest.animate_fog");
-    let animate = sunrise_client::animate_tick::AnimateTables::load(root, registry)?;
+    let animate = sunrise_client::animate_tick::AnimateTables::load(root, registry, block_tags)?;
     Ok((animate, sunrise_client::fog::FogTables::load(root, biomes)))
 }
 
