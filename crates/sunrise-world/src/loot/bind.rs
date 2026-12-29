@@ -289,6 +289,10 @@ pub trait GenerationSources {
     /// Whether `id` is a loot context parameter set a table `type` may name.
     fn has_param_set(&self, id: &Identifier) -> bool;
     fn registered(&self) -> Option<&dyn LootRegistry>;
+    /// What `tag` held before a reload dropped it, for a value that is older than the reload.
+    fn held_tag(&self, _registry: RegistryKind, _tag: &Identifier) -> Option<&[Identifier]> {
+        None
+    }
     /// Whether every registry is listed here, so a predicate that names something else fails to load. A
     /// source of a few registries takes the names of a predicate as they are written.
     fn lists_every_registry(&self) -> bool {
@@ -1694,6 +1698,14 @@ impl<'a> Binder<'a> {
         kind: RegistryKind,
     ) -> Result<HolderSetNode, BindError> {
         let id = identifier(tag, p)?;
+        if let Some(ids) = self.sources.held_tag(kind, &id) {
+            return Ok(HolderSetNode {
+                registry: kind,
+                tag: None,
+                ids: ids.into(),
+                rows: Box::new([]),
+            });
+        }
         if !self.sources.has_tag(kind, &id) {
             return Err(fail(
                 p,

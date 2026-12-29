@@ -585,10 +585,9 @@ fn brewing_recipes_decode_once_by_type_preserving_potions_and_result_components(
     fs::write(root.path().join("items.json"), b"{}").unwrap();
     let defaults = sunrise_world::item_defaults::read(root.path()).unwrap();
     let stations = crate::stations::StationData::from_sources(
-        root.path(),
         &items,
-        &PackOverlay::NONE,
         crate::banner::Banners::load(root.path(), &defaults),
+        crate::merchant::Trades::load(root.path(), &PackOverlay::NONE).unwrap(),
         (&sources, &recipes),
     )
     .unwrap();

@@ -993,16 +993,23 @@ impl crate::game::ServerGame<'_> {
             return Err(advancements.refused.join("\n").into());
         }
         let recipes = Recipes::from_resolved(root, &items, &overlay, &sources)?;
+        // The trades are world registries: a reload keeps them.
+        let trades = match self.server.world_tables.0.as_ref().filter(|_| reload) {
+            Some(tables) => {
+                let kept = &tables.stations.trades;
+                kept.reloaded(root, &overlay, &tables.items, &items)?
+            }
+            None => sunrise_sim::merchant::Trades::load(root, &overlay)?,
+        };
         let mut stations = sunrise_sim::stations::StationData::from_sources(
-            root,
             &items,
-            &overlay,
             sunrise_sim::banner::Banners::stage(
                 root,
                 self.common.res.item_defaults(),
                 &packed_registry_definitions,
                 banner_tags,
             ),
+            trades,
             (&sources, &recipes),
         )?;
         self.prepare_professions(root, &items, &overlay, &mut stations)?;

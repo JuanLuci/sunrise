@@ -102,19 +102,17 @@ impl StationData {
             crate::crafting::ResolvedSources::load_collecting(root, items, overlay, context)?;
         let recipes = crate::crafting::Recipes::from_resolved(root, items, overlay, &sources)?;
         Self::from_sources(
-            root,
             items,
-            overlay,
             crate::banner::Banners::load(root, defaults),
+            crate::merchant::Trades::load(root, overlay)?,
             (&sources, &recipes),
         )
     }
     /// The tables of one load whose recipes are `sources`.
     pub fn from_sources(
-        root: &Path,
         items: &Items,
-        overlay: &PackOverlay,
         banners: crate::banner::Banners,
+        trades: crate::merchant::Trades,
         (sources, recipes): (&crate::crafting::ResolvedSources, &crate::crafting::Recipes),
     ) -> crate::Result<Self> {
         Ok(Self {
@@ -129,7 +127,7 @@ impl StationData {
                 brewing.inputs.extend(added("brewing_input").cloned());
                 brewing
             },
-            trades: crate::merchant::Trades::load(root, overlay)?,
+            trades,
             professions: Arc::new(crate::mobs::villager::ResolvedProfessions::vanilla()),
             banners,
             recipe_index: crate::recipe_book::RecipeIndex::from_recipes(recipes),

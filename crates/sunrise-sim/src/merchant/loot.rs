@@ -17,12 +17,89 @@ use sunrise_world::loot::access::{
     LevelFacts, LootBlockDefinition, LootCx, LootEffects, LootError, LootFacts, LootItems,
     LootLevelReads, LootNbtRead, LootOps, LootParam, MapId, MapSpec, ParamSet, WeatherFacts,
 };
-use sunrise_world::loot::bind::{BindError, GenerationSources, LootGeneration, LootReadNeeds};
+use sunrise_world::loot::bind::{
+    BindError, GenerationSources, LootGeneration, LootReadNeeds, LootRegistry,
+};
+use sunrise_world::loot::kinds::RegistryKind;
 use sunrise_world::loot::eval::apply_function;
 use sunrise_world::loot::roll_random::RollRandom;
 use sunrise_world::loot::tree::{FunctionId, HolderSetNode};
 use sunrise_world::loot::visit::VisitStack;
-use sunrise_world::rows::BlockRow;
+use sunrise_world::rows::{BlockRow, RegistryRows, RowRegistry};
+
+/// The tags that reloads dropped, with what they held last (`MappedRegistry.prepareTagReload` binds
+/// only the tags it reads, so a holder set already handed out keeps its entries).
+#[derive(Default)]
+pub struct HeldTags(FxHashMap<(RegistryKind, Identifier), Box<[Identifier]>>); // LOOKUP
+
+impl HeldTags {
+    /// The tags of `previous` that `items` lack, and those `before` still lacks.
+    pub(super) fn after(before: Option<&Self>, previous: &Items, items: &Items) -> Self {
+        let mut held = Self::default();
+        for (kind, old, new) in [
+            (
+                RegistryKind::Enchantment,
+                &previous.enchantment_tag_order,
+                &items.enchantment_tag_order,
+            ),
+            (
+                RegistryKind::Structure,
+                &previous.structure_tag_order,
+                &items.structure_tag_order,
+            ),
+        ] {
+            let gone = |tag: &str| !new.contains_key(tag);
+            // ORDER-FREE: inserted by key
+            for ((registry, tag), ids) in before.iter().flat_map(|before| &before.0) {
+                if *registry == kind && gone(tag.as_str()) {
+                    held.0.insert((kind, tag.clone()), ids.clone());
+                }
+            }
+            // ORDER-FREE: inserted by key
+            for (tag, ids) in old.iter().filter(|(tag, _)| gone(tag)) {
+                if let Ok(tag) = Identifier::parse(tag) {
+                    let ids = ids.iter().filter_map(|id| Identifier::parse(id).ok());
+                    held.0.insert((kind, tag), ids.collect());
+                }
+            }
+        }
+        held
+    }
+}
+
+/// The names of a reload, for trades that were accepted before it.
+struct KeptSources<'a> {
+    sources: &'a dyn GenerationSources,
+    held: &'a HeldTags,
+}
+
+impl GenerationSources for KeptSources<'_> {
+    fn rows(&self) -> &dyn RegistryRows {
+        self.sources.rows()
+    }
+    fn has_entry(&self, registry: RegistryKind, id: &Identifier) -> bool {
+        self.sources.has_entry(registry, id)
+    }
+    fn has_tag(&self, _registry: RegistryKind, _tag: &Identifier) -> bool {
+        true
+    }
+    fn has_row_tag(&self, _registry: RowRegistry, _tag: &Identifier) -> bool {
+        true
+    }
+    fn has_param_set(&self, id: &Identifier) -> bool {
+        self.sources.has_param_set(id)
+    }
+    fn registered(&self) -> Option<&dyn LootRegistry> {
+        self.sources.registered()
+    }
+    fn held_tag(&self, registry: RegistryKind, tag: &Identifier) -> Option<&[Identifier]> {
+        let held = self.held.0.get(&(registry, tag.clone()))?;
+        Some(held)
+    }
+    fn lists_every_registry(&self) -> bool {
+        self.sources.lists_every_registry()
+    }
+}
 
 /// The modifiers of the loaded trades, bound once for each load.
 pub struct TradeModifiers {
@@ -143,6 +220,8 @@ impl Trades {
         sources: &dyn GenerationSources,
     ) -> Result<(), BindError> {
         if self.modifiers.get().is_none() {
+            let kept = self.held.as_ref().map(|held| KeptSources { sources, held });
+            let sources = kept.as_ref().map_or(sources, |kept| kept as _);
             let bound = TradeModifiers::bind(&self.trades, parent, sources)?;
             let _ = self.modifiers.set(bound);
         }

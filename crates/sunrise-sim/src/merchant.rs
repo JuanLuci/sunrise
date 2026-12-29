@@ -11,7 +11,7 @@ use sunrise_core::random::{RandomSource, XoroshiroRandom, mix_stafford13, seed_f
 use sunrise_world::loot::PackOverlay;
 mod loot;
 mod offer;
-pub use loot::{DetachedLoot, MapMaker, TradeLoot, TradeModifiers, TradeOperands, trade_facts};
+pub use loot::{DetachedLoot, HeldTags, MapMaker, TradeLoot, TradeModifiers, TradeOperands, trade_facts};
 pub use offer::{ItemCost, MerchantOffer};
 use serde_json::Value;
 use std::{
@@ -445,6 +445,8 @@ pub struct Trades {
     pub sets: BTreeMap<String, Value>, // LOOKUP
     /// The trades' item modifiers, once a load's loot is bound.
     pub modifiers: OnceLock<TradeModifiers>,
+    /// The tags the reloads since the world opened have dropped; None before the first.
+    pub held: Option<HeldTags>,
 }
 /// The `.json` files under `dir` as `<ns>:<path>` ids, through `json_folder` (from the
 /// prepared data file when there is one); a file that doesn't parse is left out.
@@ -506,6 +508,34 @@ impl Trades {
             professions: Arc::new(crate::mobs::villager::ResolvedProfessions::vanilla()),
             sets,
             modifiers: Default::default(),
+            held: None,
+        })
+    }
+    /// The trades after a reload: a world's trades and sets are read when it opens, and only
+    /// their tags are read again. A tag that is gone holds what it held for a set that names it.
+    pub fn reloaded(
+        &self,
+        root: &Path,
+        overlay: &PackOverlay,
+        previous: &Items,
+        items: &Items,
+    ) -> std::io::Result<Self> {
+        let mut tags = sunrise_world::tag_layers::load(root, "villager_trade", overlay, |id| {
+            self.trades.contains_key(id)
+        })?;
+        // ORDER-FREE: each tag is looked up by its own name
+        for (tag, members) in &self.tags {
+            if !tags.contains_key(tag) {
+                tags.insert(tag.clone(), members.clone());
+            }
+        }
+        Ok(Self {
+            trades: self.trades.clone(),
+            tags,
+            professions: Arc::clone(&self.professions),
+            sets: self.sets.clone(),
+            modifiers: Default::default(),
+            held: Some(HeldTags::after(self.held.as_ref(), previous, items)),
         })
     }
     /// The random sequence of a trade set (`TradeSet.randomSequence`).
@@ -1041,6 +1071,7 @@ mod tests {
             professions: std::sync::Arc::new(crate::mobs::villager::ResolvedProfessions::vanilla()),
             sets,
             modifiers: Default::default(),
+            held: None,
         };
         let loot = DetachedLoot::new(&items, &t, [0.0; 3]).unwrap();
         let ctx = TradeContext {
@@ -1144,6 +1175,7 @@ mod tests {
             professions: std::sync::Arc::new(crate::mobs::villager::ResolvedProfessions::vanilla()),
             sets: BTreeMap::new(),
             modifiers: Default::default(),
+            held: None,
         };
         let loot = DetachedLoot::new(&items, &t, [0.0; 3]).unwrap();
         let ctx = TradeContext {
@@ -1214,6 +1246,7 @@ mod enchant_select_tests {
             sets: BTreeMap::new(),
             professions: std::sync::Arc::new(crate::mobs::villager::ResolvedProfessions::vanilla()),
             modifiers: Default::default(),
+            held: None,
         };
         let loot = DetachedLoot::new(&items, &trades, [0.0; 3]).unwrap();
         let ctx = TradeContext {
