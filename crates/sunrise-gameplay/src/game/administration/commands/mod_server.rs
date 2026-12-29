@@ -1203,13 +1203,8 @@ impl crate::game::ServerGame<'_> {
                 // EntityAnchorArgument.Anchor.apply: the feet, or the eyes.
                 let eyes = matches!(ctx.get("facingAnchor"), Some(Arg::Anchor(true)));
                 facing_entity = Some((e, eyes));
-                let eye_height = if eyes {
-                    self.server_target_eye_height(lp, e)
-                } else {
-                    0.0
-                };
-                self.target_position(lp, e)
-                    .map(|p| [p[0], p[1] + eye_height, p[2]])
+                self.anchored_at(lp, e)
+                    .map(|(p, height)| [p[0], if eyes { p[1] + height } else { p[1] }, p[2]])
             }
             _ => None,
         };
@@ -1253,7 +1248,9 @@ impl crate::game::ServerGame<'_> {
             let Some(pos) = self.teleport_command_target(lp, t, source_level, pos) else {
                 continue;
             };
-            let looked = look_at(self, lp, t, pos);
+            // An entity that goes to another level is a new one there, which is not turned.
+            let stays = t.is_player() || self.resident_target_dimension(lp, t) == Some(source_level);
+            let looked = stays.then(|| look_at(self, lp, t, pos)).flatten();
             let turn_riders = looked.is_none();
             let rotation = looked.or_else(|| {
                 let (angles, relative) = rotation?;

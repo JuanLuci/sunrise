@@ -42,6 +42,9 @@ COMMANDS = [
     'execute as {s} positioned 0 100 0 rotated 30 10 anchored eyes run summon marker ^ ^ ^2 {{Tags:["eyes"]}}',
     'execute rotated as {s} positioned 0 100 0 run summon marker ^ ^ ^3 {{Tags:["rot"]}}',
     'execute positioned 0 100 0 facing entity {s} eyes run summon marker ^ ^ ^3 {{Tags:["face"]}}',
+    'execute as {s} run team join t', 'execute as {s} run trigger o', 'tp @e[tag=other,limit=1] 3 105 3 facing entity {s}',
+    'tp @e[tag=other,limit=1] 3 105 3 facing entity {s} eyes', 'tp {s} 3 105 3 facing entity @e[tag=other,limit=1] eyes',
+    'execute anchored eyes run tp @e[tag=other,limit=1] 3 105 3 facing entity {s} eyes',
     'data get entity 0-0-0-0-59 Pos', 'tag 0-0-0-0-59 add uuid',
 ]
 TWINS = [
@@ -83,6 +86,12 @@ def program(level):
             cmd(text, label)
             for path in AFTER:
                 cmd(f'execute in {where} run data get entity @e[tag=x,limit=1] {path}', f'{label}: {path}')
+            if 'facing entity {s}' in form:
+                cmd('data get entity @e[tag=other,limit=1] Rotation', f'{label}: other')
+                cmd(f'execute in {away} run tp @e[tag=other,limit=1] 9.5 104 9.5 0 0', f'{label} (back)')
+            if 'team join' in form:
+                cmd('execute if entity @e[tag=x,team=t]', f'{label}: team')
+                cmd('team empty t', f'{label} (empty)')
             if 'summon' in text:
                 for path in ('Pos', 'Rotation'):
                     cmd(f'data get entity @e[type=marker,tag=!x,limit=1] {path}', f'{label}: marker {path}')

@@ -987,20 +987,8 @@ impl Env for GameEnv<'_, '_> {
             Some(s) => s.entity,
             None => Some(Target::Player),
         }?;
-        let name = match entity {
-            Target::Player => self.g.acting_player_name(&*self.lp).to_owned(),
-            Target::Mob(id) | Target::Item(id) => uuid_text(self.g.uuid_for(self.lp, id)),
-            _ => return None,
-        };
-        let text = feedback_name(self.g.target_name(self.lp, entity), &name);
-        Some((
-            Holder {
-                display: Some(literal(&text.plain())),
-                text,
-                name,
-            },
-            entity == Target::Player,
-        ))
+        let holder = self.g.holder_for(self.lp, entity)?;
+        Some((holder, entity == Target::Player))
     }
     fn resolve(&mut self, c: Comp) -> Comp {
         self.g.resolve_component(&mut *self.lp, c)
