@@ -37,14 +37,8 @@ pub fn set_key(tag: &mut Tag, key: &str, value: Tag) {
     }
 }
 /// `SummonCommand.spawnEntity`'s name for a kind no command target stands for:
-/// its entity type's. An item is the exception: `EntityType`'s factory leaves
-/// `ItemStack.EMPTY`, which `ItemEntity.readAdditionalSaveData` discards, and
-/// `ItemEntity.getName` reads that empty stack's `getItemName` — an empty
-/// component, not the type's name.
+/// its entity type's.
 pub(in crate::game) fn summon_type_name(kind: &str) -> Text {
-    if kind.trim_start_matches("minecraft:") == "item" {
-        return Text::empty();
-    }
     Text::translate(&super::entity_name_key(kind), &[])
 }
 /// `EntityType.loadEntityRecursive` snaps every entity of the stack,
@@ -661,6 +655,40 @@ impl crate::game::ServerGame<'_> {
             DataRef::Storage(id) => Text::literal(id.clone()),
         }
     }
+    /// The name of an item entity whose stack can't be read. Loading one discards it, so it is
+    /// named from what it was loaded from: its `CustomName`, else the empty stack's.
+    pub(in crate::game::server_side) fn empty_item_name(&self, custom: Option<&Tag>) -> Text {
+        custom
+            .and_then(entity_nbt::decode_custom_name_text)
+            .map_or_else(
+                || {
+                    self.stack_item_name_text(&sunrise_items::items::ItemStack::new(
+                        "minecraft:air",
+                        0,
+                    ))
+                },
+                |name| sunrise_game_data::scoreboard::remove_click_events(&name),
+            )
+    }
+    /// `DataAccessor.setData`, and the message of it.
+    fn write_data(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        r: &DataRef,
+        data: Tag,
+    ) -> R<Text> {
+        let DataRef::Entity(Target::Item(id)) = *r else {
+            self.set_data_of(lp, r, data)?;
+            return Ok(self.modified_text(lp, r));
+        };
+        let custom = data.get("CustomName").cloned();
+        self.set_data_of(lp, r, data)?;
+        if entity_key(lp, id).is_some() {
+            return Ok(self.modified_text(lp, r));
+        }
+        let name = self.empty_item_name(custom.as_ref());
+        Ok(Text::translate("commands.data.entity.modified", &[name]))
+    }
     pub(in crate::game::server_side) fn modified_text(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -797,8 +825,7 @@ impl crate::game::ServerGame<'_> {
                 if old == result {
                     return Err(err("commands.data.merge.failed", &[]));
                 }
-                self.set_data_of(lp, &target, result)?;
-                let message = self.modified_text(lp, &target);
+                let message = self.write_data(lp, &target, result)?;
                 self.feedback(lp, message);
                 Ok(1)
             }
@@ -829,8 +856,7 @@ impl crate::game::ServerGame<'_> {
                 if count == 0 {
                     return Err(err("commands.data.merge.failed", &[]));
                 }
-                self.set_data_of(lp, &target, data)?;
-                let message = self.modified_text(lp, &target);
+                let message = self.write_data(lp, &target, data)?;
                 self.feedback(lp, message);
                 Ok(count as i32)
             }
@@ -947,8 +973,7 @@ impl crate::game::ServerGame<'_> {
             }
             return Err(err("commands.data.merge.failed", &[]));
         }
-        self.set_data_of(lp, &target, data)?;
-        let message = self.modified_text(lp, &target);
+        let message = self.write_data(lp, &target, data)?;
         self.feedback(lp, message);
         Ok(changed as i32)
     }

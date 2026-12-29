@@ -259,7 +259,7 @@ pub fn settle(kind: &str, tag: &mut Tag, reg: &Registries) -> Vec<String> {
             Text => expected(name, "to contain value of type STRING", given, &mut errors),
             Ints if matches!(given, Tag::IntArray(_)) => continue,
             Ints => expected(name, "to contain value of type INT[]", given, &mut errors),
-            Stacks => stacks(name, given, reg, &mut errors),
+            Stacks => stacks(name, given, reg, true, &mut errors),
             LootTable => {
                 let read = codec(name, given, identifier_of(given), &mut errors);
                 rolls = read.is_some();
@@ -365,7 +365,7 @@ fn expected(name: &str, wanted: &str, given: &Tag, errors: &mut Vec<String>) -> 
     None
 }
 
-fn codec(name: &str, given: &Tag, read: Check, errors: &mut Vec<String>) -> Option<Tag> {
+pub(super) fn codec(name: &str, given: &Tag, read: Check, errors: &mut Vec<String>) -> Option<Tag> {
     let (value, error) = parts(read);
     if let Some(error) = error {
         let given = snbt(given);
@@ -376,13 +376,20 @@ fn codec(name: &str, given: &Tag, read: Check, errors: &mut Vec<String>) -> Opti
     value
 }
 
-fn stacks(name: &str, given: &Tag, reg: &Registries, errors: &mut Vec<String>) -> Option<Tag> {
+/// A list of stacks, with their slots in a container.
+pub(super) fn stacks(
+    name: &str,
+    given: &Tag,
+    reg: &Registries,
+    slot: bool,
+    errors: &mut Vec<String>,
+) -> Option<Tag> {
     let Tag::List(given) = given else {
         return expected(name, "to contain value of type LIST", given, errors);
     };
     let mut read = Vec::with_capacity(given.len());
     for (index, given) in given.iter().enumerate() {
-        let (value, error) = parts(stack(given, reg, true));
+        let (value, error) = parts(stack(given, reg, slot));
         read.extend(value);
         if let Some(error) = error {
             let given = snbt(given);
@@ -407,7 +414,7 @@ pub(super) fn item_id(t: &Tag, reg: &Registries) -> Check {
 }
 
 /// A stack, with its slot in a container's list: only a stack without a readable item is left out.
-fn stack(t: &Tag, reg: &Registries, slot: bool) -> Check {
+pub(super) fn stack(t: &Tag, reg: &Registries, slot: bool) -> Check {
     let Tag::Compound(map) = t else {
         return refuse(not_map(t));
     };

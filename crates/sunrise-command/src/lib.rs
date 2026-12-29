@@ -11,6 +11,7 @@ pub mod block_fields;
 pub mod codec;
 pub mod component;
 mod component_parts;
+pub mod entity_fields;
 pub mod item;
 pub mod item_tests;
 pub mod network;
