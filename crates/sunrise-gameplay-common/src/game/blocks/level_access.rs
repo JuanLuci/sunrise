@@ -898,7 +898,7 @@ impl LevelAccess for GameLevel<'_> {
     }
     #[inline]
     fn before_update_shape(
-        &self,
+        &mut self,
         ticks: &mut Ticks,
         pos: BlockPos,
         state: BlockStateId,
@@ -920,6 +920,7 @@ impl LevelAccess for GameLevel<'_> {
                     new,
                 },
             );
+            self.flush_deferred_tick_ops();
         }
     }
     #[allow(clippy::option_option)]

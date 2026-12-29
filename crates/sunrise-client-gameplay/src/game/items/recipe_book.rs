@@ -106,6 +106,11 @@ pub struct RecipeUi {
     pub(in crate::game) search_drag: bool,
     pub(in crate::game) view: View,
     pub(in crate::game) view_key: u64,
+    /// The page whose buttons were last initialized (`RecipeBookPage.updateButtonsForPage`).
+    pub(in crate::game) shown_page: usize,
+    /// The `client_version` the tabs were last updated for (`RecipeBookComponent.updateTabs`);
+    /// None when the book opens or its settings arrive, so the next view updates them.
+    pub(in crate::game) tabs_version: Option<u64>,
     /// Squeeze animations of new recipes: ticks left per button index and tab.
     pub(in crate::game) button_anim: Vec<(usize, f32)>,
     pub(in crate::game) tab_anim: Vec<(Tab, f32)>,
@@ -249,6 +254,7 @@ impl RecipeUi {
             search.set_value("");
         }
         self.view_key = 0;
+        self.tabs_version = None;
         self.last_clicked = None;
         self.custom = mod_screen::ModRecipeUi::default();
     }
@@ -691,20 +697,37 @@ impl crate::game::ClientGame<'_> {
             .hash(&mut h);
         book_type.index().hash(&mut h);
         let key = h.finish();
-        if key == self.client.recipe_ui.0.view_key && !self.client.recipe_ui.0.view.tabs.is_empty()
-        {
+        let ui = &self.client.recipe_ui.0;
+        let rebuild = key != ui.view_key || ui.view.tabs.is_empty();
+        // `updateTabs` runs from `initVisuals` and `recipesUpdated` only: a tab, search, filter
+        // or stock change updates the collections, and a page turn the buttons.
+        let update_tabs = ui.tabs_version != Some(ui.client_version);
+        if !rebuild && !update_tabs && ui.page == ui.shown_page {
             return;
         }
-        let ui = std::mem::take(&mut self.client.recipe_ui.0);
-        let view = self.build_view(lp, &ui, book_type);
-        self.client.recipe_ui.0 = ui;
-        self.client.recipe_ui.0.view = view;
-        self.client.recipe_ui.0.view_key = key;
-        let pages = self.client.recipe_ui.0.view.buttons.len().div_ceil(20);
-        if self.client.recipe_ui.0.page >= pages.max(1) {
-            self.client.recipe_ui.0.page = 0;
+        if rebuild {
+            let ui = std::mem::take(&mut self.client.recipe_ui.0);
+            let view = self.build_view(lp, &ui, book_type);
+            self.client.recipe_ui.0 = ui;
+            self.client.recipe_ui.0.view = view;
+            self.client.recipe_ui.0.view_key = key;
         }
-        self.start_new_recipe_animations(lp, book_type);
+        self.clamp_shown_page();
+        if update_tabs {
+            let ui = &mut self.client.recipe_ui.0;
+            ui.tabs_version = Some(ui.client_version);
+            self.start_new_recipe_animations(lp, book_type);
+        } else {
+            self.start_new_button_animations(lp);
+        }
+    }
+    /// Return to the first page when the current one is past the view's end, and record it as shown.
+    fn clamp_shown_page(&mut self) {
+        let ui = &mut self.client.recipe_ui.0;
+        if ui.page >= ui.view.buttons.len().div_ceil(20).max(1) {
+            ui.page = 0;
+        }
+        ui.shown_page = ui.page;
     }
     /// `RecipeBookTabButton.startAnimation` and `RecipeButton.init`: tabs
     /// holding a recipe still to be displayed squeeze, and the buttons of the
@@ -714,7 +737,9 @@ impl crate::game::ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         book_type: BookType,
     ) {
-        if self.common.level.recipe_book.to_be_displayed.is_empty() {
+        if self.common.level.recipe_book.to_be_displayed.is_empty()
+            && self.client.recipe_ui.0.client.highlight.is_empty()
+        {
             return;
         }
         let Some(book) = self.client.recipe_ui.0.book.take() else {
@@ -727,7 +752,16 @@ impl crate::game::ClientGame<'_> {
             (book_type != BookType::Crafting || e.fits(gw, gh))
                 && (!filtering || book.can_craft(e, &available))
         };
-        let new = |level: &Self, e: &Entry| level.level.recipe_book.to_be_displayed.contains(&e.id);
+        let new = |level: &Self, e: &Entry| {
+            level.level.recipe_book.to_be_displayed.contains(&e.id)
+                || level
+                    .client
+                    .recipe_ui
+                    .0
+                    .client
+                    .highlight
+                    .contains(&e.display_id)
+        };
         let mut tabs = Vec::new();
         for tab in self.client.recipe_ui.0.view.tabs.clone() {
             if tab == Tab::Search {
@@ -747,9 +781,24 @@ impl crate::game::ClientGame<'_> {
             }
         }
         self.client.recipe_ui.0.tab_anim = tabs;
+        self.client.recipe_ui.0.book = Some(book);
+        self.start_new_button_animations(lp);
+    }
+    /// `RecipeButton.init` for the shown page: its new recipes' buttons squeeze once and
+    /// their highlights are cleared and acknowledged.
+    fn start_new_button_animations(&mut self, lp: &mut crate::game::ClientTurn) {
+        if self.common.level.recipe_book.to_be_displayed.is_empty()
+            && self.client.recipe_ui.0.client.highlight.is_empty()
+        {
+            return;
+        }
+        let Some(book) = self.client.recipe_ui.0.book.take() else {
+            return;
+        };
         let first = self.client.recipe_ui.0.page * 20;
         let mut buttons = Vec::new();
         let mut cleared = Vec::new();
+        let mut seen = Vec::new();
         for (n, button) in self
             .client
             .recipe_ui
@@ -761,15 +810,33 @@ impl crate::game::ClientGame<'_> {
             .take(20)
             .enumerate()
         {
-            let ids: Vec<&String> = button
-                .entries
-                .iter()
-                .map(|e| &book.entries[e.0].id)
-                .filter(|id| self.common.level.recipe_book.to_be_displayed.contains(*id))
-                .collect();
-            if !ids.is_empty() {
+            let mut highlighted = false;
+            for &(entry, _) in &button.entries {
+                let entry = &book.entries[entry];
+                if self
+                    .common
+                    .level
+                    .recipe_book
+                    .to_be_displayed
+                    .contains(&entry.id)
+                {
+                    cleared.push(entry.id.clone());
+                    highlighted = true;
+                }
+                if self
+                    .client
+                    .recipe_ui
+                    .0
+                    .client
+                    .highlight
+                    .contains(&entry.display_id)
+                {
+                    seen.push(entry.display_id);
+                    highlighted = true;
+                }
+            }
+            if highlighted {
                 buttons.push((first + n, 15.0));
-                cleared.extend(ids.into_iter().cloned());
             }
         }
         self.common
@@ -777,8 +844,22 @@ impl crate::game::ClientGame<'_> {
             .recipe_book
             .to_be_displayed
             .retain(|id| !cleared.contains(id));
+        self.client
+            .recipe_ui
+            .0
+            .client
+            .highlight
+            .retain(|id| !seen.contains(id));
         self.client.recipe_ui.0.button_anim = buttons;
         self.client.recipe_ui.0.book = Some(book);
+        for recipe in seen {
+            self.send(
+                lp,
+                sunrise_protocol::packets::play::Serverbound::RecipeBookSeenRecipe(
+                    sunrise_protocol::packets::recipes::RecipeBookSeenRecipe { recipe },
+                ),
+            );
+        }
     }
     pub(in crate::game) fn build_view(
         &mut self,
@@ -1106,7 +1187,9 @@ impl crate::game::ClientGame<'_> {
             // so this click's hit tests use the new place.
             self.build_screen(lp);
             self.send_book_settings(lp, book_type);
-            if !open {
+            if open {
+                self.client.recipe_ui.0.tabs_version = None;
+            } else {
                 self.client.recipe_ui.0.overlay = None;
             }
             self.play_audio(lp, "minecraft:ui.button.click", None, 0.25, 1.0);
@@ -2209,6 +2292,8 @@ impl crate::game::ClientGame<'_> {
             self.common.level.recipe_book.open[i] = open;
             self.common.level.recipe_book.filtering[i] = filtering;
         }
+        // `refreshRecipeBook`: the open screen's `recipesUpdated`.
+        self.client.recipe_ui.0.tabs_version = None;
         self.build_screen(lp);
     }
     /// ClientboundPlaceGhostRecipePacket (`ClientPacketListener.handlePlaceRecipe`
@@ -3028,6 +3113,178 @@ pub(in crate::game) mod request_generation_tests {
 #[cfg(feature = "client")]
 #[cfg(test)]
 pub(in crate::game) mod tests {
+    /// A remote highlight is acknowledged once when its visible button is
+    /// initialized, and is not sent again on a later recipe-book pass.
+    #[test]
+    #[ignore = "daily"]
+    fn remote_recipe_highlights_are_acknowledged_once_when_shown() {
+        use super::*;
+        use sunrise_protocol::packets::play::Serverbound;
+
+        crate::game::native_entity_refs::tests::with_client_game(|game| {
+            game.with_here(|game, lp| {
+                let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
+                game.connect_local(lp, pipe, "RecipeBookHighlight").unwrap();
+                let (session, mut peer, _keepalive) =
+                    sunrise_client::net::Session::packet_hold_probe();
+                let remote = game.client.remote.as_mut().unwrap();
+                remote.session = session;
+                remote.joined = true;
+
+                game.ensure_book();
+                let highlighted = game
+                    .client
+                    .recipe_ui
+                    .0
+                    .book
+                    .as_ref()
+                    .unwrap()
+                    .entries
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, entry)| entry.display_id >= 0)
+                    .take(2)
+                    .map(|(index, entry)| (index, entry.display_id))
+                    .collect::<Vec<_>>();
+                assert_eq!(highlighted.len(), 2);
+                {
+                    let ui = &mut game.client.recipe_ui.0;
+                    ui.client
+                        .highlight
+                        .extend(highlighted.iter().map(|(_, display)| *display));
+                    ui.view.tabs.clear();
+                    ui.view.buttons = vec![Button {
+                        entries: highlighted
+                            .iter()
+                            .map(|(index, _)| (*index, false))
+                            .collect(),
+                    }];
+                }
+
+                game.start_new_recipe_animations(lp, BookType::Crafting);
+                assert!(game.client.recipe_ui.0.client.highlight.is_empty());
+                let received = highlighted
+                    .iter()
+                    .map(|_| {
+                        let (id, bytes) = peer.recv().unwrap();
+                        match Serverbound::decode(id, &bytes).unwrap() {
+                            Serverbound::RecipeBookSeenRecipe(packet) => packet.recipe,
+                            _ => panic!(
+                                "unexpected packet instead of recipe highlight acknowledgement"
+                            ),
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(
+                    received,
+                    highlighted
+                        .iter()
+                        .map(|(_, display)| *display)
+                        .collect::<Vec<_>>()
+                );
+
+                game.start_new_recipe_animations(lp, BookType::Crafting);
+                assert!(
+                    peer.recv().is_err(),
+                    "the acknowledged displays are not resent"
+                );
+
+                // Turning the page initializes its buttons without rebuilding the view
+                // or restarting the tabs' squeeze.
+                game.refresh_book_view(lp, BookType::Crafting);
+                let button = |n: usize| Button {
+                    entries: vec![(highlighted[n].0, false)],
+                };
+                {
+                    let ui = &mut game.client.recipe_ui.0;
+                    ui.view.buttons = (0..21).map(|n| button(n / 20)).collect();
+                    ui.tab_anim.clear();
+                    ui.client.highlight.extend([highlighted[1].1]);
+                }
+                game.refresh_book_view(lp, BookType::Crafting);
+                assert!(peer.recv().is_err(), "the highlight is on the next page");
+                game.client.recipe_ui.0.page = 1;
+                game.refresh_book_view(lp, BookType::Crafting);
+                let (id, bytes) = peer.recv().unwrap();
+                assert!(matches!(
+                    Serverbound::decode(id, &bytes).unwrap(),
+                    Serverbound::RecipeBookSeenRecipe(packet) if packet.recipe == highlighted[1].1
+                ));
+                let ui = &game.client.recipe_ui.0;
+                assert_eq!((ui.page, ui.shown_page), (1, 1));
+                assert_eq!(ui.view.buttons.len(), 21, "the view is not rebuilt");
+                assert_eq!(ui.button_anim, [(20, 15.0)]);
+                assert!(ui.tab_anim.is_empty());
+            });
+        });
+    }
+
+    /// `RecipeBookComponent.updateTabs` runs when the book opens or the recipes update, so a
+    /// tab, search or filter change leaves the tabs of new recipes still.
+    #[test]
+    #[ignore = "daily"]
+    fn new_recipe_tabs_squeeze_only_when_the_book_opens_or_its_recipes_update() {
+        use super::*;
+
+        crate::game::native_entity_refs::tests::with_client_game(|game| {
+            game.with_here(|game, lp| {
+                let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
+                game.connect_local(lp, pipe, "RecipeBookTabs").unwrap();
+                let (session, _peer, _keepalive) =
+                    sunrise_client::net::Session::packet_hold_probe();
+                let remote = game.client.remote.as_mut().unwrap();
+                remote.session = session;
+                remote.joined = true;
+                game.ensure_book();
+                let displays: Vec<i32> = game
+                    .client
+                    .recipe_ui
+                    .0
+                    .book
+                    .as_ref()
+                    .unwrap()
+                    .entries
+                    .iter()
+                    .map(|entry| entry.display_id)
+                    .filter(|&display| display >= 0)
+                    .collect();
+                for &display in &displays {
+                    game.client.recipe_ui.0.client.add(display);
+                }
+                // Whether the tabs squeeze after `change`, every recipe new again.
+                let mut squeeze = |change: &dyn Fn(&mut RecipeUi)| {
+                    let ui = &mut game.client.recipe_ui.0;
+                    ui.client.highlight.extend(displays.iter().copied());
+                    ui.tab_anim.clear();
+                    change(ui);
+                    let key = ui.view_key;
+                    game.refresh_book_view(lp, BookType::Crafting);
+                    let ui = &game.client.recipe_ui.0;
+                    (ui.view_key != key, !ui.tab_anim.is_empty())
+                };
+                assert_eq!(squeeze(&|ui| ui.reset_screen()), (true, true), "opened");
+                assert_eq!(squeeze(&|_| ()), (false, false), "unchanged");
+                let tab = |ui: &mut RecipeUi| {
+                    ui.tab = ui.view.tabs.iter().copied().find(|&tab| tab != Tab::Search);
+                    assert!(ui.tab.is_some());
+                };
+                assert_eq!(squeeze(&tab), (true, false), "tab change");
+                let search = |ui: &mut RecipeUi| ui.search.as_mut().unwrap().set_value("a");
+                assert_eq!(squeeze(&search), (true, false), "search");
+                assert_eq!(
+                    squeeze(&|ui| ui.client_version += 1),
+                    (true, true),
+                    "recipes update"
+                );
+                assert_eq!(
+                    squeeze(&|ui| ui.tabs_version = None),
+                    (false, true),
+                    "shown again"
+                );
+            });
+        });
+    }
+
     /// `RecipeBookComponent.keyPressed`: Escape closes a narrow window's open
     /// book (`!isOffsetNextToMainGUI`), not the container; a wide window's
     /// book leaves Escape to the container.

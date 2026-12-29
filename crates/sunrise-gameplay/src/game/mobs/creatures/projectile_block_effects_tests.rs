@@ -79,7 +79,13 @@ fn fire_lava_and_water_reach_a_projectile_in_its_tick() {
     if run_fresh_cases(
         "game::server_side::creatures_server::projectile_block_effects_tests::fire_lava_and_water_reach_a_projectile_in_its_tick",
         CASE,
-        &["fire", "lava", "water", "lava_impact_batch"],
+        &[
+            "fire",
+            "lava",
+            "water",
+            "lava_impact_batch",
+            "bullet_block_hit",
+        ],
     ) {
         return;
     }
@@ -265,6 +271,73 @@ fn fire_lava_and_water_reach_a_projectile_in_its_tick() {
                         .iter()
                         .any(|s| s == "minecraft:entity.generic.extinguish_fire")
                 );
+            }
+            Ok("bullet_block_hit") => {
+                game.options.dedicated = Some(Vec::new());
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let stone = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:stone")
+                    .unwrap();
+                lp.common.lv.world.set(1, 64, 0, stone).unwrap();
+                let mut shot = Projectile::new(
+                    ProjectileKind::ShulkerBullet {
+                        target: None,
+                        dir: None,
+                        steps: 0,
+                        delta: [0.0; 3],
+                    },
+                    at(),
+                    None,
+                );
+                shot.no_gravity = true;
+                admit_projectile(game, lp, 73, shot, Vec3::new(0.8, 0.0, 0.0));
+
+                let mut particle_random = lp.common.lv.world.random.get().clone();
+                let destination = [1.3, 64.5, 0.5];
+                let expected_particles: Vec<[f64; 3]> = (0..2)
+                    .map(|_| {
+                        [
+                            destination[0] + particle_random.next_gaussian() * 0.2,
+                            destination[1] + particle_random.next_gaussian() * 0.2,
+                            destination[2] + particle_random.next_gaussian() * 0.2,
+                        ]
+                    })
+                    .collect();
+                crate::game::sculk_server::TEST_POSTED_EVENTS
+                    .with(|events| *events.borrow_mut() = Some(Vec::new()));
+                game.start_audio_capture();
+                game.tick_projectiles(lp).unwrap();
+                let sounds = std::mem::take(&mut game.server.pending_sounds);
+                game.stop_audio_capture();
+
+                assert!(sounds.iter().any(|sound| {
+                    sound.event == "minecraft:entity.shulker_bullet.hit"
+                        && sound.position == destination
+                }));
+                assert_eq!(
+                    game.server
+                        .pending_particles
+                        .iter()
+                        .map(|particle| particle.at)
+                        .collect::<Vec<_>>(),
+                    expected_particles
+                );
+                let events = crate::game::sculk_server::TEST_POSTED_EVENTS.with(|posted| {
+                    posted
+                        .borrow_mut()
+                        .take()
+                        .expect("recorded projectile hit events")
+                });
+                assert!(events.iter().any(|(event, pos, _)| {
+                    *event == "minecraft:entity_damage" && *pos == destination
+                }));
             }
             case => panic!("unknown case {case:?}"),
         })

@@ -148,6 +148,38 @@ pub fn schedule_block_tick(
     ticks.schedule_block(game_time, pos, block, delay, engine_tick_priority(priority))
         != sunrise_core::ticks::ScheduleResult::MissingChunk
 }
+/// Cancel a waiting scheduled block tick and mark its chunk dirty when an actual removal occurs.
+pub fn cancel_block_tick_id(
+    ticks: &mut sunrise_world::level::Ticks,
+    modified: &mut sunrise_level::world::ModifiedChunks,
+    pos: sunrise_core::position::BlockPos,
+    block: sunrise_world::level::states::BlockId,
+) -> bool {
+    let removed = ticks.cancel_block_tick(pos, block);
+    if removed {
+        modified.insert((pos.x >> 4, pos.z >> 4));
+    }
+    removed
+}
+/// Cancel a waiting scheduled block tick and mark its chunk dirty when an actual removal occurs.
+/// False when the block has no world form or no tick is waiting in its loaded chunk.
+pub fn cancel_block_tick(
+    ticks: &mut sunrise_world::level::Ticks,
+    modified: &mut sunrise_level::world::ModifiedChunks,
+    behaviours: &sunrise_world::level::Behaviours,
+    [x, y, z]: [i32; 3],
+    block: mod_api::BlockKey,
+) -> bool {
+    let Some(block) = behavior_block(block, behaviours) else {
+        return false;
+    };
+    cancel_block_tick_id(
+        ticks,
+        modified,
+        sunrise_core::position::BlockPos::new(x, y, z),
+        block,
+    )
+}
 /// `ScheduledTickAccess.scheduleTick(pos, fluid, delay, priority)` into the level's fluid queue,
 /// as [`schedule_block_tick`].
 pub fn schedule_fluid_tick(

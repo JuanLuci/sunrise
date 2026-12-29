@@ -287,39 +287,58 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .is_some_and(|server| server.lan)
     }
-    /// Bind synced `minecraft:enchantment` `RegistryData` entries against the server-synchronized
-    /// registries and tags (never the client's local pack selection), preserving custom holder-set
-    /// re-binding when `UpdateTags` updates membership.
+    /// Build the client enchantment table in the server's registry order, using local definitions
+    /// only for known-pack entries without data. Bind holder sets against server-synchronized
+    /// registries and tags, including when `UpdateTags` updates membership.
     pub(in crate::game) fn bind_remote_enchantments(
         &self,
         registries: &Dynamic,
         builtin: Option<&sunrise_protocol::registry::Builtin>,
     ) -> Result<Option<Arc<sunrise_items::enchant::Enchantments>>> {
-        let mut entries: Vec<(&str, serde_json::Value)> = registries
-            .registries
-            .get("minecraft:enchantment")
-            .into_iter()
-            .flatten()
-            .filter_map(|(name, data)| {
-                Some((
-                    name.as_str(),
-                    sunrise_game_data::scoreboard::tag_to_json(data.as_ref()?),
-                ))
+        let Some(registry_entries) = registries.registries.get("minecraft:enchantment") else {
+            return Ok(None);
+        };
+        let mut entries: Vec<(String, Option<serde_json::Value>)> = registry_entries
+            .iter()
+            .map(|(name, data)| {
+                (
+                    name.clone(),
+                    data.as_ref()
+                        .map(sunrise_game_data::scoreboard::tag_to_json),
+                )
             })
             .collect();
+        let enchantment_tags: std::collections::HashMap<String, Vec<String>> = registries
+            .tags
+            .get("minecraft:enchantment")
+            .map(|tags| {
+                tags.iter()
+                    .map(|(tag, members)| {
+                        let resolved = members
+                            .iter()
+                            .filter_map(|&id| {
+                                usize::try_from(id)
+                                    .ok()
+                                    .and_then(|idx| registry_entries.get(idx))
+                                    .map(|(name, _)| name.clone())
+                            })
+                            .collect();
+                        (tag.clone(), resolved)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         if entries
             .iter()
-            .any(|(_, value)| sunrise_items::enchant::HolderSetBinding::needed(value))
+            .filter_map(|(_, value)| value.as_ref())
+            .any(sunrise_items::enchant::HolderSetBinding::needed)
         {
             let items: Vec<String> = builtin
                 .and_then(|b| b.get("minecraft:item"))
                 .map(|ids| ids.names.clone())
                 .unwrap_or_default();
-            let enchantments: Vec<String> = registries
-                .registries
-                .get("minecraft:enchantment")
-                .into_iter()
-                .flatten()
+            let enchantments: Vec<String> = registry_entries
+                .iter()
                 .map(|(name, _)| name.clone())
                 .collect();
             let item_tags: std::collections::HashMap<String, Vec<String>> = builtin
@@ -337,46 +356,28 @@ impl crate::game::ClientGame<'_> {
                         .collect()
                 })
                 .unwrap_or_default();
-            let enchantment_tags: std::collections::HashMap<String, Vec<String>> = registries
-                .tags
-                .get("minecraft:enchantment")
-                .zip(registries.registries.get("minecraft:enchantment"))
-                .map(|(tags, list)| {
-                    tags.iter()
-                        .map(|(tag, members)| {
-                            let resolved = members
-                                .iter()
-                                .filter_map(|&id| {
-                                    usize::try_from(id)
-                                        .ok()
-                                        .and_then(|idx| list.get(idx))
-                                        .map(|(name, _)| name.clone())
-                                })
-                                .collect();
-                            (tag.clone(), resolved)
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
             let binding = sunrise_items::enchant::HolderSetBinding::from_synced(
                 items,
                 enchantments,
                 item_tags,
-                enchantment_tags,
+                enchantment_tags.clone(),
             );
             for (id, value) in &mut entries {
-                if sunrise_items::enchant::HolderSetBinding::needed(value) {
+                if let Some(value) = value
+                    && sunrise_items::enchant::HolderSetBinding::needed(value)
+                {
                     binding
                         .bind(id, value)
                         .map_err(|error| format!("refused enchantment registry: {error}"))?;
                 }
             }
         }
-        self.stations()
+        let table = self
+            .stations()
             .enchantments
-            .with_entries(entries.iter().map(|(n, v)| (*n, v)))
-            .map_err(|error| format!("refused enchantment registry: {error}").into())
-            .map(|table| table.map(Arc::new))
+            .with_synced_registry(entries, enchantment_tags.into_iter().collect::<Vec<_>>())
+            .map_err(|error| format!("refused enchantment registry: {error}"))?;
+        Ok(Some(Arc::new(table)))
     }
 
     pub fn set_registries(

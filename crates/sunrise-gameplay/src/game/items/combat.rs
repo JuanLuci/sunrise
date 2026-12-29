@@ -496,9 +496,12 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let id = pending.attacker.0;
-        lp.pl.combat.0.last_hurt_by = pending
-            .credit
-            .then(|| (pending.attacker.clone(), self.level_data.game_time));
+        // `resolveMobResponsibleForDamage`: a cause that is not living leaves the last attacker.
+        if pending.living {
+            lp.pl.combat.0.last_hurt_by = pending
+                .credit
+                .then(|| (pending.attacker.clone(), self.level_data.game_time));
+        }
         self.resolve_player_responsible_for_player(
             lp,
             id,

@@ -933,11 +933,26 @@ impl Title {
             bool,
         )> = None;
         for b in self.buttons(w, h) {
-            let rect = [b.x, b.y, b.w, 20.0];
-            let inside = crate::ui::hovered(cursor, b.x, b.y, b.w, 20.0);
+            let rect = self.button_rect(&b);
+            let inside = crate::ui::hovered(cursor, rect[0], rect[1], rect[2], rect[3]);
             let focused = self.focused_button == Some(b.id)
                 || tooltip_focus.nav == Some(NavFocus::Button(b.id));
             let label = b.display_text();
+            if let Mode::Realms(screen) = &self.mode
+                && let Some(image) = screen.reset_tile_image(b.id)
+            {
+                crate::ui::frame_button(
+                    batch,
+                    atlas,
+                    rect,
+                    label.as_ref(),
+                    image,
+                    b.enabled,
+                    inside,
+                    focused,
+                );
+                continue;
+            }
             let tip_overridden =
                 crate::widgets::active_tooltip_overridden(&crate::widgets::EngineWidgetKey {
                     key: crate::widgets::stable_key_from_text(label.as_ref()),

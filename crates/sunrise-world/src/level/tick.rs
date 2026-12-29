@@ -1944,9 +1944,9 @@ impl Behaviours {
             let state = sim.state(tick.pos);
             sunrise_threads::work::set_chunk(tick.pos.x >> 4, tick.pos.z >> 4);
             sunrise_threads::work::set_block(self.block(state).0);
-            let fluid = self.fluid(state).kind();
-            if TickTypeId(fluid.tick_id()) == tick.kind {
-                sim.fluid_tick(tick.pos);
+            let fluid = self.fluid(state);
+            if TickTypeId(fluid.kind().tick_id()) == tick.kind {
+                sim.fluid_tick(tick.pos, state, fluid);
             }
         } else {
             let Some(tick) = ticks.blocks.peek_next_tick() else {
@@ -2103,7 +2103,10 @@ impl Behaviours {
         ticks: &mut Ticks,
         pos: BlockPos,
     ) {
-        self.sim(level, ticks).fluid_tick(pos);
+        let mut sim = self.sim(level, ticks);
+        let state = sim.state(pos);
+        let fluid = self.fluid(state);
+        sim.fluid_tick(pos, state, fluid);
     }
 }
 

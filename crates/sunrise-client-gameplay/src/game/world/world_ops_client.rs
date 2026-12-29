@@ -250,6 +250,8 @@ impl crate::game::ClientGame<'_> {
             cake_probe: false,
             cake_requested: std::cell::Cell::new(false),
             cake_answer: None,
+            pending_tick_writes: std::cell::RefCell::new(Vec::new()),
+            dirty_tick_chunks: std::cell::RefCell::new(Vec::new()),
             api_level,
             level_key: sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv),
             part_state_index: self.common.attachment_indexes.get(&dim),

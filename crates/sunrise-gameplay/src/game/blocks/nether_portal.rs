@@ -2040,11 +2040,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         sections: &mut sunrise_sim::portal_sections::PortalSections,
     ) -> bool {
-        lp.common.lv.world.chunks.iter().any(|(&key, chunk)| {
-            !sections
-                .get(key, chunk, |v| self.is_portal_state(v))
-                .is_empty()
-        })
+        sections.any(&lp.common.lv.world.chunks, |v| self.is_portal_state(v))
     }
     /// A nether or End portal state, by its id in a palette.
     pub(in crate::game::server_side) fn is_portal_state(&self, v: u32) -> bool {

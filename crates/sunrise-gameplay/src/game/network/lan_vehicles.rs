@@ -475,12 +475,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let [x, y, z] = p.position;
-        if !x.is_finite()
-            || !y.is_finite()
-            || !z.is_finite()
-            || !p.yaw.is_finite()
-            || !p.pitch.is_finite()
-        {
+        if x.is_nan() || y.is_nan() || z.is_nan() || !p.yaw.is_finite() || !p.pitch.is_finite() {
             host.hub.kick(
                 conn,
                 translatable("multiplayer.disconnect.invalid_vehicle_movement", &[]),

@@ -1,6 +1,6 @@
 //! Behaviour tables built once from the pinned client resources.
 use super::{
-    Behaviours, GameplayStateSource,
+    Behaviours, BlockTables, GameplayStateSource,
     classes::{Class, ClassSet, Interface},
     states::{BlockId, PropKey, StateTable},
 };
@@ -722,18 +722,17 @@ pub(super) fn load_with_gameplay<G: GameplayStateSource>(
     })
 }
 
-/// The snapshot when it matches, else `build` and refresh the snapshot.
+/// The tables this process already holds or the snapshot when either matches,
+/// else `build` and refresh the snapshot.
 fn cached(
     registry: &BlockRegistry,
     root: &Path,
     build: impl FnOnce() -> io::Result<Behaviours>,
 ) -> io::Result<Behaviours> {
-    if let Some(behaviours) = cache::load(registry, root) {
-        return Ok(behaviours);
+    match cache::get() {
+        Some(cache) => cache.load_or_build(registry, root, build),
+        None => build(),
     }
-    let behaviours = build()?;
-    cache::store(registry, root, &behaviours);
-    Ok(behaviours)
 }
 
 fn load_uncached(registry: &BlockRegistry, root: &Path) -> io::Result<Behaviours> {
@@ -1166,7 +1165,8 @@ fn build_with_gameplay<G: GameplayStateSource>(
             }
         }
     }
-    let behaviours = Behaviours {
+    let leaf_distances = resolve_leaf_distances(&table, &props, &tags.prevents_nearby_leaf_decay);
+    Ok(Behaviours::from(BlockTables {
         table,
         props,
         named,
@@ -1174,6 +1174,7 @@ fn build_with_gameplay<G: GameplayStateSource>(
         item_axes,
         all_tags,
         facts,
+        leaf_distances,
         shapes,
         shape_info,
         fluid_tags,
@@ -1183,13 +1184,27 @@ fn build_with_gameplay<G: GameplayStateSource>(
         potted_by_content,
         liquid_blocks,
         dynamic,
-        occlusion_cache: Default::default(),
-        growth: Default::default(),
-        block_maps: Default::default(),
-        fluid_interactions: Default::default(),
-    };
-    behaviours.install_vanilla_fluid_interactions();
-    Ok(behaviours)
+    }))
+}
+
+pub(super) fn resolve_leaf_distances(
+    table: &StateTable,
+    props: &Props,
+    prevents_nearby_leaf_decay: &BlockSet,
+) -> Box<[i32]> {
+    (0..table.state_count())
+        .map(|id| {
+            let state = BlockStateId(id as u32);
+            if prevents_nearby_leaf_decay.contains(table.block(state)) {
+                0
+            } else {
+                match table.value(state, props.distance) {
+                    Some(value) => value.int.unwrap_or(0),
+                    None => 7,
+                }
+            }
+        })
+        .collect()
 }
 
 pub(super) fn potted_by_content(
@@ -1386,14 +1401,17 @@ pub(super) fn inert_support_fixture() -> Behaviours {
             collision_offset: None,
         })
         .collect();
-    Behaviours {
+    let tags = Tags::default();
+    let leaf_distances = resolve_leaf_distances(&table, &props, &tags.prevents_nearby_leaf_decay);
+    Behaviours::from(BlockTables {
         table,
         props,
         named,
-        tags: Tags::default(),
+        tags,
         item_axes: Arc::default(),
         all_tags: FxHashMap::default(),
         facts,
+        leaf_distances,
         shapes: Vec::new(),
         shape_info: Vec::new(),
         fluid_tags: FluidTags::default(),
@@ -1403,11 +1421,7 @@ pub(super) fn inert_support_fixture() -> Behaviours {
         potted_by_content: FxHashMap::default(),
         liquid_blocks: FluidBlockBindings::new(&registry).unwrap(),
         dynamic: FxHashMap::default(),
-        occlusion_cache: Default::default(),
-        growth: Default::default(),
-        block_maps: Default::default(),
-        fluid_interactions: Default::default(),
-    }
+    })
 }
 
 /// Minimal in-memory behaviour tables for `Behaviours::can_place` unit tests
@@ -1551,14 +1565,17 @@ pub(super) fn can_place_fixture() -> (BlockRegistry, Behaviours) {
         })
         .collect();
     let liquid_blocks = FluidBlockBindings::new(&registry).unwrap();
-    let behaviours = Behaviours {
+    let tags = Tags::default();
+    let leaf_distances = resolve_leaf_distances(&table, &props, &tags.prevents_nearby_leaf_decay);
+    let behaviours = Behaviours::from(BlockTables {
         table,
         props,
         named,
-        tags: Tags::default(),
+        tags,
         item_axes: Arc::default(),
         all_tags: FxHashMap::default(),
         facts,
+        leaf_distances,
         shapes: Vec::new(),
         shape_info: Vec::new(),
         fluid_tags: FluidTags::default(),
@@ -1568,11 +1585,7 @@ pub(super) fn can_place_fixture() -> (BlockRegistry, Behaviours) {
         potted_by_content: FxHashMap::default(),
         liquid_blocks,
         dynamic: FxHashMap::default(),
-        occlusion_cache: Default::default(),
-        growth: Default::default(),
-        block_maps: Default::default(),
-        fluid_interactions: Default::default(),
-    };
+    });
     (registry, behaviours)
 }
 
@@ -1712,14 +1725,17 @@ pub(super) fn scaffolding_fixture() -> (BlockRegistry, Behaviours) {
         },
     );
     let liquid_blocks = FluidBlockBindings::new(&registry).unwrap();
-    let behaviours = Behaviours {
+    let tags = Tags::default();
+    let leaf_distances = resolve_leaf_distances(&table, &props, &tags.prevents_nearby_leaf_decay);
+    let behaviours = BlockTables {
         table,
         props,
         named,
-        tags: Tags::default(),
+        tags,
         item_axes: Arc::default(),
         all_tags: FxHashMap::default(),
         facts,
+        leaf_distances,
         shapes: Vec::new(),
         shape_info: Vec::new(),
         fluid_tags: FluidTags::default(),
@@ -1729,11 +1745,8 @@ pub(super) fn scaffolding_fixture() -> (BlockRegistry, Behaviours) {
         potted_by_content: FxHashMap::default(),
         liquid_blocks,
         dynamic: FxHashMap::default(),
-        occlusion_cache: Default::default(),
-        growth: Default::default(),
-        block_maps: Default::default(),
-        fluid_interactions: Default::default(),
-    };
+    }
+    .into();
     (registry, behaviours)
 }
 

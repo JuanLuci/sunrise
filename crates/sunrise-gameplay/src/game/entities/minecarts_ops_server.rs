@@ -337,7 +337,7 @@ impl ServerGame<'_> {
     }
 
     /// `VehicleEntity.destroy(level, dropItem)`: the cart's item, carrying the
-    /// vehicle's `CustomName` as `DataComponents.CUSTOM_NAME`.
+    /// vehicle's `CustomName` as `DataComponents.CUSTOM_NAME`, a `§` in it still plain text.
     pub(in crate::game) fn cart_drop(
         &self,
         lp: &crate::game::server_side::ServerTurn,

@@ -390,3 +390,24 @@ fn direct_entity_without_cause_fills_death_message_for_any_entity() {
         assert_eq!(with[1]["text"], "Direct Dummy");
     });
 }
+
+/// `LivingEntity.resolveMobResponsibleForDamage`: a hit whose cause is not living (a minecart),
+/// absorbed or blocked whole, leaves the last living attacker remembered.
+#[test]
+#[ignore = "daily"]
+fn a_hit_of_a_cause_that_is_not_living_keeps_the_last_attacker() {
+    with_survival_player(|game, lp| {
+        let last = Some(((7, Text::literal("zombie")), game.level_data.game_time));
+        lp.pl.combat.0.last_hurt_by = last;
+        let mut hit = |living| {
+            lp.pl.combat.0.pending.clear();
+            let name = Text::literal("cause");
+            game.note_uncredited_attacker(lp, "minecraft:generic", 11, name, None, living);
+            game.commit_pending_hurt_memories(lp, "minecraft:generic", None);
+            let last = lp.pl.combat.0.last_hurt_by.as_ref();
+            last.map(|((id, _), _)| *id)
+        };
+        assert_eq!(hit(false), Some(7));
+        assert_eq!(hit(true), None, "a living cause without credit replaces it");
+    });
+}

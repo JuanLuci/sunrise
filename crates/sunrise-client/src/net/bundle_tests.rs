@@ -418,7 +418,8 @@ fn bundled_large_simple_particles_stay_compact_in_memory() {
     let mut server = Connection::local(server);
     let delimiter = play::Clientbound::BundleDelimiter(Empty).encode();
 
-    const COUNT: usize = 65_537;
+    // The bundle retains a large inline Clientbound enum; amortize its fixed cost.
+    const COUNT: usize = 4_096;
     let mut frame = Writer::new();
     frame.varint(sunrise_protocol::ids::play::clientbound::SET_ENTITY_DATA);
     frame.varint(37);

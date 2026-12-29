@@ -39,7 +39,7 @@ use sunrise_sim::mobs::{
     spawn_selection::{
         self, Category, Counted, Heightmap, NaturalLevel, PlayerSquares, SpawnBuffers,
         SpawnCluster, SpawnCost, SpawnPlayer, SpawnRequest, SpawnState, StructureAt,
-        StructureSpawns,
+        StructureSpawns, StructuresAt,
     },
 };
 use sunrise_sim::save::ownership::Uuid;
@@ -1277,7 +1277,10 @@ impl SpawnLevel for GameLevel<'_, '_> {
     }
     #[inline]
     fn state(&self, x: i32, y: i32, z: i32) -> BlockStateId {
-        self.cursor(x >> 4, z >> 4).block(x, y, z)
+        // Spawn heights are random: the cursor's remembered section would rarely be this one.
+        self.w
+            .world
+            .block_with_chunk(x, y, z, self.chunk_at(x >> 4, z >> 4))
     }
     #[inline]
     fn facts(&self) -> &BlockFacts {
@@ -1496,18 +1499,12 @@ impl NaturalLevel for GameLevel<'_, '_> {
         self.biome(x, y, z).map_or(0.1, |b| b.creature_probability)
     }
     #[inline]
-    fn structures_at(
-        &self,
-        x: i32,
-        y: i32,
-        z: i32,
-        wanted: &dyn Fn(&str) -> bool,
-    ) -> Vec<StructureAt> {
+    fn structures_at(&self, x: i32, y: i32, z: i32, wanted: &dyn Fn(&str) -> bool) -> StructuresAt {
         if self
             .chunk_at(x >> 4, z >> 4)
             .is_none_or(|c| c.structure_refs.is_empty())
         {
-            return Vec::new();
+            return StructuresAt::new();
         }
         self.game
             .structures_reaching_where(&self.lp.common, [x, y, z], wanted)
@@ -2187,14 +2184,14 @@ impl<'a> crate::game::ServerGame<'a> {
     }
     /// `NaturalSpawner.createState` for a pass over the level in place, under
     /// its spawn limits (`SpawnPolicy`).
-    pub fn natural_spawn_state(
+    pub fn natural_spawn_state<'c>(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         level: &GameLevel<'_, '_>,
         spawnable: i32,
         players: Vec<SpawnPlayer>,
         buffers: SpawnBuffers,
-        counted: &[Counted],
+        counted: impl IntoIterator<Item: std::borrow::Borrow<Counted<'c>>>,
     ) -> SpawnState {
         SpawnState::new_in(level, spawnable, players, buffers, counted, |cx, cz| {
             lp.common.lv.world.chunks.contains_key(&(cx, cz))
@@ -2247,35 +2244,35 @@ impl<'a> crate::game::ServerGame<'a> {
         }
     }
     /// `createState`'s census of the level's live mobs, in `iter_live_bases` order.
-    fn natural_census<'l>(&self, lp: &'l crate::game::server_side::ServerTurn) -> Vec<Counted<'l>> {
+    fn natural_census<'l>(
+        &'l self,
+        lp: &'l crate::game::server_side::ServerTurn,
+    ) -> impl Iterator<Item = Counted<'l>> {
         let lv = &lp.common.lv;
         let rides = self.mob_rides(lp);
         // ORDER: ServerLevel.getAllEntities, the store's live order.
-        lv.store
-            .iter_live_bases()
-            .filter_map(|(key, base)| {
-                let m = lv.bodies.mobs.get(key)?;
-                let synced = mob_synced_ref(&lv.store, key)?;
-                let at = base.position();
-                Some(Counted {
-                    entity: &m.kind.id,
-                    category: Category::from_name(&m.kind.category),
-                    block: [
-                        at.x.floor() as i32,
-                        at.y.floor() as i32,
-                        at.z.floor() as i32,
-                    ],
-                    is_mob: true,
-                    persistent: m.persistent
-                        || sunrise_sim::mobs::ai::requires_custom_persistence(
-                            base.id.get(),
-                            m,
-                            synced,
-                            &rides,
-                        ),
-                })
+        lv.store.iter_live_bases().filter_map(move |(key, base)| {
+            let m = lv.bodies.mobs.get(key)?;
+            let synced = mob_synced_ref(&lv.store, key)?;
+            let at = base.position();
+            Some(Counted {
+                entity: &m.kind.id,
+                category: Category::from_name(&m.kind.category),
+                block: [
+                    at.x.floor() as i32,
+                    at.y.floor() as i32,
+                    at.z.floor() as i32,
+                ],
+                is_mob: true,
+                persistent: m.persistent
+                    || sunrise_sim::mobs::ai::requires_custom_persistence(
+                        base.id.get(),
+                        m,
+                        synced,
+                        &rides,
+                    ),
             })
-            .collect()
+        })
     }
     /// The categories a pass over the level in place tries: none with the
     /// `spawn_mobs` rule off, else `getFilteredSpawningCategories` with the
@@ -2395,7 +2392,7 @@ impl<'a> crate::game::ServerGame<'a> {
             #[cfg(debug_assertions)]
             let index_players = spawn_players.clone();
             let state =
-                self.natural_spawn_state(lp, &level, spawnable, spawn_players, buffers, &counted);
+                self.natural_spawn_state(lp, &level, spawnable, spawn_players, buffers, counted);
             #[cfg(debug_assertions)]
             {
                 scratch.cap_index_fallback = CapIndex::default();
@@ -5179,14 +5176,18 @@ mod tests {
                             &mut mob.despawn,
                         );
                         let at = game.at_ref(lp);
-                        let mut world = at.mob_world_base(&[]);
-                        world.difficulty.effective = if peaceful { 0.0 } else { 2.0 };
+                        let world = at.mob_world_base(&[]);
                         let mut player = mob_at;
                         player.x += 40.0;
-                        world.nearest_player = Some(player);
                         let synced = mob_synced_ref(&lp.common.lv.store, key).unwrap();
-                        let kept =
-                            sunrise_sim::mobs::ai::despawn_check(&mut mob, &base, synced, &world);
+                        let kept = sunrise_sim::mobs::ai::despawn_check(
+                            &mut mob,
+                            &base,
+                            synced,
+                            world.rides,
+                            peaceful,
+                            Some(player),
+                        );
                         let untouched_random =
                             mob.random.next_int_bound(1 << 30) == untouched.next_int_bound(1 << 30);
                         (kept, untouched_random)
@@ -5250,13 +5251,18 @@ mod tests {
                 mob.ai.no_action_time = 601;
                 let mut untouched = mob.random.clone();
                 let at = game.at_ref(lp);
-                let mut world = at.mob_world_base(&[]);
-                world.difficulty.effective = 2.0;
+                let world = at.mob_world_base(&[]);
                 let mut player = base.position();
                 player.x += 40.0;
-                world.nearest_player = Some(player);
                 let synced = mob_synced_ref(&lp.common.lv.store, key).unwrap();
-                sunrise_sim::mobs::ai::despawn_check(&mut mob, &base, synced, &world);
+                sunrise_sim::mobs::ai::despawn_check(
+                    &mut mob,
+                    &base,
+                    synced,
+                    world.rides,
+                    false,
+                    Some(player),
+                );
                 assert_eq!(mob.despawn, mod_api::Despawn::Default);
                 assert_ne!(
                     mob.random.next_int_bound(1 << 30),

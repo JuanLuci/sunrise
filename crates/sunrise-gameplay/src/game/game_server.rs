@@ -3068,6 +3068,8 @@ impl crate::game::ServerGame<'_> {
                 cake_probe: false,
                 cake_requested: std::cell::Cell::new(false),
                 cake_answer: None,
+                pending_tick_writes: std::cell::RefCell::new(Vec::new()),
+                dirty_tick_chunks: std::cell::RefCell::new(Vec::new()),
                 api_level: if native_authoritative {
                     self.level(lp, level_dim.id())
                 } else {
