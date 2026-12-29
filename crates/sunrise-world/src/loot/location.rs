@@ -122,22 +122,6 @@ pub fn components_match(
     })
 }
 
-/// `DataComponentExactPredicate.test` over a stack's effective components.
-pub fn exact_components_match(expected: &Value, components: &Compound) -> bool {
-    expected
-        .as_object()
-        .into_iter()
-        .flatten()
-        .all(|(id, want)| {
-            let id = full_id(id);
-            let want = expected_tag(&id, want);
-            match (want, components.get(&id.as_str().into())) {
-                (Some(want), Some(have)) => component_value_equals(&id, &want, have),
-                _ => false,
-            }
-        })
-}
-
 /// The tag an exact predicate's JSON names for component `id`; custom data may be SNBT text.
 pub(super) fn expected_tag(id: &str, want: &Value) -> Option<Tag> {
     if crate::custom_data::reads_text(id) {
@@ -151,14 +135,6 @@ pub(super) fn expected_tag(id: &str, want: &Value) -> Option<Tag> {
 pub fn component_value_equals(id: &str, want: &Tag, have: &Tag) -> bool {
     let decode = |tag: &Tag| crate::component_value::source::from_component_tag(id, tag);
     want == have || matches!((decode(want), decode(have)), (Ok(a), Ok(b)) if a == b)
-}
-
-fn full_id(id: &str) -> String {
-    if id.contains(':') {
-        id.to_owned()
-    } else {
-        format!("minecraft:{id}")
-    }
 }
 
 #[cfg(test)]

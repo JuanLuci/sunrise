@@ -2,11 +2,11 @@ use crate::loot::bind::*;
 use crate::loot::kinds::RegistryKind;
 use crate::loot::schema::{ConditionBody, FunctionBody};
 use crate::loot::tree::ComponentEdit;
-use crate::loot::{custom_data_matches, with_nbt_text};
+use crate::loot::{nbt_predicate_tag, with_nbt_text};
 use crate::rows::{RegistryRows, RowRegistry};
 use serde_json::{Value, json};
 use sunrise_core::identifier::Identifier;
-use sunrise_core::nbt::{Compound, Tag, parse_snbt};
+use sunrise_core::nbt::{Compound, Tag, compare_nbt, parse_snbt};
 
 /// Every name is registered.
 struct AnyRow;
@@ -106,6 +106,12 @@ fn a_typed_component_is_the_tag_that_was_typed() {
     }
 }
 
+/// Whether the written `pattern` is part of `data`, each number of its own type.
+fn custom_data_matches(pattern: &Value, data: &Compound) -> bool {
+    let pattern = nbt_predicate_tag(pattern).unwrap();
+    compare_nbt(&pattern, Some(&Tag::Compound(data.clone())))
+}
+
 #[test]
 fn a_typed_component_outside_its_codec_is_refused() {
     for (component, read) in [
@@ -146,7 +152,7 @@ fn typed_nbt_tests_keep_every_number_type() {
     let FunctionBody::SetCustomData { tag } = body(&node) else {
         panic!("not set_custom_data");
     };
-    check(&|data| custom_data_matches(tag, Some(data)));
+    check(&|data| custom_data_matches(tag, data));
     let node = modifier(&format!(
         "{{type:\"filtered\",item_filter:{{predicates:{{custom_data:{DATA}}}}}}}"
     ));
@@ -174,7 +180,7 @@ fn typed_nbt_tests_keep_every_number_type() {
     else {
         panic!("not entity_properties");
     };
-    check(&|data| custom_data_matches(&predicate.json["minecraft:nbt"], Some(data)));
+    check(&|data| custom_data_matches(&predicate.json["minecraft:nbt"], data));
 }
 
 #[test]
