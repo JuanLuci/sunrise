@@ -1,0 +1,13 @@
+name: ci-all9
+on: { push: { branches: [ci-all9] } }
+jobs:
+  all:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
+          rustup toolchain install 1.99.1 --profile minimal
+      - run: cargo +1.99.1 check --locked --workspace --all-targets --keep-going
