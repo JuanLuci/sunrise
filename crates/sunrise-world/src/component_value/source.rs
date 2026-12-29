@@ -1211,7 +1211,8 @@ fn decode_component(id: &str, t: &Tag, source: Source<'_>) -> Result<Value> {
                 predicate(t, source)?
             }
         }
-        "charged_projectiles" | "bundle_contents" => list(t, |v| template(v, source))?,
+        "charged_projectiles" => CHARGED.of(|t| list(t, |v| template(v, source)))(t)?,
+        "bundle_contents" => list(t, |v| template(v, source))?,
         "pot_decorations" => record(t, |r| {
             for k in ["back", "left", "right", "front"] {
                 r.optional(k, |v| template(v, source))?;
@@ -2019,6 +2020,7 @@ const EXPLOSION_SHAPE: Limit =
 const REACH: Limit = Limit::Float(0.0, 64.0);
 const MOB_FACTOR: Limit = Limit::Float(0.0, 2.0);
 const VISIBILITY: Limit = Limit::Float(0.0, 10.0);
+const CHARGED: Limit = Limit::Length(1024);
 const LORE_LINES: Limit = Limit::Length(256);
 const EXPLOSIONS: Limit = Limit::Length(256);
 const PAGES: Limit = Limit::Length(100);
@@ -2084,7 +2086,7 @@ fn own_limit(name: &str) -> Option<Limit> {
         "llama/variant" => Limit::OneOf(&["creamy", "white", "brown", "gray"]),
         "axolotl/variant" => Limit::OneOf(&["lucy", "wild", "gold", "cyan", "blue"]),
         "lore" => LORE_LINES,
-        "charged_projectiles" => Limit::Length(1024),
+        "charged_projectiles" => CHARGED,
         _ => return None,
     })
 }
@@ -2331,6 +2333,17 @@ mod tests {
     fn parse(s: &str) -> Tag {
         sunrise_core::nbt::parse_snbt(s).unwrap().0
     }
+    #[test]
+    fn a_crossbow_holds_at_most_1024_projectiles() {
+        let read = |id: &str, n: usize| {
+            let arrow = Tag::compound([("id", Tag::String("minecraft:arrow".into()))]);
+            from_component_tag(id, &Tag::List(vec![arrow; n]))
+        };
+        assert!(read("minecraft:charged_projectiles", 1024).is_ok());
+        assert!(read("minecraft:charged_projectiles", 1025).is_err());
+        assert!(read("minecraft:bundle_contents", 1025).is_ok());
+    }
+
     #[test]
     fn source_alternatives_and_always_present_defaults_use_codec_types() {
         assert_eq!(
