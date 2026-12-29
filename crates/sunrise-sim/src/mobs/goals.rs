@@ -474,8 +474,17 @@ impl Mob {
             m.land_up_out_of_solid(w, p)
         })
     }
+    /// The target as goals and anger read it: none while it is a mob that cannot be hunted. The stored one stays.
+    pub fn hunted(&self, w: &MobWorld) -> Option<Who> {
+        self.ai.target.filter(|who| match who {
+            Who::Mob(id) => w.seen(*id).is_none_or(|s| s.seen_as_enemy()),
+            Who::Player => true,
+        })
+    }
+    /// The target's facts, or none for one that no longer counts as an enemy (`asValidTarget`).
     pub fn target_info(&self, w: &MobWorld) -> Option<TargetInfo> {
-        self.ai.target.and_then(|t| w.target_info(t))
+        let target = w.target_info(self.ai.target?)?;
+        target.can_be_seen_as_enemy.then_some(target)
     }
     /// Sensing.hasLineOfSight (cached per tick in vanilla).
     pub fn sees(&mut self, base: &EntityBase, w: &MobWorld, who: Who) -> bool {
@@ -654,7 +663,8 @@ impl Mob {
     pub fn refuses_set_target(&self, base: &EntityBase) -> bool {
         super::ai::brain_target(self, base).is_some()
     }
-    /// Apply an AI target change after listeners have had a chance to alter it.
+    /// Apply an AI target change after listeners have had a chance to alter it. A mob this one may not
+    /// attack leaves it with no target (`asValidTarget`), whoever asked.
     pub fn set_ai_target(
         &mut self,
         base: &mut EntityBase,
@@ -663,7 +673,21 @@ impl Mob {
         target: Option<Who>,
     ) -> super::TargetChange {
         let is_brain = super::ai::brain_target(self, base).is_some();
-        let change = w.change_target(self, base, synced, is_brain, target);
+        let mut change = w.change_target(self, base, synced, is_brain, target);
+        if let super::TargetChange::Set(Some(Who::Mob(id))) = change
+            && let Some(seen) = w.seen(id)
+        {
+            let facts = TargetFacts::Mob {
+                id,
+                species: seen.species,
+                alive: seen.alive,
+                invulnerable: !seen.seen_as_enemy(),
+                baby: seen.baby,
+            };
+            if !self.valid_target(synced, w, &facts) {
+                change = super::TargetChange::Set(None);
+            }
+        }
         if let super::TargetChange::Set(target) = change {
             self.set_target(base, synced, target);
         }

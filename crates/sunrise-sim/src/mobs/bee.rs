@@ -278,7 +278,7 @@ fn update_persistent_anger(
         stop_being_angry_with_world(m, base.tick_count, Some((&mut *base, synced, w)));
         return;
     }
-    if let Some(target) = m.ai.target
+    if let Some(target) = m.hunted(w)
         && angry_at != Some(target)
     {
         st(m).angry_at = Some(target);

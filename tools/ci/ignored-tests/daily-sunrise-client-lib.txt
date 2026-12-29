@@ -94,6 +94,7 @@ sunrise-sim mobs::ai::despawn_tests::a_named_fish_or_axolotl_never_despawns lib 
 sunrise-sim mobs::ai::dolphin_noai_air_tests::noai_dolphins_restore_air_after_the_full_mob_tick lib daily resources
 sunrise-sim mobs::ai::dolphin_noai_air_tests::normal_dolphins_keep_their_underwater_countdown lib daily resources
 sunrise-sim mobs::ai::endermite_goal_tests::an_endermite_takes_the_hostile_goal_list lib daily resources
+sunrise-sim mobs::ai::invulnerable_target_tests::a_mob_that_cant_be_hurt_is_no_target lib daily resources
 sunrise-sim mobs::ai::forgiveness_tests::peaceful_drops_an_iron_golems_existing_player_target lib daily resources
 sunrise-sim mobs::ai::fox_screech_tests::a_fox_screeches_only_at_night_with_no_player_near lib daily resources
 sunrise-sim mobs::ai::freeze_tests::a_skeleton_never_freezes lib daily resources

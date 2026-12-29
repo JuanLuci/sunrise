@@ -953,7 +953,7 @@ fn attackable(
         Who::Mob(id) => {
             let Some(s) = w.seen(id) else { return false };
             s.alive
-                && !s.playing_dead
+                && s.seen_as_enemy()
                 && m.distance_sqr(base, s.position) <= range * range
                 && (!check_sight || m.sees(base, w, who))
         }

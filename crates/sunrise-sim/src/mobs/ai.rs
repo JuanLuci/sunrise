@@ -2036,6 +2036,9 @@ fn continue_ai_tail(
                         aquatic::no_ai_step(m, base, synced, w, events);
                     }
                     super::cube::no_ai_tick(m, base, synced.read(), w, events);
+                    if m.species() == Species::IronGolem {
+                        super::golem::iron_ai_step(m, base, synced.read(), w);
+                    }
                     if m.species() == Species::Shulker {
                         super::shulker::shell_tick(m, base, synced, w, events);
                     }
@@ -4002,6 +4005,9 @@ mod in_wall_tests;
 #[cfg(test)]
 #[path = "ai/tests/inside_walk_tests.rs"]
 mod inside_walk_tests;
+#[cfg(test)]
+#[path = "ai/tests/invulnerable_target_tests.rs"]
+mod invulnerable_target_tests;
 #[cfg(test)]
 #[path = "ai/tests/iron_golem_push_tests.rs"]
 mod iron_golem_push_tests;
