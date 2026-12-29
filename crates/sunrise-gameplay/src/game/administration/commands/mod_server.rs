@@ -258,7 +258,7 @@ impl crate::game::ServerGame<'_> {
                                 dest[2] + z - min[2],
                             ],
                             s,
-                            g.clone_block_payload(lp, (x, y, z)),
+                            g.block_entity_nbt(lp, [x, y, z]),
                         ));
                     }
                 }
@@ -281,14 +281,14 @@ impl crate::game::ServerGame<'_> {
                 .registry
                 .default_state("minecraft:barrier");
             let mut count = 0;
-            for (_, to, s, payload) in copies {
-                g.discard_clone_loot(lp, to);
+            for (_, to, s, data) in copies {
+                let cleared = g.clear_clone_destination(lp, to);
                 g.place_state(lp, to, s, strict, false)?;
                 // CloneCommands.clone counts a block only when Level.setBlock returned true.
                 if g.clone_writable(lp, to) && Some(s) != barrier {
                     count += 1;
                 }
-                g.apply_clone_payload(lp, to, payload);
+                g.load_clone_data(lp, to, data, cleared);
             }
             // LevelTicks.copyAreaFrom: the block ticks pending anywhere in the
             // source box go to the same offset in the destination, before the

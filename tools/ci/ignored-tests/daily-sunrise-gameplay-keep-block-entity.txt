@@ -1,5 +1,7 @@
 # Daily-lane tests (PACKAGE TEST TARGET daily REASON; exact sorted libtest identities, checked in CI).
 sunrise-gameplay game::server_side::keep_block_entity_tests::a_bulk_edit_decides_each_write_of_a_position_in_order lib daily resources
+sunrise-gameplay game::server_side::keep_block_entity_tests::a_clone_loads_into_the_block_entity_of_the_block_on_place_left lib daily resources
+sunrise-gameplay game::server_side::keep_block_entity_tests::a_clone_of_a_kept_container_has_the_new_blocks_type lib daily resources
 sunrise-gameplay game::server_side::keep_block_entity_tests::a_command_checks_a_kept_block_entity_after_on_place lib daily resources
 sunrise-gameplay game::server_side::keep_block_entity_tests::a_container_keeps_only_a_block_entity_of_its_own_type lib daily resources
 sunrise-gameplay game::server_side::keep_block_entity_tests::a_kept_container_is_saved_and_loaded_with_its_own_type lib daily resources

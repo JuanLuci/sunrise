@@ -1,7 +1,7 @@
 //! End-to-end checks for content-declared `keep_block_entity_from` across ageing, waxing,
 //! axe scraping, `/setblock`, lightning, non-opting content blocks, and vanilla copper groups;
 //! and for the block entity a new block keeps but is not valid for, or that its old block lacked,
-//! and for a kept one saved and loaded again.
+//! and for a kept one saved and loaded again, or cloned.
 use crate::game::{
     ServerGame,
     native_entity_refs::tests::{run_fresh_cases, with_game_at},
@@ -233,6 +233,9 @@ fn with_keep_be_game(label: &str, test: impl FnOnce(&mut ServerGame<'_>, &mut Se
 
 const AT: [i32; 3] = [4, 64, 4];
 const KEY: (i32, i32, i32) = (4, 64, 4);
+/// What `/clone` copies to [`AT`].
+const SOURCE: (i32, i32, i32) = (6, 64, 4);
+const CLONE: &str = "clone 6 64 4 6 64 4 4 64 4";
 /// The blocks on a 27-slot vanilla container's template, each with its block entity type.
 const CRATES: [(&str, &str); 3] = [
     ("keepbe:chest_crate", "minecraft:chest"),
@@ -246,9 +249,19 @@ fn state(game: &ServerGame<'_>, name: &str) -> BlockStateId {
 
 /// Puts `name` at [`AT`] with a block entity holding 7 diamonds: a mod's of `kind`, or vanilla's.
 fn seed(game: &ServerGame<'_>, lp: &mut ServerTurn, name: &str, kind: Option<&str>) {
+    seed_at(game, lp, KEY, name, kind);
+}
+
+fn seed_at(
+    game: &ServerGame<'_>,
+    lp: &mut ServerTurn,
+    pos: (i32, i32, i32),
+    name: &str,
+    kind: Option<&str>,
+) {
     let world = &mut lp.common.lv.world;
-    world.block_entities.remove(&KEY);
-    world.set(AT[0], AT[1], AT[2], state(game, name)).unwrap();
+    world.block_entities.remove(&pos);
+    world.set(pos.0, pos.1, pos.2, state(game, name)).unwrap();
     let mut items = vec![None; 27];
     items[0] = Some(ItemStack::new("minecraft:diamond", 7));
     let entity = match (kind, kind.and_then(ItemContainerKind::of_type)) {
@@ -262,7 +275,7 @@ fn seed(game: &ServerGame<'_>, lp: &mut ServerTurn, name: &str, kind: Option<&st
             },
         ))),
     };
-    world.block_entities.insert(KEY, entity);
+    world.block_entities.insert(pos, entity);
 }
 
 /// The type of the block entity at [`AT`], and the diamonds in its first slot.
@@ -1047,17 +1060,15 @@ fn a_mod_comparator_saves_and_loads_its_output() {
     });
 }
 
-/// Puts `keepbe:landing_crate` where `keepbe:barrel_crate` was just placed.
+/// Puts the block it names where `keepbe:barrel_crate` was just placed.
 #[derive(Clone)]
-struct Landing;
+struct Landing(&'static str);
 
 #[mod_api::sunrise_part]
 impl BlockPart for Landing {
     fn on_place(&self, level: &mut dyn LevelWriteHost, event: &mut OnPlaceEvent) {
         let p = event.pos;
-        let landing = level
-            .block_state_id("keepbe:landing_crate")
-            .expect("the landing crate");
+        let landing = level.block_state_id(self.0).expect("the landing crate");
         level.set_block([p.x, p.y, p.z], landing, BlockUpdateFlags::NEIGHBORS);
     }
 }
@@ -1082,7 +1093,8 @@ fn a_command_checks_a_kept_block_entity_after_on_place() {
     ) {
         return;
     }
-    let mods: mod_api::Mods = vec![ModEntry::new("landing", Box::new(Landing))].into();
+    let landing = Landing("keepbe:landing_crate");
+    let mods: mod_api::Mods = vec![ModEntry::new("landing", Box::new(landing))].into();
     sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
     mod_platform::testing::with_mods(mods, || {
         with_keep_be_game("on_place", |game, lp| {
@@ -1104,6 +1116,105 @@ fn a_command_checks_a_kept_block_entity_after_on_place() {
                 assert_eq!(dropped(lp), 0, "{command}");
             }
         });
+    });
+}
+
+/// `CloneCommands`: the cloned data is saved with the type of the block `onPlace` left there.
+#[test]
+#[ignore = "daily"]
+fn a_clone_loads_into_the_block_entity_of_the_block_on_place_left() {
+    if run_fresh_cases(
+        "game::server_side::keep_block_entity_tests::a_clone_loads_into_the_block_entity_of_the_block_on_place_left",
+        "SUNRISE_KEEP_BE_CLONE_ON_PLACE_CHILD",
+        &["clone_on_place"],
+    ) {
+        return;
+    }
+    let landing = Landing("keepbe:trapped_crate");
+    let mods: mod_api::Mods = vec![ModEntry::new("landing", Box::new(landing))].into();
+    sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
+    mod_platform::testing::with_mods(mods, || {
+        with_keep_be_game("clone_on_place", |game, lp| {
+            let (source, barrel) = ("keepbe:barrel_crate", "minecraft:barrel");
+            seed_at(game, lp, SOURCE, source, Some(barrel));
+            assert!(game.run_command(lp, "data merge block 6 64 4 {CustomName:\"Box\"}"));
+            let components = Tag::compound([(
+                "minecraft:custom_data",
+                Tag::compound([("mark", Tag::Int(3))]),
+            )]);
+            let world = &mut lp.common.lv.world;
+            let mut extras = world.block_entity_extras(SOURCE);
+            extras.source = Some(Tag::compound([
+                ("id", Tag::String(barrel.into())),
+                ("x", Tag::Int(SOURCE.0)),
+                ("y", Tag::Int(SOURCE.1)),
+                ("z", Tag::Int(SOURCE.2)),
+                ("components", components.clone()),
+            ]));
+            world.set_block_entity_extras(SOURCE, extras);
+
+            assert!(game.run_command(lp, CLONE));
+            let landed = state(game, "keepbe:trapped_crate");
+            let held = Some(("minecraft:trapped_chest".to_owned(), 7));
+            assert_eq!(lp.common.lv.world.block(4, 64, 4), landed);
+            assert_eq!(entity(lp), held, "cloned");
+            assert_eq!(dropped(lp), 0);
+
+            let saved = save_and_reload(game, lp);
+            assert_eq!(
+                saved.get("id"),
+                Some(&Tag::String("minecraft:trapped_chest".into()))
+            );
+            assert_eq!(saved.get("CustomName"), Some(&Tag::String("Box".into())));
+            assert_eq!(saved.get("components"), Some(&components));
+            assert_eq!(lp.common.lv.world.block(4, 64, 4), landed);
+            assert_eq!(entity(lp), held, "loaded");
+        });
+    });
+}
+
+/// `CloneCommands`: a kept block entity is cloned into one of the new block's own type.
+#[test]
+#[ignore = "daily"]
+fn a_clone_of_a_kept_container_has_the_new_blocks_type() {
+    if run_fresh_cases(
+        "game::server_side::keep_block_entity_tests::a_clone_of_a_kept_container_has_the_new_blocks_type",
+        "SUNRISE_KEEP_BE_CLONE_KEPT_CHILD",
+        &["clone_kept"],
+    ) {
+        return;
+    }
+    with_keep_be_game("clone_kept", |game, lp| {
+        let (block, own) = ("keepbe:mixed_crate", "minecraft:trapped_chest");
+        for (_, kind) in CRATES {
+            for (old, old_kind) in [
+                ("minecraft:air", None),
+                ("minecraft:barrel", Some("minecraft:barrel")),
+                (block, Some("minecraft:chest")),
+            ] {
+                let case = format!("{kind} under {block} over {old}");
+                seed_at(game, lp, SOURCE, block, Some(kind));
+                lp.common.lv.world.block_entities.remove(&KEY);
+                seed(game, lp, old, old_kind);
+                let before = generation(lp);
+                assert!(game.run_command(lp, CLONE), "{case}");
+                let held = Some((own.to_owned(), 7));
+                assert_eq!(entity(lp), held, "{case}");
+                assert_ne!(generation(lp), before, "{case}: a new block entity");
+                assert_eq!(dropped(lp), 0, "{case}");
+                let source = lp.common.lv.world.block_entities.get(&SOURCE).unwrap();
+                assert_eq!(source.id(), kind, "{case}: the source keeps its own");
+
+                let saved = save_and_reload(game, lp);
+                assert_eq!(saved.get("id"), Some(&Tag::String(own.into())), "{case}");
+                assert_eq!(
+                    lp.common.lv.world.block(4, 64, 4),
+                    state(game, block),
+                    "{case}"
+                );
+                assert_eq!(entity(lp), held, "{case}, loaded");
+            }
+        }
     });
 }
 

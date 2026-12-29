@@ -1374,11 +1374,7 @@ impl crate::game::ServerGame<'_> {
         let key = (pos[0], pos[1], pos[2]);
         let keeps = (self.common.res.behaviours()).keeps_block_entity(previous, state);
         if old != new && !keeps {
-            self.jukebox_removed(lp, pos);
-            lp.common.lv.world.block_entities.remove(&key);
-            lp.common.lv.world.block_names.remove(&key);
-            lp.common.lv.world.forget_block_entity_source(key);
-            lp.lv.hoppers.remove(&key);
+            self.drop_block_entity(lp, pos);
         }
         if strict {
             self.with_level(lp, |b, level, ticks| {
@@ -1422,6 +1418,15 @@ impl crate::game::ServerGame<'_> {
             lp.common.lv.world.block_entities.insert(key, entity);
         }
         Ok(true)
+    }
+    /// `UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS`: the block entity at `pos` goes and drops nothing.
+    fn drop_block_entity(&mut self, lp: &mut crate::game::server_side::ServerTurn, pos: [i32; 3]) {
+        let key = (pos[0], pos[1], pos[2]);
+        self.jukebox_removed(lp, pos);
+        lp.common.lv.world.block_entities.remove(&key);
+        lp.common.lv.world.block_names.remove(&key);
+        lp.common.lv.world.forget_block_entity_source(key);
+        lp.lv.hoppers.remove(&key);
     }
     /// `ServerLevel.updateNeighboursOnBlockSet` (`Behaviours::update_neighbours_on_block_set`) for the
     /// block now at `pos`, which replaced `old`.
