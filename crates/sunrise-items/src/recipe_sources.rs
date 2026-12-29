@@ -58,38 +58,17 @@ pub fn decode_type(recipe: &mut Value) -> std::result::Result<(), TypeRefusal> {
     Ok(())
 }
 
-/// `sources`, or its refusals as one error: for readers that only log.
-pub fn sources(root: &Path, overlay: &PackOverlay) -> Result<Vec<(String, Value)>> {
-    let (sources, refused) = sources_collecting(root, overlay)?;
-    if refused.is_empty() {
-        return Ok(sources);
-    }
-    let lines: Vec<_> = refused.into_iter().map(|(_, line)| line).collect();
-    Err(format!("recipes refused:\n  {}", lines.join("\n  ")).into())
+/// The whole id of every recipe that has a file, whatever becomes of it later: one that can't be made, that a
+/// `recipe_filter` takes out or whose load conditions don't hold is there all the same.
+pub fn ids(root: &Path, overlay: &PackOverlay) -> Result<std::collections::BTreeSet<String>> {
+    let files = files(root, overlay)?;
+    Ok(files.iter().map(|(name, _)| qualified(name)).collect())
 }
 
-/// The recipe files the tables are built from, each id once: vanilla's by
-/// bare name, then the content mods' as `<ns>:<name>`, the world's packs'
-/// over them (`overlay`), parsed, and only those whose load conditions
-/// hold. A server sends some of them to its clients (`recipe_content`).
-/// A malformed JSON file refuses the whole load; no partial set is returned.
-/// A file whose `type` is refused (`decode_type`) is left out and listed with
-/// its reason, by name, for the caller's one report of every failed recipe.
-pub fn sources_collecting(
-    root: &Path,
-    overlay: &PackOverlay,
-) -> Result<(Vec<(String, Value)>, Vec<(String, String)>)> {
-    // Vanilla's recipes by bare name, then content mods' as `<ns>:<name>`.
+/// The recipe files, each id once: vanilla's by bare name, then content mods' as `<ns>:<name>`, the world's
+/// packs' over them.
+fn files(root: &Path, overlay: &PackOverlay) -> Result<Vec<(String, Vec<u8>)>> {
     let mut sources: Vec<(String, Vec<u8>)> = Vec::new();
-    // Load conditions: `mod_loaded` asks which mods' data is
-    // in this root (`minecraft`, always, and the content mods').
-    // `mod_loaded` asks which mods are loaded, not which namespaces
-    // they own: a mod that also owns a namespace doesn't make that
-    // namespace another mod.
-    let inventory = sunrise_mod_package::enabled::EnabledMods::read(root)?;
-    let conditions = overlay
-        .conditions
-        .with_mod_inventory(inventory.server_ids());
     for file in &sunrise_world::json_folder::read(&root.join("data/minecraft/recipe"))?.files {
         if sunrise_world::json_folder::valid_resource_path("minecraft", &file.name) {
             sources.push((file.name.clone(), file.bytes()?.to_vec()));
@@ -130,6 +109,40 @@ pub fn sources_collecting(
             None => sources.push((name, bytes)),
         }
     }
+    Ok(sources)
+}
+
+/// `sources`, or its refusals as one error: for readers that only log.
+pub fn sources(root: &Path, overlay: &PackOverlay) -> Result<Vec<(String, Value)>> {
+    let (sources, refused) = sources_collecting(root, overlay)?;
+    if refused.is_empty() {
+        return Ok(sources);
+    }
+    let lines: Vec<_> = refused.into_iter().map(|(_, line)| line).collect();
+    Err(format!("recipes refused:\n  {}", lines.join("\n  ")).into())
+}
+
+/// The recipe files the tables are built from, each id once: vanilla's by
+/// bare name, then the content mods' as `<ns>:<name>`, the world's packs'
+/// over them (`overlay`), parsed, and only those whose load conditions
+/// hold. A server sends some of them to its clients (`recipe_content`).
+/// A malformed JSON file refuses the whole load; no partial set is returned.
+/// A file whose `type` is refused (`decode_type`) is left out and listed with
+/// its reason, by name, for the caller's one report of every failed recipe.
+pub fn sources_collecting(
+    root: &Path,
+    overlay: &PackOverlay,
+) -> Result<(Vec<(String, Value)>, Vec<(String, String)>)> {
+    let sources = files(root, overlay)?;
+    // Load conditions: `mod_loaded` asks which mods' data is
+    // in this root (`minecraft`, always, and the content mods').
+    // `mod_loaded` asks which mods are loaded, not which namespaces
+    // they own: a mod that also owns a namespace doesn't make that
+    // namespace another mod.
+    let inventory = sunrise_mod_package::enabled::EnabledMods::read(root)?;
+    let conditions = overlay
+        .conditions
+        .with_mod_inventory(inventory.server_ids());
     let filters = crate::recipe_filters::RecipeFilters::load(root, overlay);
     let mut parsed = Vec::with_capacity(sources.len());
     let mut errors = Vec::new();

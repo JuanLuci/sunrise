@@ -499,6 +499,55 @@ fn dedicated_world_open_publishes_crafting_item_tags() {
 }
 
 #[cfg(feature = "client")]
+/// The recipe book has neither a recipe without ingredients nor one a filter took out, but the
+/// advancements that name them are read, as the game opens such a world.
+#[test]
+#[ignore = "daily"]
+fn a_recipe_the_book_lacks_doesnt_keep_the_world_shut() {
+    let scratch = tempfile::tempdir().unwrap();
+    let world = scratch.path().join("world");
+    let pack = world.join("datapacks/test");
+    let put = |path: &str, text: &str| write(&pack.join(path), text);
+    put(
+        "pack.mcmeta",
+        r#"{"pack":{"description":"Recipe fixture"}}"#,
+    );
+    put(
+        "data/minecraft/tags/item/planks.json",
+        r#"{"replace":true,"values":[]}"#,
+    );
+    put(
+        "data/test/recipe_filter/no_smelting.json",
+        r#"{"filters":[{"type":"minecraft:smelting","remove":true}]}"#,
+    );
+    write(
+        &world.join("datapacks.json"),
+        r#"{"enabled":["file/test"],"disabled":[]}"#,
+    );
+    with_game(|game| {
+        game.with_turn(|game, lp| {
+            game.load_world(lp, request(&world)).unwrap();
+            for lacking in ["minecraft:stick", "minecraft:glass"] {
+                assert!(!game.stations().recipe_index.contains(lacking), "{lacking}");
+            }
+            assert!(game.run_command(lp, "reload"));
+            put(
+                "data/test/advancement/named.json",
+                r#"{"criteria":{"made":{"trigger":"crafter_recipe_crafted","conditions":{"recipes":"test:none"}}}}"#,
+            );
+            let refused = game
+                .reload_datapacks(lp, true, &game.level.enabled_features.clone())
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(
+                refused.contains("Unbound values in registry recipe: [test:none]"),
+                "{refused}"
+            );
+        });
+    });
+}
+
 #[test]
 #[ignore = "daily"]
 fn missing_original_at_reload_preserves_the_published_data_and_reports_its_owners() {

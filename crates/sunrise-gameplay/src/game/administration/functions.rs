@@ -1674,8 +1674,8 @@ impl crate::game::ServerGame<'_> {
                         &[self.pack_link(&name, true)],
                     ),
                 );
-                self.apply_pack_change(lp, &selected)?;
-                Ok(self.server.fns.0.enabled.len() as i32)
+                self.tell_refused_reload(lp, |game, lp| game.apply_pack_change(lp, &selected));
+                Ok(selected.len() as i32)
             }
             _ => {
                 let name = name.unwrap_or_default();
@@ -1704,8 +1704,8 @@ impl crate::game::ServerGame<'_> {
                         &[self.pack_link(&name, true)],
                     ),
                 );
-                self.apply_pack_change(lp, &selected)?;
-                Ok(self.server.fns.0.enabled.len() as i32)
+                self.tell_refused_reload(lp, |game, lp| game.apply_pack_change(lp, &selected));
+                Ok(selected.len() as i32)
             }
         }
     }
@@ -1764,6 +1764,17 @@ impl crate::game::ServerGame<'_> {
         self.apply_server_reload(lp, prepared, &self.common.level.enabled_features.clone());
         self.run_native_advancement_grants(lp);
         Ok(())
+    }
+
+    /// The command counts as done whatever its reload comes to: a refused one is only told.
+    pub(in crate::game) fn tell_refused_reload(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        reload: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> R<()>,
+    ) {
+        if let Err(error) = reload(self, lp) {
+            self.command_failure(lp, error.message);
+        }
     }
 
     /// The player reads that the reload failed; why is for the log.
