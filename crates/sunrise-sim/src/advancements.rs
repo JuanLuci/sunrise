@@ -517,37 +517,62 @@ impl Tree {
         tree.index_player_facts();
         tree
     }
-    /// The advancements that name a `#tag` of `loot_table` or `recipe` ids (a reward's `loot`,
-    /// `recipe_unlocked`/`recipe_crafted`'s `recipes`, `player_generates_container_loot`'s
-    /// `loot_tables`) that `bound(registry, full tag id)` denies. `HolderSetCodec.lookupTag`
-    /// fails an advancement with such a tag ("Missing tag"), like any other refused one.
-    pub fn unbound_tags(&self, bound: impl Fn(&str, &str) -> bool) -> Vec<String> {
+    /// What the advancements name of the `loot_table` and `recipe` registries (a reward's `loot`,
+    /// `recipe_unlocked`/`recipe_crafted`/`crafter_recipe_crafted`'s `recipes`, `player_generates_container_loot`'s
+    /// `loot_tables`) and is not there: a `#tag` that `tagged(registry, full id)` denies, for each
+    /// advancement that names it, then the ids that `known(registry, full id)` denies, for each
+    /// registry. Vanilla loads no data with either. A reward may name any recipe: it is only looked
+    /// up when it is given.
+    pub fn unbound(
+        &self,
+        tagged: impl Fn(&str, &str) -> bool,
+        known: impl Fn(&str, &str) -> bool,
+    ) -> Vec<String> {
         let mut refused = Vec::new();
-        let mut check = |advancement: &str, registry: &str, entry: Option<&str>| {
-            if let Some(tag) = entry.and_then(|s| s.strip_prefix('#'))
-                && !bound(registry, &full(tag))
-            {
-                refused.push(format!(
-                    "advancement {advancement}: Missing tag: '{}' in '{registry}'",
-                    full(tag)
-                ));
+        let mut unbound: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new(); // ORDER: by name, for the message
+        let mut check = |advancement: &str, registry: &'static str, entry: &str| match entry
+            .strip_prefix('#')
+        {
+            Some(tag) if !tagged(registry, &full(tag)) => refused.push(format!(
+                "advancement {advancement}: Missing tag: '{}' in '{registry}'",
+                full(tag)
+            )),
+            None if !known(registry, &full(entry)) => {
+                let ids = unbound.entry(registry).or_default();
+                ids.insert(full(entry).into_owned());
             }
+            _ => {}
         };
         for a in &self.list {
             for entry in &a.rewards.loot {
-                check(&a.id, "loot_table", Some(entry));
+                check(&a.id, "loot_table", entry);
             }
             // ORDER-FREE: Vec, not hash order
             for c in &a.criteria {
                 let (registry, key) = match c.trigger.as_str() {
-                    "minecraft:recipe_unlocked" | "minecraft:recipe_crafted" => {
-                        ("recipe", "recipes")
-                    }
+                    "minecraft:recipe_unlocked"
+                    | "minecraft:recipe_crafted"
+                    | "minecraft:crafter_recipe_crafted" => ("recipe", "recipes"),
                     "minecraft:player_generates_container_loot" => ("loot_table", "loot_tables"),
                     _ => continue,
                 };
-                check(&a.id, registry, c.conditions.read()[key].as_str());
+                match &c.conditions.read()[key] {
+                    Value::String(entry) => check(&a.id, registry, entry),
+                    Value::Array(entries) => {
+                        for entry in entries.iter().filter_map(Value::as_str) {
+                            check(&a.id, registry, entry);
+                        }
+                    }
+                    _ => {}
+                }
             }
+        }
+        for (registry, ids) in unbound {
+            let ids: Vec<_> = ids.into_iter().collect();
+            refused.push(format!(
+                "Unbound values in registry {registry}: [{}]",
+                ids.join(", ")
+            ));
         }
         refused
     }
@@ -4192,9 +4217,9 @@ mod tests {
     }
 
     /// A `#tag` in a reward's loot, a recipe trigger or the loot table trigger that is not bound
-    /// refuses the advancement (`HolderSetCodec.lookupTag`); a bound one and a plain id pass.
+    /// refuses the advancement (`HolderSetCodec.lookupTag`), and an id that is not there the load.
     #[test]
-    fn an_unbound_tag_in_loot_or_recipes_is_reported() {
+    fn an_unbound_tag_or_value_in_loot_or_recipes_is_reported() {
         let a = parse(
             "test:a",
             &serde_json::json!({"criteria": {
@@ -4202,20 +4227,27 @@ mod tests {
                 "crafted": {"trigger": "recipe_crafted", "conditions": {"recipes": "#kept"}},
                 "opened": {"trigger": "player_generates_container_loot",
                     "conditions": {"loot_tables": "#lost"}},
-                "plain": {"trigger": "recipe_unlocked", "conditions": {"recipes": "stick"}}
-            }, "rewards": {"loot": ["#minecraft:missing", "#kept", "test:table"]}}),
+                "plain": {"trigger": "recipe_unlocked", "conditions": {"recipes": "stick"}},
+                "listed": {"trigger": "recipe_crafted",
+                    "conditions": {"recipes": ["stick", "test:none"]}},
+                "by crafter": {"trigger": "crafter_recipe_crafted",
+                    "conditions": {"recipes": "test:nothing"}}
+            }, "rewards": {"loot": ["#minecraft:missing", "#kept", "test:table", "test:empty"],
+                "recipes": ["stick", "none"]}}),
         )
         .unwrap();
         let mut tree = Tree::default();
         tree.list.push(a);
-        let mut refused = tree.unbound_tags(|registry, tag| {
-            registry == "recipe" && tag == "minecraft:kept"
-                || registry == "loot_table" && tag == "minecraft:kept"
-        });
+        let mut refused = tree.unbound(
+            |_, tag| tag == "minecraft:kept",
+            |_, id| matches!(id, "minecraft:stick" | "test:table"),
+        );
         refused.sort();
         assert_eq!(
             refused,
             [
+                "Unbound values in registry loot_table: [test:empty]",
+                "Unbound values in registry recipe: [test:none, test:nothing]",
                 "advancement test:a: Missing tag: 'minecraft:gone' in 'recipe'",
                 "advancement test:a: Missing tag: 'minecraft:lost' in 'loot_table'",
                 "advancement test:a: Missing tag: 'minecraft:missing' in 'loot_table'",
