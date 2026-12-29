@@ -1246,7 +1246,7 @@ impl GameLevel<'_> {
     /// `LevelChunk.removeBlockEntity` alone, for a block entity kept from `old` that the block now
     /// at `pos` is not valid for (`BlockEntity.isValidBlockState`): no `preRemoveSideEffects`, so
     /// nothing it holds drops. Nothing happens when none is there.
-    pub fn discard_entity(&mut self, pos: BlockPos, old: BlockStateId) {
+    pub fn discard_entity(&mut self, pos: BlockPos, old: BlockStateId, new: BlockStateId) {
         let key = (pos.x, pos.y, pos.z);
         let entities = &self.world.block_entities;
         if entities.get(&key).is_none() && !entities.is_taken(&key) {
@@ -1255,10 +1255,10 @@ impl GameLevel<'_> {
             self.world.forget_block_entity_source(key);
             return;
         }
-        log::warn!(
-            "Sunrise: found a mismatched block entity at {key:?}, kept from {}",
-            self.facts.get(old).name
-        );
+        if let Some(state) = self.registry.state(new) {
+            let kind = entities.type_at(&key).unwrap_or("null");
+            log::warn!("{}", mismatch(pos, kind, state));
+        }
         let removal = RemovingBlockEntity::Resident {
             generation: entities.generation(&key),
             kind: removal::pre_remove(&self.facts.get(old).name),
@@ -1718,8 +1718,55 @@ impl GameLevel<'_> {
     }
 }
 
+/// The log's line for a block entity that its new block doesn't take.
+fn mismatch(pos: BlockPos, kind: &str, state: &sunrise_world::chunk::BlockState) -> String {
+    let mut shown = format!("Block{{{}}}", state.name);
+    let mut before = '[';
+    for (name, value) in state.properties.iter() {
+        shown.push(before);
+        shown.push_str(name);
+        shown.push('=');
+        shown.push_str(value);
+        before = ',';
+    }
+    if before == ',' {
+        shown.push(']');
+    }
+    let BlockPos { x, y, z } = pos;
+    format!(
+        "Found mismatched block entity @ BlockPos{{x={x}, y={y}, z={z}}}: type = {kind}, state = {shown}"
+    )
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_mismatched_block_entity_is_named_with_its_type_and_the_new_state() {
+        let state = |name: &str, properties: &[(&str, &str)]| {
+            let properties: std::collections::BTreeMap<String, String> = properties
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                .collect();
+            sunrise_world::chunk::BlockState {
+                name: name.into(),
+                properties: properties.into(),
+            }
+        };
+        let at = super::BlockPos {
+            x: 0,
+            y: 200,
+            z: -3,
+        };
+        let hopper = state("a:hopper", &[("facing", "down"), ("enabled", "true")]);
+        assert_eq!(
+            super::mismatch(at, "minecraft:chest", &hopper),
+            "Found mismatched block entity @ BlockPos{x=0, y=200, z=-3}: type = minecraft:chest, state = Block{a:hopper}[enabled=true,facing=down]"
+        );
+        assert!(
+            super::mismatch(at, "a:box", &state("a:vault", &[]))
+                .ends_with("state = Block{a:vault}")
+        );
+    }
     use super::*;
     use std::sync::Arc;
     use sunrise_level::chunk::{Chunk, ChunkExtras};

@@ -833,6 +833,17 @@ impl BlockEntities {
     pub fn taken_type(&self, pos: &Pos) -> Option<TakenType> {
         self.out.get(pos).map(|taken| taken.kind)
     }
+    /// The type of the block entity at `pos`, one taken out included; `None` where there is none or its type has no name.
+    pub fn type_at(&self, pos: &Pos) -> Option<&str> {
+        match (self.map.get(pos), self.taken_type(pos)) {
+            (Some(entity), _) => Some(entity.id()),
+            (None, Some(TakenType::Vanilla(id))) => Some(id),
+            (None, Some(TakenType::Mod(kind))) => {
+                kind.and_then(mod_api::__private::block_entity_type_name)
+            }
+            (None, None) => None,
+        }
+    }
     /// [`BlockEntity::fits`] of the block entity at `pos`, one taken out included.
     pub fn fits_at(&self, pos: &Pos, name: &str) -> bool {
         match (self.map.get(pos), self.taken_type(pos)) {
