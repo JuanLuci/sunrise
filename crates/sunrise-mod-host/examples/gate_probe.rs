@@ -1,0 +1,353 @@
+//! Throwaway: the game with one mod that registers one of each kind in code.
+#![allow(unused_imports)]
+pub mod features {
+    // ANCHOR: feature
+    use mod_api::{
+        BlockKey, BlockState, BlockUpdateFlags, DatapackField, DatapackFieldKind, DatapackValue,
+        FeatureContext, FeatureError, FeatureType, Hooks, Registrar, RegistrationContext,
+        StateConstraint, TagKey,
+    };
+
+    /// A pillar of logs on dirt or grass: `{"type": "mymod:pillar", "height": 4}`.
+    struct Pillar {
+        log: BlockKey,
+        dirt: TagKey,
+    }
+
+    impl FeatureType for Pillar {
+        fn place(
+            &self,
+            context: &mut dyn FeatureContext,
+            origin: [i32; 3],
+        ) -> Result<bool, FeatureError> {
+            // Decoded against the schema at load: present, an integer, 1 to 32.
+            let Some(DatapackValue::Int(height)) = context.config().get("height").cloned() else {
+                return Err(FeatureError::new(std::io::Error::other(
+                    "height was not decoded",
+                )));
+            };
+            let below = [origin[0], origin[1] - 1, origin[2]];
+            if context.block_in_tag(below, self.dirt) != Some(true) {
+                return Ok(false);
+            }
+            let state = BlockState::of(
+                context.metadata(),
+                self.log,
+                &[StateConstraint::new("axis", "y")],
+            )
+            .map_err(FeatureError::new)?;
+            let flags = BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS;
+            let mut placed = false;
+            for dy in 0..height as i32 {
+                let pos = [origin[0], origin[1] + dy, origin[2]];
+                if !context.ensure_can_write(pos)
+                    || !context
+                        .block(pos)
+                        .is_some_and(|block| context.is_air(block))
+                {
+                    // Outside the writable region or blocked: completed writes stay.
+                    return Ok(placed);
+                }
+                if !context.set_block(pos, state, flags) {
+                    return Ok(placed);
+                }
+                placed = true;
+            }
+            Ok(placed)
+        }
+    }
+
+    pub fn add(r: &mut dyn Registrar) {
+        let (log, dirt) = (r.block_key("minecraft:oak_log"), r.tag_key("minecraft:dirt"));
+        let config = vec![DatapackField::with_default("height", DatapackFieldKind::Int { min: 1, max: 32 }, DatapackValue::Int(4))];
+        r.register_feature_type("pillar", config, Pillar { log, dirt });
+    }
+}
+pub mod structures {
+    // ANCHOR: structure
+    use mod_api::{
+        BlockKey, BlockMetadata, BlockState, BoundingBox, Compound, FoundStructure,
+        GenerationContext, Hooks, PieceContext, Registrar, RegistrationContext, StateConstraint,
+        StructureError, StructurePiece, StructureType, Tag,
+    };
+    use std::sync::Arc;
+
+    const MATERIAL: &str = "minecraft:oak_log";
+    struct Tower {
+        material: BlockKey,
+    }
+    #[derive(Debug)]
+    struct Pillar {
+        min: [i32; 3],
+        max: [i32; 3],
+        state: BlockState,
+        axis: String,
+    }
+
+    impl StructureType for Tower {
+        fn find_generation_point(
+            &self,
+            context: &mut dyn GenerationContext,
+        ) -> Option<FoundStructure> {
+            let state = BlockState::of(
+                context.metadata(),
+                self.material,
+                &[StateConstraint::new("axis", "y")],
+            )
+            .ok()?;
+            let min = [
+                context.chunk().x * 16,
+                context.sea_level(),
+                context.chunk().z * 16,
+            ];
+            Some(FoundStructure {
+                position: min,
+                pool_pieces: Vec::new(),
+                pieces: vec![Arc::new(Pillar {
+                    min,
+                    max: [min[0], min[1] + 4, min[2]],
+                    state,
+                    axis: "y".into(),
+                })],
+            })
+        }
+        fn load_piece(
+            &self,
+            metadata: &dyn BlockMetadata,
+            tag: &Compound,
+        ) -> Result<Arc<dyn StructurePiece>, StructureError> {
+            let block = saved_text(tag, "block")?;
+            if metadata.name(self.material).map_err(StructureError::new)? != block {
+                return Err(StructureError::new(std::io::Error::other(
+                    "saved block does not match this pillar's material",
+                )));
+            }
+            let axis = saved_text(tag, "axis")?;
+            let state = BlockState::of(
+                metadata,
+                self.material,
+                &[StateConstraint::new("axis", &axis)],
+            )
+            .map_err(StructureError::new)?;
+            Ok(Arc::new(Pillar {
+                min: saved_position(tag, "min")?,
+                max: saved_position(tag, "max")?,
+                state,
+                axis,
+            }))
+        }
+    }
+    impl StructurePiece for Pillar {
+        fn bounding_box(&self) -> BoundingBox {
+            BoundingBox::new(self.min, self.max)
+        }
+        fn post_process(&self, context: &mut dyn PieceContext) -> Result<(), StructureError> {
+            for y in self.min[1]..=self.max[1] {
+                context.set_block([self.min[0], y, self.min[2]], self.state);
+            }
+            Ok(())
+        }
+        fn add_additional_save_data(&self, tag: &mut Compound) {
+            tag.insert("min".into(), Tag::IntArray(self.min.to_vec()));
+            tag.insert("max".into(), Tag::IntArray(self.max.to_vec()));
+            tag.insert("block".into(), Tag::String(MATERIAL.into()));
+            tag.insert("axis".into(), Tag::String(self.axis.as_str().into()));
+        }
+    }
+    fn saved_text(tag: &Compound, key: &str) -> Result<String, StructureError> {
+        match tag.get(&key.into()) {
+            Some(Tag::String(value)) => value.to_string().map_err(StructureError::new),
+            _ => Err(StructureError::new(std::io::Error::other(format!(
+                "missing or invalid saved {key}"
+            )))),
+        }
+    }
+    fn saved_position(tag: &Compound, key: &str) -> Result<[i32; 3], StructureError> {
+        match tag.get(&key.into()) {
+            Some(Tag::IntArray(values)) if values.len() == 3 => {
+                Ok([values[0], values[1], values[2]])
+            }
+            _ => Err(StructureError::new(std::io::Error::other(format!(
+                "missing or invalid saved {key}"
+            )))),
+        }
+    }
+    pub fn add(r: &mut dyn Registrar) {
+        let material = r.block_key(MATERIAL);
+        r.register_structure_type("tower", Tower { material });
+    }
+}
+pub mod terrain {
+    // ANCHOR: terrain
+    use mod_api::{
+        BlockKey, ChunkAccess, ChunkGenerator, DimensionSettings, Hooks, Registrar,
+        RegistrationContext,
+    };
+
+    struct Floor {
+        stone: BlockKey,
+    }
+    impl ChunkGenerator for Floor {
+        fn build_terrain(&self, chunk: &mut dyn ChunkAccess) {
+            let stone = chunk.state(self.stone);
+            let [x, z] = [chunk.pos().x * 16, chunk.pos().z * 16];
+            for dx in 0..16 {
+                for dz in 0..16 {
+                    chunk.set_block([x + dx, chunk.min_y(), z + dz], stone);
+                }
+            }
+        }
+    }
+    pub fn add(r: &mut dyn Registrar) {
+        let stone = r.block_key("minecraft:stone");
+        r.register_chunk_generator("floor", Floor { stone });
+        r.register_dimension("floor", DimensionSettings { generator: "mymod:floor".into(), clock: Some("mymod:dungeon".into()), ..Default::default() });
+    }
+}
+pub mod biome_source {
+    // ANCHOR: biome_source
+    use mod_api::{
+        BiomeKey, BiomeSource, DimensionSettings, Hooks, Registrar, RegistrationContext,
+    };
+
+    /// A random biome in each 5x5 square of quart cells (20 blocks wide).
+    struct Chaos;
+    impl BiomeSource for Chaos {
+        fn possible_biomes(&self) -> Vec<BiomeKey> {
+            vec![
+                BiomeKey::parse("minecraft:desert").unwrap(),
+                BiomeKey::parse("minecraft:jungle").unwrap(),
+                BiomeKey::parse("minecraft:snowy_plains").unwrap(),
+            ]
+        }
+        fn noise_biome(&self, [x, _, z]: [i32; 3], seed: i64) -> u16 {
+            let cell = (i64::from(x.div_euclid(5)) << 32) ^ i64::from(z.div_euclid(5)) ^ seed;
+            (cell.wrapping_mul(6364136223846793005) >> 48) as u16
+        }
+    }
+    pub fn add(r: &mut dyn Registrar) {
+        r.register_biome_source("chaos", Chaos);
+    }
+}
+pub mod providers {
+    // ANCHOR: provider
+    use mod_api::{
+        BlockKey, BlockState, BlockStateProvider, BlockStateProviderContext,
+        BlockStateProviderDecodeContext, BlockStateProviderType, FeatureError, Hooks, RandomSource,
+        Registrar, RegistrationContext, Tag,
+    };
+    use std::sync::Arc;
+
+    /// Places `above` at or over `threshold`, otherwise `below`:
+    /// `{"type": "mymod:altitude", "threshold": 64, "above": "minecraft:snow_block", "below": "minecraft:stone"}`.
+    #[derive(Debug)]
+    struct Altitude {
+        threshold: i32,
+        above: BlockState,
+        below: BlockState,
+    }
+    impl BlockStateProvider for Altitude {
+        fn get_state(
+            &self,
+            _: &mut dyn BlockStateProviderContext,
+            _: &mut dyn RandomSource,
+            pos: [i32; 3],
+        ) -> Result<Option<BlockState>, FeatureError> {
+            Ok(Some(if pos[1] >= self.threshold {
+                self.above
+            } else {
+                self.below
+            }))
+        }
+    }
+
+    struct AltitudeType {
+        snow: BlockKey,
+        stone: BlockKey,
+    }
+    impl BlockStateProviderType for AltitudeType {
+        fn decode(
+            &self,
+            context: &dyn BlockStateProviderDecodeContext,
+            config: &Tag,
+        ) -> Result<Arc<dyn BlockStateProvider>, FeatureError> {
+            let refuse = |path: &str, detail: String| {
+                FeatureError::new(std::io::Error::other(format!(
+                    "block state provider type mymod:altitude: {path}: {detail}"
+                )))
+            };
+            let threshold = match config.get("threshold") {
+                Some(Tag::Int(value)) => *value,
+                _ => return Err(refuse("threshold", "missing integer".into())),
+            };
+            let named = |path: &str, fallback: BlockKey| -> Result<BlockState, FeatureError> {
+                let Some(Tag::String(id)) = config.get(path) else {
+                    return Ok(context.state(fallback));
+                };
+                let id = id
+                    .to_string()
+                    .map_err(|_| refuse(path, "block id is not UTF-8".into()))?;
+                let block = context
+                    .block(&id)
+                    .ok_or_else(|| refuse(path, format!("undeclared block {id}")))?;
+                Ok(context.state(block))
+            };
+            Ok(Arc::new(Altitude {
+                threshold,
+                above: named("above", self.snow)?,
+                below: named("below", self.stone)?,
+            }))
+        }
+    }
+
+    pub fn add(r: &mut dyn Registrar) {
+        let (snow, stone) = (r.block_key("minecraft:snow_block"), r.block_key("minecraft:stone"));
+        r.register_block_state_provider_type("altitude", AltitudeType { snow, stone });
+        r.register_pool_element_type("held", Held);
+    }
+    /// Reads as whatever `element` is, then says it can't be used.
+    struct Held;
+    impl mod_api::PoolElementType for Held {
+        fn decode(&self, context: &dyn mod_api::ElementDecodeContext, config: &Tag) -> Result<Arc<dyn mod_api::PoolElement>, mod_api::StructureError> {
+            context.element(config.get("element").expect("element"))?;
+            Err(mod_api::StructureError::new(std::io::Error::other("mymod:held was asked for")))
+        }
+    }
+}
+
+use mod_api::__private::native::BuiltMod;
+use mod_api::{Block, Hooks, Item, ModEntry, Registrar, RegistrationContext, Side};
+#[derive(Default)]
+pub struct Probe;
+#[mod_api::sunrise_mod]
+impl Hooks for Probe {
+    fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
+        r.register_world_clock("dungeon");
+        features::add(r);
+        structures::add(r);
+        terrain::add(r);
+        biome_source::add(r);
+        providers::add(r);
+    }
+    fn blocks(&self, _: &RegistrationContext, event: &mut mod_api::BlocksEvent<'_>) {
+        event.register(Block::new("marble", "minecraft:stone")).unwrap();
+    }
+    fn items(&self, _: &RegistrationContext, event: &mut mod_api::ItemsEvent<'_>) {
+        event.register(Item::new("gem", "minecraft:stick")).unwrap();
+    }
+    fn data_pack_files(&self, _: &mut dyn mod_api::ServerHost, event: &mut mod_api::DataPackFilesEvent<'_>) {
+        event.files.push((
+            "worldgen/template_pool/mymod:more".into(),
+            br#"{"sunrise:add_to":"minecraft:village/plains/houses","elements":[]}"#.to_vec(),
+        ));
+    }
+}
+static BUILT: [BuiltMod; 1] = [BuiltMod { id: "mymod", version: "1", side: Side::Both }];
+fn main() {
+    let startup = sunrise_client::entry::prepare();
+    if std::env::var_os("PROBE_MOD").is_some_and(|value| value == "off") {
+        sunrise_mod_host::main_with(Vec::new(), &[], &[], startup);
+    } else {
+        sunrise_mod_host::main_with(vec![ModEntry::new("mymod", Box::<Probe>::default())], &BUILT, &[], startup);
+    }
+}
