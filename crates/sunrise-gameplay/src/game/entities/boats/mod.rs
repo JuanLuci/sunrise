@@ -1187,6 +1187,20 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
     ) {
+        let Some(at) = boat_row(lp, key).map(|(base, _)| base.position().components()) else {
+            return;
+        };
+        self.show_chest_boat_container(lp, key);
+        let ctx = self.player_context(lp, None);
+        self.post_game_event(lp, "minecraft:container_open", at, ctx);
+        self.anger_piglins(lp, true);
+    }
+    /// The chest boat's menu alone, without the boat's use.
+    pub(in crate::game) fn show_chest_boat_container(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
         let Some((base, b)) = boat_row(lp, key) else {
             return;
         };
@@ -1195,7 +1209,6 @@ impl crate::game::ServerGame<'_> {
             super::minecarts::CART_KEY_Y,
             base.id.get() as i32,
         );
-        let at = base.position().components();
         let items = b.items.clone();
         // `startOpen` shares one container, it does not reset it.
         if !lp.common.lv.world.block_entities.contains_key(&slot) {
@@ -1207,9 +1220,6 @@ impl crate::game::ServerGame<'_> {
         }
         lp.common.pl.container = Some(slot);
         self.server_set_acting_use(lp, false);
-        let ctx = self.player_context(lp, None);
-        self.post_game_event(lp, "minecraft:container_open", at, ctx);
-        self.anger_piglins(lp, true);
     }
     /// `AbstractChestBoat.openCustomInventoryScreen`: the inventory key while riding a chest boat opens its chest.
     pub(in crate::game::server_side) fn open_ridden_chest_boat(
