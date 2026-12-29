@@ -2833,7 +2833,12 @@ impl crate::game::ServerGame<'_> {
         write_restored_health(level, directory, lives, &health);
         write_restored_boat_loot(level, directory, lives, &boat_loot);
         let mut velocities = Vec::new();
-        for (key, kept) in journal.item_entities.drain() {
+        for (key, mut kept) in journal.item_entities.drain() {
+            if let Some(item) = kept.merged_away.take()
+                && level.store.base(key).is_some_and(|b| !b.is_removed())
+            {
+                level.bodies.items.insert(key, *item);
+            }
             if let Some(item) = level.bodies.items.get_mut(key) {
                 if let Some(velocity) = kept.velocity {
                     velocities.push((key, velocity));

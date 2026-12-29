@@ -736,6 +736,69 @@ fn a_traveller_arriving_inside_an_aborted_action_stays() {
     });
 }
 
+/// A teleported item joins the stack where it lands; an abort parts the two again.
+#[test]
+#[ignore = "daily"]
+fn a_teleport_merge_follows_its_transaction() {
+    const NAME: &str =
+        "game::server_side::transaction_entities_tests::a_teleport_merge_follows_its_transaction";
+    with_observer(NAME, |game, lp| {
+        // The stack that is emptied is the smaller one: the one that waits, then the one that moves.
+        for (waiting, moved) in [(2, 5), (5, 2)] {
+            let mut item = |count: u32| {
+                let nbt = format!(
+                    "{{Item:{{id:\"minecraft:coal\",count:{count}}},Age:{count}s,PickupDelay:{count}s}}"
+                );
+                let id = summon(game, lp, "minecraft:item", &nbt).unwrap();
+                game.entity(lp, id).unwrap()
+            };
+            let (waiting, moved) = (item(waiting), item(moved));
+            assert!(game.entity_teleport_to(lp, moved, [9.5, 70.0, 1.5], None));
+            let rows = |lp: &ServerTurn| {
+                [waiting, moved].map(|item| {
+                    let lv = &lp.common.lv;
+                    let row = body_by_id(&lv.store, &lv.bodies.items, item.id().get())?;
+                    Some((row.stack.count, row.age, row.pickup_delay))
+                })
+            };
+            let before = rows(lp);
+            let ids = [waiting, moved].map(|item| item.id().get());
+            for (id, mark) in ids.into_iter().zip([7, 8]) {
+                mark_key()
+                    .set(&mut at(game, lp), Holder::Entity(id), mark)
+                    .unwrap();
+            }
+            heard();
+            for commit in [false, true] {
+                game.storage_scope(lp, |game, lp, _| {
+                    assert!(game.entity_teleport_to(lp, moved, [1.5, 70.0, 1.5], None));
+                    let counts = rows(lp).map(|row| row.map(|row| row.0));
+                    assert_eq!(counts.iter().flatten().collect::<Vec<_>>(), [&7]);
+                    ((), commit)
+                });
+                if commit {
+                    assert_eq!(rows(lp).iter().flatten().count(), 1);
+                    game.native_leaves_flush(lp);
+                    assert_eq!(heard().left.len(), 1, "the emptied stack leaves once");
+                } else {
+                    assert_eq!(rows(lp), before);
+                    for (id, mark) in ids.into_iter().zip([7, 8]) {
+                        assert!(game.entity(lp, id).is_some());
+                        let kept =
+                            mark_key().get(&mut at(game, lp), Holder::Entity(id), Clone::clone);
+                        assert_eq!(kept, Ok(mark));
+                    }
+                    game.native_leaves_flush(lp);
+                    assert_eq!(heard(), Heard::default());
+                }
+            }
+            for item in [waiting, moved] {
+                game.entity_discard(lp, item);
+            }
+        }
+    });
+}
+
 #[test]
 #[ignore = "daily"]
 fn a_hook_teleport_into_another_level_follows_its_transaction() {
