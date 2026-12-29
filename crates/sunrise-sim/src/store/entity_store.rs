@@ -83,7 +83,7 @@ use crate::{
             TrackOutput, TrackedRow, TrackerMapUndo, TrackerUndo, TrackingView, ViewerCaps,
         },
     },
-    minecart_types::{MinecartType, minecart_type_by_key, template_spec},
+    minecart_types::{MinecartType, behavior_spec, minecart_type_by_key},
     turn_changes::{
         ChangeDomain, ChangeReason, ChangeSet, CheckedRevision, ConsumerId, RevisionStamp,
         Revisions, TurnChanges,
@@ -1125,15 +1125,9 @@ fn unregistered_layout_spec(body: Option<&FamilyBody>) -> &'static KindSpec {
     kind_spec(stand_in).expect("layout stand-in kinds are vanilla")
 }
 
-/// The spec whose layout carries `kind`'s synced slots; an unregistered kind borrows the vanilla kind laid out as its body's class.
+/// The spec whose layout carries `kind`'s synced slots: a mod type's is its template's, and one without a template borrows the vanilla kind laid out as its body's class.
 pub fn layout_kind_spec(kind: EntityTypeKey, body: Option<&FamilyBody>) -> &'static KindSpec {
-    kind_spec(kind).unwrap_or_else(|| {
-        if crate::projectiles::arrow_type_by_key(kind).is_some() {
-            kind_spec(vt::ARROW).expect("arrow is a vanilla kind")
-        } else {
-            template_spec(kind).unwrap_or_else(|| unregistered_layout_spec(body))
-        }
-    })
+    behavior_spec(kind).unwrap_or_else(|| unregistered_layout_spec(body))
 }
 
 /// The synced slot `index` of `kind`, resolved through `layout_kind_spec`.
@@ -1181,10 +1175,12 @@ pub enum FamilyBody {
 }
 
 impl FamilyBody {
+    /// The body of `kind`, a mod type's being its template's.
     pub fn for_kind(kind: EntityTypeKey) -> Self {
-        let Some(spec) = kind_spec(kind) else {
+        let Some(spec) = behavior_spec(kind) else {
             return Self::Empty(EmptyBody::new());
         };
+        let kind = spec.kind;
         let has = |class| spec.has_class(class);
         if has(ClassId::EnderDragon) {
             Self::Dragon(DragonBody::new())
@@ -1252,14 +1248,14 @@ impl FamilyBody {
         }
     }
 
-    /// The body of `kind`: its vanilla family, or for a kind with no generated spec the family its flags select.
+    /// The body of `kind`: its vanilla family, its template's for a mod type, or with neither the family its flags select.
     pub fn for_entity(kind: EntityTypeKey, is_mob: bool, is_thrown_projectile: bool) -> Self {
         if kind_spec(kind).is_some() {
             Self::for_kind(kind)
-        } else if crate::projectiles::arrow_type_by_key(kind).is_some() {
-            Self::for_kind(vt::ARROW)
         } else if let Some(cart) = minecart_type_by_key(kind) {
             Self::for_minecart(cart)
+        } else if behavior_spec(kind).is_some() {
+            Self::for_kind(kind)
         } else {
             Self::for_unregistered(is_mob, is_thrown_projectile)
         }
@@ -1857,7 +1853,7 @@ impl FamilyBody {
         )
     }
 
-    fn read_plain(&self, index: u8) -> Option<SyncedWireValue> {
+    pub(crate) fn read_plain(&self, index: u8) -> Option<SyncedWireValue> {
         family_extra!(self, b => b.read_plain(index),
             Self::Mob(b) => b.read_plain(index),
             Self::Dragon(b) => match index {
@@ -5538,16 +5534,10 @@ impl<'a> SyncedCols<'a> {
             if base.is_removed() {
                 return None;
             }
-            return Some(match kind_spec(base.kind) {
+            return Some(match behavior_spec(base.kind) {
                 Some(spec) => spec.has_class(class),
-                None if crate::projectiles::arrow_type_by_key(base.kind).is_some() => {
-                    kind_spec(vt::ARROW).is_some_and(|spec| spec.has_class(class))
-                }
-                None => match template_spec(base.kind) {
-                    Some(spec) => spec.has_class(class),
-                    None => class_lineage(unregistered_class(self.bodies.get(key)))
-                        .any(|spec| spec.id == class),
-                },
+                None => class_lineage(unregistered_class(self.bodies.get(key)))
+                    .any(|spec| spec.id == class),
             });
         }
         if let Some(body) = occupant.player_body() {

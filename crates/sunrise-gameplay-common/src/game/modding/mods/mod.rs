@@ -1432,6 +1432,7 @@ pub fn register_iterated_registries(
         mod_api::__private::resolved_entity_type_key,
     )
     .map_err(|errors| errors.join("\n"))?;
+    sunrise_sim::minecart_types::bind_template_specs(mod_api::__private::resolved_entity_type_key);
     if let Some(ids) = builtin.get("minecraft:game_event") {
         mod_api::__private::resolve_game_events(ids.names.iter().map(String::as_str))
             .map_err(|errors| errors.join("\n"))?;

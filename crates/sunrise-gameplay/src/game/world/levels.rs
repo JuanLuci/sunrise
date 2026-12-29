@@ -34,8 +34,8 @@ use sunrise_gameplay_common::hoppers::HopperState;
 use sunrise_level::spans::time as span;
 use sunrise_level::world::World;
 use sunrise_level::{block_entity_ticks::BlockEntityLevelTicks, chunk_streamer::ChunkStreamer};
+use sunrise_sim::minecart_types::behavior_spec;
 use sunrise_sim::store::{
-    classes_generated::kind_spec,
     entity_store::EntityStore,
     family::Family,
     key::EntityKey,
@@ -272,7 +272,7 @@ impl LevelRecord {
     ) -> bool {
         let lv = &self.common;
         lv.store.iter_live_bases().any(|(key, base)| {
-            kind_spec(base.kind)
+            behavior_spec(base.kind)
                 .is_some_and(|spec| matches!(spec.family, Family::Mob | Family::Dragon))
                 && lv.store.bounds(key).is_some_and(&mut obstructs)
         }) || lv

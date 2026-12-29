@@ -16,7 +16,7 @@ use sunrise_sim::lan::{PlayerBodies as _, PlayerKey};
 use sunrise_sim::minecart_types::behavior_spec;
 use sunrise_sim::store::{
     base::BaseFlags,
-    classes_generated::{ClassId, kind_spec},
+    classes_generated::ClassId,
     family::Family,
     key::EntityKey,
     occupant::ServerOccupant,
@@ -523,7 +523,7 @@ impl crate::game::ServerGame<'_> {
         let Some(bounds) = view.bounds(root_key) else {
             return;
         };
-        let Some(spec) = kind_spec(base.kind) else {
+        let Some(spec) = behavior_spec(base.kind) else {
             return;
         };
         let boat = is_boat_kind(base.kind);
