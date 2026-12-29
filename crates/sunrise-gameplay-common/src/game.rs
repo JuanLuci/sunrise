@@ -1475,12 +1475,14 @@ pub use condition_reload_state::PreparedWorldReload;
 
 impl WorldTables {
     /// The registries [`WorldTables::pack_tags`] holds.
-    pub const PACK_TAG_REGISTRIES: [&'static str; 8] = [
+    pub const PACK_TAG_REGISTRIES: [&'static str; 9] = [
         "worldgen/biome",
         "worldgen/structure",
         // The registries whose tags an item predicate names.
         "attribute",
         "jukebox_song",
+        // The effects a consumed item takes away.
+        "mob_effect",
         "potion",
         "trim_material",
         "trim_pattern",

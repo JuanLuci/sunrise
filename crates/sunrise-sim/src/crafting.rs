@@ -4409,7 +4409,7 @@ mod crafting_remainder_tests {
             generation: 1,
             resolved: false,
             pages: vec!["page".into()],
-            page_tags: Vec::new(),
+            ..Default::default()
         });
         let grid = [
             Some(book.clone()),
