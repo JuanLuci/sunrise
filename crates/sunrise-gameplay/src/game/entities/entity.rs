@@ -98,9 +98,9 @@ pub(in crate::game::server_side) trait ServerEntity: Entity {
         tag: Tag,
     ) -> Result<(), Tag>;
     /// Width and height of the box a portal sweep follows, or None for a kind
-    /// the game does not carry through portals (so far falling blocks; fishing
-    /// hooks are off the walk, and `FishingHook.canUsePortal` is false in
-    /// vanilla).
+    /// the game does not sweep for portals (a falling block does so in its own
+    /// tick; fishing hooks are off the walk, and `FishingHook.canUsePortal` is
+    /// false in vanilla).
     fn portal_size(&self) -> Option<(f32, f32)> {
         None
     }
@@ -109,15 +109,20 @@ pub(in crate::game::server_side) trait ServerEntity: Entity {
     fn sweeps_portals(&self) -> bool {
         self.portal_size().is_some()
     }
+    /// Whether a Nether or End portal carries it to another level; an End
+    /// gateway takes every kind in `portal_size`.
+    fn crosses_levels(&self) -> bool {
+        true
+    }
     /// `Entity.canUsePortal(false)` for a kind in `portal_size`. A kind that
     /// cannot stays tracked, so its cooldown and process run out.
     fn can_use_portal(
         &self,
-        _base: &EntityBase,
-        _lp: &crate::game::server_side::ServerTurn,
+        base: &EntityBase,
+        lp: &crate::game::server_side::ServerTurn,
         _game: &crate::game::ServerGame<'_>,
     ) -> bool {
-        true
+        !super::nether_portal::is_passenger(lp, base.id.get())
     }
     /// Whether movement applies portal block effects before Entity's base tick.
     fn portal_after_move(&self) -> bool {
@@ -3032,10 +3037,22 @@ impl ServerEntity for Projectile {
         }
         Ok(())
     }
-    /// Arrows and the thrown items and fireballs a chunk saves.
     fn portal_size(&self) -> Option<(f32, f32)> {
-        (super::nether_portal::is_arrow(self) || super::nether_portal::is_portal_projectile(self))
-            .then(|| super::nether_portal::projectile_box(self))
+        Some(super::nether_portal::projectile_box(self))
+    }
+    /// Arrows and the thrown items and fireballs a chunk saves.
+    fn crosses_levels(&self) -> bool {
+        super::nether_portal::is_arrow(self) || super::nether_portal::is_portal_projectile(self)
+    }
+    /// `ThrowableProjectile.canUsePortal` is always true.
+    fn can_use_portal(
+        &self,
+        base: &EntityBase,
+        lp: &crate::game::server_side::ServerTurn,
+        _game: &crate::game::ServerGame<'_>,
+    ) -> bool {
+        sunrise_sim::entity_nbt::throwable_kind(self.entity_type()).is_some()
+            || !super::nether_portal::is_passenger(lp, base.id.get())
     }
     fn portal_from(&self) -> Option<Vec3> {
         Some(self.previous)

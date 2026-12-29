@@ -407,17 +407,19 @@ impl crate::game::ServerGame<'_> {
         Ok(self.fall_crossing(lp, key, f, velocity, next, destination))
     }
 
-    /// `FallingBlockEntity.teleport`: only a crossing into or out of the End keeps the source's landing tick (`forceTickAfterTeleportToDuplicate`), run on a copy so the traveller stays whole for the arrival copy.
+    /// `FallingBlockEntity.teleport`: a block that stays in its level ends its tick in the air; only a crossing into or out of the End keeps the source's landing tick (`forceTickAfterTeleportToDuplicate`), run on a copy so the traveller stays whole for the arrival copy.
     fn fall_crossing(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
         f: &FallingBlock,
-        velocity: &Vec3,
+        velocity: &mut Vec3,
         next: Vec3,
         destination: Dim,
     ) -> FallStep {
-        if crosses_end(lp.common.lv.dim(), destination) {
+        if destination == lp.common.lv.dim() {
+            *velocity = sunrise_sim::entity_rules::scale_air_drag(*velocity);
+        } else if crosses_end(lp.common.lv.dim(), destination) {
             let (mut source, mut source_velocity) = (f.clone(), *velocity);
             let step = self.fall_landing(lp, &mut source, &mut source_velocity, next);
             if !matches!(step, FallStep::Falling) {
@@ -563,8 +565,8 @@ mod tests {
                 );
                 let body = resting_sand(sand, at);
                 let key = game.admit_new_falling(lp, base, ColdBase::new(), body.clone());
-                let velocity = Vec3::new(0.0, -0.5, 0.0);
-                let step = game.fall_crossing(lp, key, &body, &velocity, at, destination);
+                let mut velocity = Vec3::new(0.0, -0.5, 0.0);
+                let step = game.fall_crossing(lp, key, &body, &mut velocity, at, destination);
                 let placed = lp.common.lv.world.block(0, 65, 0) == sand;
                 let live = lp
                     .common

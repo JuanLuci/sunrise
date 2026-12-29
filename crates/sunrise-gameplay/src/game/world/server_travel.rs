@@ -568,7 +568,7 @@ impl crate::game::ServerGame<'_> {
         } else {
             None
         };
-        // EndGatewayBlock.getPortalDestination: none without its block entity.
+        // EndGatewayBlock.getPortalDestination: none without its block entity, or an exit outside the End.
         let gateway_ok = name != "end_gateway"
             || lp
                 .common
@@ -578,7 +578,8 @@ impl crate::game::ServerGame<'_> {
                 .get(&(pos[0], pos[1], pos[2]))
                 .is_some_and(|e| {
                     matches!(e, sunrise_level::containers::BlockEntity::EndGateway(_))
-                });
+                })
+                && self.gateway_job(lp, pos).is_some();
         if !gateway_ok {
             self.as_player(lp, conn, |g, lp| {
                 g.server_send_overlay_message(
@@ -855,7 +856,8 @@ impl crate::game::ServerGame<'_> {
             && let Some(g) = gateway
             && self.gateway_available(lp, g)
         {
-            let ready = self.guest_portal_cooldown(conn) == 0;
+            // A gateway that leads nowhere still cools down, and the player with it.
+            let ready = self.guest_portal_cooldown(conn) == 0 && self.gateway_job(lp, g).is_some();
             if ready {
                 let Some(player) = self
                     .server
@@ -1556,7 +1558,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `TheEndGatewayBlockEntity.getPortalPosition` and the teleport within
-    /// the End (keeping the player's motion and look): straight to an exact
+    /// the level (keeping the player's motion and look): straight to an exact
     /// exit, else once the destination has loaded around the player, who
     /// waits there (its exit is found among those blocks, or built).
     pub fn start_gateway_trip(
@@ -1579,7 +1581,9 @@ impl crate::game::ServerGame<'_> {
         ) else {
             return;
         };
-        let (job, destination) = self.gateway_job(lp, gateway);
+        let Some((job, destination)) = self.gateway_job(lp, gateway) else {
+            return;
+        };
         let at = [destination.x, destination.y, destination.z];
         // Relative.union(DELTA, ROTATION).
         if let Some(host) = self.server.lan.as_mut() {

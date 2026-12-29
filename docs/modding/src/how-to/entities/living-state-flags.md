@@ -147,10 +147,10 @@ others), a client, or a stale, parked or otherwise unavailable handle. The read 
 whose cooldown the level's portal walk owns: mobs, items, experience orbs, boats, minecarts, primed TNT, fireworks,
 tridents, arrows and the thrown items and fireballs a chunk saves. A positive value blocks portal entry on the next
 tick (and is refilled while the entity stands in a portal), and `0` lets it enter at once. A negative value, a
-client-side write and a stale handle are refused (`false`). The write also refuses a player, an acting guest, a
-falling block and an ender pearl by name: each keeps its cooldown in a store of its own (the player and guest portal
-states, the falling block's saved field, an End gateway traveller) that this write does not own, so a write can only
-reach them once that kind has its own owner decision.
+client-side write and a stale handle are refused (`false`). The write also refuses a player, an acting guest and a
+falling block by name: each keeps its cooldown in a store of its own (the player and guest portal states, the falling
+block's saved field) that this write does not own. It refuses an ender pearl too, whose cooldown only an End gateway
+sets.
 
 On the server, `EntityRef::tick_count(host)` reads the signed 32-bit `Entity.tickCount` for a player, mob, item entity, experience
 orb or minecart. A local player and the guest whose turn is running read their active `PlayerMotion`; a guest outside
