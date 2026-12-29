@@ -200,19 +200,29 @@ impl crate::game::CommonGame<'_> {
         entity: &BlockEntity,
         tag: &Tag,
     ) -> bool {
-        if matches!(entity, BlockEntity::Banner(_)) {
-            return false;
-        }
-        let name = block_entity_nbt::custom_name(tag);
-        if lp.lv.world.block_names.get(&key) == name.as_ref() {
-            return false;
-        }
-        match name {
-            Some(name) => lp.lv.world.block_names.insert(key, name),
-            None => lp.lv.world.block_names.remove(&key),
-        };
-        true
+        load_custom_name(&mut lp.lv.world, key, entity, tag)
     }
+}
+
+/// [`Game::load_block_name`] over the world alone.
+pub fn load_custom_name(
+    world: &mut sunrise_level::world::World,
+    key: (i32, i32, i32),
+    entity: &BlockEntity,
+    tag: &Tag,
+) -> bool {
+    if matches!(entity, BlockEntity::Banner(_)) {
+        return false;
+    }
+    let name = block_entity_nbt::custom_name(tag);
+    if world.block_names.get(&key) == name.as_ref() {
+        return false;
+    }
+    match name {
+        Some(name) => world.block_names.insert(key, name),
+        None => world.block_names.remove(&key),
+    };
+    true
 }
 
 pub trait BlockItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {

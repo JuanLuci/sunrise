@@ -1633,11 +1633,13 @@ impl LevelAccess for GameLevel<'_> {
             if previous_present && !previous_fits {
                 self.world.forget_block_entity_source(key);
             }
+            crate::game::block_items::load_custom_name(self.world, key, &entity, &tag);
             if matches!(entity, BlockEntity::Sculk(_)) || !previous_fits {
                 self.world.block_entities.replace(key, entity);
             } else {
                 self.world.block_entities.insert(key, entity);
             }
+            self.world.set_block_lock(key, &tag);
             self.notify_block_entity_load_additional(key);
             if needs_loot {
                 self.emit(LevelEvent::ContainerLootTable { pos, tag });
