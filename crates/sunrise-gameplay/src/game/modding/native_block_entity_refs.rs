@@ -1928,7 +1928,12 @@ mod tests {
                                     .world
                                     .block_entities
                                     .insert((x, y, z), BlockEntity::EndGateway(Default::default()));
-                                assert!(game.gateway_enter(lp, [x, y, z]));
+                                let gateway = BlockPos::new(x, y, z);
+                                let contact = sunrise_sim::end_gateway::GatewayContact {
+                                    gateway,
+                                    event: gateway,
+                                };
+                                assert!(game.gateway_enter(lp, contact));
                                 assert!(!game.gateway_available(lp, [x, y, z]));
                             }
                         }
