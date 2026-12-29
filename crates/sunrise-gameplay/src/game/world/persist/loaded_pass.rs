@@ -186,8 +186,41 @@ fn owner_at(
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn stage_entity_tree(&self, mut tag: Tag) -> Option<StagedEntityTree> {
-        self.retain_spawnable_entity_tree(&mut tag)
-            .then_some(StagedEntityTree(tag))
+        if !self.retain_spawnable_entity_tree(&mut tag) {
+            return None;
+        }
+        self.settle_entity_tree(&mut tag);
+        Some(StagedEntityTree(tag))
+    }
+
+    /// Leaves of the items of an entity and its passengers what vanilla reads, and logs the rest.
+    fn settle_entity_tree(&self, tag: &mut Tag) {
+        if let Some(kind) = sunrise_sim::entity_nbt::kind(tag) {
+            self.settle_entity_items(&kind, tag);
+        }
+        if let Tag::Compound(map) = tag
+            && let Some(Tag::List(riders)) = map.get_str_mut("Passengers")
+        {
+            for rider in riders {
+                self.settle_entity_tree(rider);
+            }
+        }
+    }
+
+    pub(in crate::game) fn settle_entity_items(&self, kind: &str, tag: &mut Tag) {
+        use sunrise_command::entity_fields::{Known, settle};
+        let living = kind == "minecraft:armor_stand" || self.res.mob_types().get(kind).is_some();
+        let known = Known {
+            registries: &self.common.ui.registries,
+            item: &|id| self.res.items().get(id).is_some(),
+        };
+        let errors = settle(kind, living, tag, &known);
+        if !errors.is_empty() {
+            log::warn!(
+                "Serialization errors:\n{}",
+                sunrise_command::block_fields::report(&errors, None)
+            );
+        }
     }
 
     /// Publish just this command, structure placement or spawner spawn (`origin`, which picks
