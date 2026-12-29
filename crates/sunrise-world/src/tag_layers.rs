@@ -121,6 +121,14 @@ impl TagLayers {
         self.0.iter().filter_map(|entry| entry.id.strip_prefix('#'))
     }
 
+    /// The registry entries the tag can't do without, in order.
+    pub fn required_entries(&self) -> impl Iterator<Item = &str> {
+        self.0
+            .iter()
+            .filter(|entry| entry.required && !entry.remove && !entry.id.starts_with('#'))
+            .map(|entry| entry.id.as_str())
+    }
+
     /// Bind one tag to registry IDs and already bound nested tags. A missing
     /// required addition fails the entire tag; missing optional entries and
     /// removals never do. Members retain their insertion order.
