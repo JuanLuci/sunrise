@@ -329,6 +329,7 @@ fn sync_block_entity_keeps_mod_entity_when_behaviours_keep_it() {
     ) {
         return;
     }
+    crate::test_log::install();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let mods: mod_api::Mods = vec![mod_api::ModEntry::new(
         "notice",
@@ -442,8 +443,15 @@ fn sync_block_entity_keeps_mod_entity_when_behaviours_keep_it() {
                 game.sync_block_entity(lp, pos, Some(stone), exposed);
                 assert_eq!(id(lp).as_deref(), Some("notice:counter"));
                 lp.common.lv.world.set(1, 64, 1, weathered).unwrap();
+                crate::test_log::clear();
                 game.sync_block_entity(lp, pos, Some(exposed), weathered);
                 assert_eq!(id(lp).as_deref(), Some("notice:silent"));
+                // The client's level says it as the server's does.
+                let logged = crate::test_log::records();
+                let told = logged.iter().filter(|(_, line)| {
+                    line.starts_with("Found mismatched block entity @ BlockPos{x=1, y=64, z=1}: type = notice:counter, state = Block{minecraft:weathered_copper_chest}[")
+                });
+                assert_eq!(told.count(), 1, "{logged:?}");
 
                 // A block that keeps the old one's gets its own when there was none.
                 lp.common.lv.world.block_entities.remove(&pos);
