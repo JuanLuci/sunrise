@@ -778,6 +778,45 @@ mod tests {
         });
     }
 
+    /// A template's hopper takes the cooldown it was saved with, over the one of the hopper before it.
+    #[test]
+    #[ignore = "daily"]
+    fn a_template_keeps_a_hoppers_cooldown() {
+        let root = crate::prepared_test_root::prepared_root(&[SERVER_INPUTS, WORLDGEN_INPUTS]);
+        with_game_at(root, |game| {
+            game.with_turn(|game, lp| {
+                prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
+                game.install_live_features();
+                let hopper = game.pack.assets.registry.default_state("minecraft:hopper");
+                for (x, cooldown) in [(2, 7), (5, 30)] {
+                    lp.common.lv.world.set(x, 2, 2, hopper.unwrap()).unwrap();
+                    let entity = BlockEntity::for_block("minecraft:hopper").unwrap();
+                    lp.common.lv.world.block_entities.insert((x, 2, 2), entity);
+                    let state =
+                        sunrise_gameplay_common::hoppers::HopperState::with_cooldown(cooldown);
+                    lp.lv.hoppers.insert((x, 2, 2), state);
+                }
+                let (origin, size) = ([2, 2, 2], [1, 1, 1]);
+                assert!(game.save_structure_area(
+                    lp,
+                    "test:kept",
+                    origin,
+                    size,
+                    true,
+                    "",
+                    false,
+                    false
+                ));
+                let entry = game.template_entry("test:kept").unwrap();
+                let (mirror, rotation) = (Mirror::None, Rotation::None);
+                let settings = load_settings(mirror, rotation, 1.0, 0, false);
+                let at = BlockPos::new(5, 2, 2);
+                assert!(game.place_template_entry(lp, &entry, at, settings, mirror, rotation));
+                assert_eq!(game.hopper_cooldown(lp, (5, 2, 2)), 7);
+            });
+        });
+    }
+
     /// A structure block saves under `generated/<ns>/structure/`, where the template reader looks.
     #[test]
     #[ignore = "daily"]

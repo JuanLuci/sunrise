@@ -4402,7 +4402,7 @@ impl crate::game::ClientGame<'_> {
                     kind: "note_custom_sound",
                     ..
                 } => {}
-                LevelEvent::ContainerLootTable { .. }
+                LevelEvent::ContainerLoaded { .. }
                 | LevelEvent::CreakingHeartRemoved { .. }
                 | LevelEvent::SculkShriekerRemoved { .. }
                 | LevelEvent::FallingBlock { .. }

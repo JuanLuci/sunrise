@@ -1297,8 +1297,16 @@ impl crate::game::ServerGame<'_> {
         for event in events {
             match event {
                 LevelEvent::LevelEvent { .. } => {}
-                LevelEvent::ContainerLootTable { pos, tag } => {
+                LevelEvent::ContainerLoaded { pos, tag } => {
                     let key = (pos.x, pos.y, pos.z);
+                    if self
+                        .common
+                        .data_block_name(&lp.common, [pos.x, pos.y, pos.z])
+                        == "minecraft:hopper"
+                    {
+                        let hopper = sunrise_gameplay_common::hoppers::HopperState::load(&tag);
+                        lp.lv.hoppers.insert(key, hopper);
+                    }
                     if let Some(mut entity) = lp.common.lv.world.block_entities.remove(&key) {
                         self.take_loot_table(lp, key, &tag, &mut entity);
                         lp.common.lv.world.block_entities.insert(key, entity);

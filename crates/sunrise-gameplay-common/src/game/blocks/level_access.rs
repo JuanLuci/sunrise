@@ -1628,8 +1628,9 @@ impl LevelAccess for GameLevel<'_> {
                 let state = self.world.block(pos.x, pos.y, pos.z);
                 self.apply_sign_defaults_for_missing_sides(state, sign, &tag);
             }
-            let needs_loot = sunrise_sim::save::randomizable_container(&entity, name)
-                && tag.get("LootTable").is_some();
+            let needs_server = *name == "minecraft:hopper"
+                || (sunrise_sim::save::randomizable_container(&entity, name)
+                    && tag.get("LootTable").is_some());
             if previous_present && !previous_fits {
                 self.world.forget_block_entity_source(key);
             }
@@ -1642,8 +1643,8 @@ impl LevelAccess for GameLevel<'_> {
             self.world.set_block_lock(key, &tag);
             self.world.set_block_components(key, &tag);
             self.notify_block_entity_load_additional(key);
-            if needs_loot {
-                self.emit(LevelEvent::ContainerLootTable { pos, tag });
+            if needs_server {
+                self.emit(LevelEvent::ContainerLoaded { pos, tag });
             }
         }
     }
