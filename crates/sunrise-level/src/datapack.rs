@@ -2505,7 +2505,8 @@ mod tests {
             std::fs::write(pack.join("pack.mcmeta"), meta).unwrap();
         }
         let packs =
-            discover_with_features(&root.path().join("world"), &root.path().join("resources"));
+            discover_with_features(&root.path().join("world"), &root.path().join("resources"))
+                .unwrap();
         assert_eq!(packs.len(), 3);
         assert!(safe_mode_selection(&packs, &[]).is_empty());
         assert_eq!(
