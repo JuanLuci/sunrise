@@ -259,7 +259,7 @@ pub fn settle(kind: &str, tag: &mut Tag, reg: &Registries) -> Vec<String> {
             Text => expected(name, "to contain value of type STRING", given, &mut errors),
             Ints if matches!(given, Tag::IntArray(_)) => continue,
             Ints => expected(name, "to contain value of type INT[]", given, &mut errors),
-            Stacks => stacks(name, given, reg, &mut errors),
+            Stacks => stacks(name, given, reg, true, &mut errors),
             LootTable => {
                 let read = codec(name, given, identifier_of(given), &mut errors);
                 rolls = read.is_some();
@@ -365,7 +365,7 @@ fn expected(name: &str, wanted: &str, given: &Tag, errors: &mut Vec<String>) -> 
     None
 }
 
-fn codec(name: &str, given: &Tag, read: Check, errors: &mut Vec<String>) -> Option<Tag> {
+pub(super) fn codec(name: &str, given: &Tag, read: Check, errors: &mut Vec<String>) -> Option<Tag> {
     let (value, error) = parts(read);
     if let Some(error) = error {
         let given = snbt(given);
@@ -376,13 +376,20 @@ fn codec(name: &str, given: &Tag, read: Check, errors: &mut Vec<String>) -> Opti
     value
 }
 
-fn stacks(name: &str, given: &Tag, reg: &Registries, errors: &mut Vec<String>) -> Option<Tag> {
+/// A list of stacks, with their slots in a container.
+pub(super) fn stacks(
+    name: &str,
+    given: &Tag,
+    reg: &Registries,
+    slot: bool,
+    errors: &mut Vec<String>,
+) -> Option<Tag> {
     let Tag::List(given) = given else {
         return expected(name, "to contain value of type LIST", given, errors);
     };
     let mut read = Vec::with_capacity(given.len());
     for (index, given) in given.iter().enumerate() {
-        let (value, error) = parts(stack(given, reg, true));
+        let (value, error) = parts(stack(given, reg, slot));
         read.extend(value);
         if let Some(error) = error {
             let given = snbt(given);
@@ -407,7 +414,7 @@ pub(super) fn item_id(t: &Tag, reg: &Registries) -> Check {
 }
 
 /// A stack, with its slot in a container's list: only a stack without a readable item is left out.
-fn stack(t: &Tag, reg: &Registries, slot: bool) -> Check {
+pub(super) fn stack(t: &Tag, reg: &Registries, slot: bool) -> Check {
     let Tag::Compound(map) = t else {
         return refuse(not_map(t));
     };
@@ -434,8 +441,14 @@ fn stack(t: &Tag, reg: &Registries, slot: bool) -> Check {
             whole = false;
         }
     }
+    let item = match read.get_str("id") {
+        Some(Tag::String(id)) => id.to_string_lossy(),
+        _ => String::new(),
+    };
+    // A mod can raise what an item stacks to.
+    let in_range = |n: i32| sunrise_world::item_defaults::stack_count_in_range(&item, n.into());
     let count = get(map, "count").map(|count| match numeric_int(count) {
-        Some(1..=99) => Ok(()),
+        Some(n) if in_range(n) => Ok(()),
         Some(n) => Err(format!("Value must be within range [1;99]: {n}")),
         None => Err("Not a number".to_owned()),
     });
@@ -444,7 +457,15 @@ fn stack(t: &Tag, reg: &Registries, slot: bool) -> Check {
         read.insert("count".into(), Tag::Int(1));
     }
     if let Some(given) = get(map, "components") {
-        let (components, error) = parts(entries(given, &|name, value| patch(name, value, reg)));
+        let (components, error) = parts(entries(given, &|name, value| match (
+            name.strip_prefix("minecraft:").unwrap_or(name),
+            value,
+        ) {
+            ("max_stack_size", Tag::Int(n)) if in_range(*n) => {
+                entry(name.to_owned(), Ok(value.clone()))
+            }
+            _ => patch(name, value, reg),
+        }));
         errors.extend(error);
         match components {
             Some(Tag::Compound(components)) if !components.is_empty() => {

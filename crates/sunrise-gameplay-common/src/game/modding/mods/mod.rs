@@ -845,6 +845,59 @@ pub struct ContentOverlay {
     pub announce: bool,
     /// The accepted content-only mods, each with its version, for the worlds saved to record.
     pub content_mods: Vec<sunrise_sim::save::level_mods::ModRecord>,
+    /// What a saved world keeps while these mods are away ([`kept_names`]).
+    pub kept_names: Vec<String>,
+}
+
+/// The ids and namespaces of `mods`, and those of `registered` that are in none of them by their
+/// full name: a mod may register a component in any namespace, which makes it no mod's. A file a
+/// mod brings for another doesn't count, nor do the `shipped` mods, which put nothing in a world.
+fn kept_names<'a>(
+    mods: &[sunrise_sim::mod_content::ContentMod],
+    shipped: &[&str],
+    registered: impl Iterator<Item = &'a str>,
+) -> Vec<String> {
+    let mods = mods.iter().filter(|m| !shipped.contains(&m.id.as_str()));
+    let mut names: Vec<String> = mods
+        .flat_map(|m| std::iter::once(&m.id).chain(&m.content.namespaces))
+        .cloned()
+        .collect();
+    let owned = |name: &str| {
+        name.split_once(':')
+            .is_some_and(|(space, _)| names.iter().any(|name| name == space))
+    };
+    let others: Vec<String> = registered
+        .filter(|name| !owned(name))
+        .map(str::to_owned)
+        .collect();
+    names.extend(others);
+    names.sort();
+    names.dedup();
+    names
+}
+
+#[cfg(test)]
+mod kept_names_tests {
+    #[test]
+    fn a_mods_names_are_its_own_and_not_those_it_brings_files_for() {
+        let mut content = sunrise_mod_package::Content::declared("shop");
+        content.namespaces = vec!["shop".into(), "things".into()];
+        let of = |id: &str, content| sunrise_sim::mod_content::ContentMod {
+            id: id.into(),
+            content,
+            jars: Vec::new(),
+        };
+        let mods = [
+            of("shop", content),
+            of("pad", sunrise_mod_package::Content::declared("pad")),
+        ];
+        let registered = ["things:a", "pad:b", "gone:c"];
+        assert_eq!(
+            super::kept_names(&mods, &["pad"], registered.into_iter()),
+            ["gone:c", "pad:b", "shop", "things"]
+        );
+        assert_eq!(super::kept_names(&[], &[], std::iter::empty()), [""; 0]);
+    }
 }
 
 /// A package's primary namespace is not an alias another layer can acquire.
@@ -1250,6 +1303,17 @@ pub(in crate::game) fn content_overlay_with_refusals(
             ));
         }
     }
+    let shipped: Vec<&str> = packages
+        .iter()
+        .map(|source| source.manifest)
+        .filter(|m| m.builtin && m.side == sunrise_mod_package::manifest::Side::Client)
+        .map(|m| m.id.as_str())
+        .collect();
+    let kept_names = kept_names(
+        &mods,
+        &shipped,
+        sunrise_protocol::item::custom::entries().map(|(_, name)| name),
+    );
     let cache = sunrise_level::logging::cache_dir();
     // Content admission and the live code-dispatch boundary jointly determine
     // what loaded. Namespaces and raw startup metadata cannot answer this.
@@ -1273,6 +1337,7 @@ pub(in crate::game) fn content_overlay_with_refusals(
         announced,
         announce,
         content_mods,
+        kept_names,
     })
 }
 
@@ -1388,6 +1453,7 @@ pub fn content_root_with(
     // What every level.dat saved from here on records, and what a world is checked against
     // before it opens (`level_mods`).
     sunrise_sim::save::level_mods::set_content_mods(Some(overlay.content_mods));
+    sunrise_sim::save::level_mods::set_namespaces(Some(overlay.kept_names));
     if overlay.root.prepared() != root {
         log::info!(
             "Sunrise: content from {} mod(s) in {}",

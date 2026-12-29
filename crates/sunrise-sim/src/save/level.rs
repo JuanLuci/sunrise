@@ -86,6 +86,9 @@ pub struct Level {
     pub enabled_features: FeatureFlagIds,
     /// The code mods (`fml.LoadingModList` beside `Data`), then the content mods (`sunrise.ContentModList`), the world was saved with; `None` without either list or when both are empty.
     pub saved_mods: Option<Vec<level_mods::ModRecord>>,
+    /// The namespaces, and single names, of the mods the world was saved with that aren't loaded
+    /// now, whose things the world still keeps ([`level_mods::away`]); sorted.
+    pub away_namespaces: Vec<String>,
     /// Game rule values by name without namespace (`keep_inventory`, ...).
     pub game_rules: BTreeMap<String, i32>,
     /// Definitions used by this world session.
@@ -172,6 +175,7 @@ impl Default for Level {
             data_packs: None,
             enabled_features: Default::default(),
             saved_mods: None,
+            away_namespaces: Vec::new(),
             game_rules: BTreeMap::new(),
             rule_registry: Default::default(),
             player_uuid: None,
@@ -351,6 +355,7 @@ impl Level {
             level.enabled_features = flags;
         }
         level.saved_mods = level_mods::saved(&root);
+        level.away_namespaces = level_mods::away(&root);
         if let Some(packs) = data.get("DataPacks") {
             let ids = |key| match packs.get(key) {
                 Some(Tag::List(ids)) => ids.iter().filter_map(|id| text(Some(id))).collect(),
@@ -1063,7 +1068,7 @@ impl Level {
         ] {
             put(&mut data, key, value);
         }
-        level_mods::write(&mut root);
+        level_mods::write(&mut root, &self.away_namespaces);
         if let Some(uuid) = uuid {
             put(&mut data, "singleplayer_uuid", uuid_tag(uuid));
         }

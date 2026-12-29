@@ -185,9 +185,81 @@ fn owner_at(
 }
 
 impl crate::game::ServerGame<'_> {
-    pub(in crate::game) fn stage_entity_tree(&self, mut tag: Tag) -> Option<StagedEntityTree> {
-        self.retain_spawnable_entity_tree(&mut tag)
-            .then_some(StagedEntityTree(tag))
+    pub(in crate::game) fn stage_entity_tree(&self, tag: Tag) -> Option<StagedEntityTree> {
+        self.stage_tree(tag, false)
+    }
+
+    /// `saved` for one from the world's files.
+    fn stage_tree(&self, mut tag: Tag, saved: bool) -> Option<StagedEntityTree> {
+        if !self.retain_spawnable_entity_tree(&mut tag) {
+            return None;
+        }
+        self.settle_entity_tree(&mut tag, saved);
+        Some(StagedEntityTree(tag))
+    }
+
+    /// Leaves of the items of an entity and its passengers what vanilla reads, and logs the rest.
+    fn settle_entity_tree(&self, tag: &mut Tag, saved: bool) {
+        if let Some(kind) = sunrise_sim::entity_nbt::kind(tag) {
+            // As in `retain_spawnable_entity_tree`: the record of a mod that isn't installed stays
+            // intact, with its passengers.
+            use sunrise_gameplay_common::game::general::{general_type_catalog, quarantined_kind};
+            if general_type_catalog().slot(&kind).is_none()
+                && quarantined_kind(&kind)
+                && self.res.mob_types().get(&kind).is_none()
+            {
+                return;
+            }
+            self.settle_entity_items(&kind, tag, &|_, _| saved);
+        }
+        if let Tag::Compound(map) = tag
+            && let Some(Tag::List(riders)) = map.get_str_mut("Passengers")
+        {
+            for rider in riders {
+                self.settle_entity_tree(rider, saved);
+            }
+        }
+    }
+
+    pub(in crate::game) fn names_an_absent_mod(&self, tag: &Tag) -> bool {
+        use sunrise_command::entity_fields::{Known, absent};
+        let known = Known {
+            registries: &self.common.ui.registries,
+            item: &|id| self.res.items().get(id).is_some(),
+            had: &|_, _| false,
+            away: &self.common.level.away_namespaces,
+        };
+        !known.away.is_empty() && absent(tag, &known)
+    }
+
+    /// `had` as in [`sunrise_command::entity_fields::Known`].
+    pub(in crate::game) fn settle_entity_items(
+        &self,
+        kind: &str,
+        tag: &mut Tag,
+        had: &dyn Fn(&str, &Tag) -> bool,
+    ) {
+        use sunrise_command::entity_fields::{Known, settle};
+        let living = kind == "minecraft:armor_stand" || self.res.mob_types().get(kind).is_some();
+        let known = Known {
+            registries: &self.common.ui.registries,
+            item: &|id| self.res.items().get(id).is_some(),
+            had,
+            away: &self.common.level.away_namespaces,
+        };
+        // A mod's type reads what the type it is made of reads.
+        let templates = sunrise_sim::lan::track::templates();
+        let kind = match templates.binary_search_by(|(id, _)| (*id).cmp(kind)) {
+            Ok(at) => templates[at].1,
+            Err(_) => kind,
+        };
+        let errors = settle(kind, living, tag, &known);
+        if !errors.is_empty() {
+            log::warn!(
+                "Serialization errors:\n{}",
+                sunrise_command::block_fields::report(&errors, None)
+            );
+        }
     }
 
     /// Publish just this command, structure placement or spawner spawn (`origin`, which picks
@@ -355,7 +427,7 @@ impl crate::game::ServerGame<'_> {
                     {
                         return entity_io::RootLoad::Opaque(tag);
                     }
-                    let Some(tree) = game.stage_entity_tree(tag) else {
+                    let Some(tree) = game.stage_tree(tag, true) else {
                         return entity_io::RootLoad::Dropped;
                     };
                     game.publish_entity_tree_outcome(lp, key, tree, reasons[idx], true)
@@ -402,7 +474,7 @@ impl crate::game::ServerGame<'_> {
         tag: Tag,
         reason: sunrise_level::world::EntityLoadReason,
     ) {
-        if let Some(tree) = self.stage_entity_tree(tag) {
+        if let Some(tree) = self.stage_tree(tag, true) {
             self.publish_entity_tree(lp, key, tree, reason, true);
         }
     }

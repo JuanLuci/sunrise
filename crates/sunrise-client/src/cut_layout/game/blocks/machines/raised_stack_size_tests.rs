@@ -27,6 +27,7 @@ const ABOVE: Pos = (8, 101, 8);
 /// Pushes east into [`BARREL`].
 const PUSHER: Pos = (10, 100, 8);
 const BARREL: Pos = (11, 100, 8);
+const CART: &str = "execute if entity @e[type=chest_minecart,nbt={Items:[{count:500}]}]";
 
 struct Raise;
 #[mod_api::__subscriptions]
@@ -191,6 +192,12 @@ fn a_raised_stack_survives_containers_and_a_world_reopen() {
             ] {
                 assert!(game.run_command(lp, &format!("setblock {x} {y} {z} {block}")));
             }
+            let cart = slot(0, SEEDS, 500);
+            assert!(game.run_command(
+                lp,
+                &format!("summon chest_minecart 12.5 105 12.5 {{NoGravity:1b,Items:[{cart}]}}")
+            ));
+            assert!(game.run_command(lp, CART));
             let start = game.level_data.game_time;
             for elapsed in 1..=9 {
                 game.level_data.game_time = start + elapsed;
@@ -210,6 +217,14 @@ fn a_raised_stack_survives_containers_and_a_world_reopen() {
             game.set_allow_commands(true);
             load_chunk(game, lp);
             assert_stored(lp);
+            // The entities of a chunk load after it.
+            let deadline = Instant::now() + Duration::from_secs(60);
+            while !game.run_command(lp, CART) {
+                assert!(Instant::now() < deadline, "no cart from the world's files");
+                lp.lv.streaming.wait(Duration::from_millis(5));
+                game.server_update_world(lp);
+                game.spawn_loaded_entities(lp);
+            }
         });
     });
 }
