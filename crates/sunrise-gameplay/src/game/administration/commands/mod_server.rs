@@ -974,7 +974,7 @@ impl crate::game::ServerGame<'_> {
                 Some(target) => self.target_name(lp, target),
                 // Spawned as a kind no command target stands for (primed
                 // TNT, falling blocks, projectiles): its type's name.
-                None if self.spawned_mark(lp) != before => data::summon_type_name(&kind),
+                None if self.spawned_mark(lp) != before => self.unlisted_name(&kind, &nbt),
                 None => return Err(err("commands.summon.failed", &[])),
             };
             self.feedback(lp, Text::translate("commands.summon.success", &[name]));
@@ -1100,7 +1100,7 @@ impl crate::game::ServerGame<'_> {
                         Some(target) => self.target_name(lp, target),
                         // Spawned as a kind no command target stands for
                         // (primed TNT, falling blocks, projectiles).
-                        None if self.spawned_mark(lp) != before => data::summon_type_name(&kind),
+                        None if self.spawned_mark(lp) != before => self.unlisted_name(&kind, "{}"),
                         None => return Err(err("commands.summon.failed", &[])),
                     };
                 }
@@ -1108,6 +1108,14 @@ impl crate::game::ServerGame<'_> {
         }
         self.feedback(lp, Text::translate("commands.summon.success", &[name]));
         Ok(1)
+    }
+    /// The name of a summoned entity no command target stands for.
+    fn unlisted_name(&self, kind: &str, nbt: &str) -> Text {
+        if kind != "minecraft:item" {
+            return data::summon_type_name(kind);
+        }
+        let read = sunrise_core::nbt::parse_snbt(nbt).ok();
+        self.empty_item_name(read.as_ref().and_then(|(tag, _)| tag.get("CustomName")))
     }
     pub(in crate::game::server_side) fn cmd_teleport(
         &mut self,

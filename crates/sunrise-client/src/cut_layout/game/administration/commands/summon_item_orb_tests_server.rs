@@ -196,7 +196,7 @@ pub(crate) fn run_summon_replies_with_the_custom_name_of_every_kind() {
 /// `readAdditionalSaveData` discards such an entity, so `addEntity` adds
 /// nothing; `tryAddFreshEntityWithPassengers` still answers true, so both
 /// summon forms report success. The entity id is taken all the same, and the
-/// name is `ItemStack.EMPTY.getItemName()`: an empty component.
+/// name is the empty stack's, "Air".
 #[test]
 #[ignore = "daily"]
 fn summon_item_succeeds_with_and_without_nbt_without_leaving_an_entity() {
@@ -223,7 +223,7 @@ fn summon_item_succeeds_with_and_without_nbt_without_leaving_an_entity() {
                     components,
                     vec![serde_json::json!({
                         "translate": "commands.summon.success",
-                        "with": [{ "text": "" }],
+                        "with": [{ "translate": "block.minecraft.air" }],
                     })],
                     "{command}"
                 );
