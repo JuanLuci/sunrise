@@ -755,6 +755,9 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         gateway: [i32; 3],
     ) -> Option<(GatewayJob, Vec3)> {
+        if &*self.block_name(lp, gateway) != "minecraft:end_gateway" {
+            return None;
+        }
         let job = GatewayJob::for_gateway(
             gateway,
             lp.common

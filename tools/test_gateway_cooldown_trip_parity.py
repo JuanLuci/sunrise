@@ -53,6 +53,15 @@ CASES += [(f'two gateways, next at {x}', 200, [AT % (3.0, 2.5, 'a', STILL), AT %
           for x in (2.5, 3.5, 3.0)]
 CASES += [('one in each gateway', 200, [AT % (2.5, 2.5, 'a', STILL), AT % (3.5, 2.5, 'b', STILL)], 50, {0: BOTH})]
 
+PIG = 'pig 2.5 200.2 2.5 {Tags:["%s"],NoGravity:1b,NoAI:1b}'
+ITEM = 'item 2.5 200.2 2.5 {Tags:["%s"],NoGravity:1b,Item:{id:"minecraft:coal"}}'
+# Gone before the entity's next tick, the gateway leads nowhere, but the portal cooldown has started: back again, it
+# waits. What replaced it in that time leads where the new one does.
+for thing in PIG, ITEM:
+    CASES += [(f'{thing.split()[0]}, {name}', 200, [thing % 'a'], 60, changes) for name, changes in (
+        ('gone', {1: AGAIN[0]}), ('gone a tick later', {2: AGAIN[0]}), ('gone and back', {1: AGAIN[0], 4: AGAIN[1]}),
+        ('replaced', {1: AGAIN}))]
+
 
 def program():
     ops = []
