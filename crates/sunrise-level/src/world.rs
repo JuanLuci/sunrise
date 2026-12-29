@@ -1522,15 +1522,18 @@ impl World {
     /// without, as the tag it was loaded or set with carries it (Sunrise's
     /// model holds no field for it).
     pub fn block_lock(&self, key: (i32, i32, i32)) -> Option<&sunrise_core::nbt::Tag> {
+        self.block_source(key)?.get("lock")
+    }
+    /// The tag the block entity at `key` was loaded or set with.
+    fn block_source(&self, key: (i32, i32, i32)) -> Option<&sunrise_core::nbt::Tag> {
         self.chunks
             .get(&(key.0 >> 4, key.2 >> 4))?
             .saved
             .as_ref()?
             .block_entity_sources
             .iter()
-            .find(|(p, _)| *p == key)?
-            .1
-            .get("lock")
+            .find(|(p, _)| *p == key)
+            .map(|(_, tag)| tag)
     }
     /// `LockCode.addToTag` for a tag a command gives a container (`setblock`,
     /// `data merge`): the tag it was set with keeps the lock, so `data get`
@@ -1545,6 +1548,40 @@ impl World {
         let lock = sunrise_game_data::block_entity_nbt::lock(tag)
             .filter(|_| lockable)
             .cloned();
+        self.keep_block_field(key, tag, "lock", lock);
+    }
+    /// `BlockEntity.setComponents` with those of `tag`, the block entity as it is saved, for the
+    /// types whose model holds none.
+    pub fn set_block_components(&mut self, key: (i32, i32, i32), tag: &sunrise_core::nbt::Tag) {
+        use crate::containers::BlockEntity;
+        use sunrise_core::nbt::Tag;
+        if matches!(
+            self.block_entities.get(&key),
+            None | Some(
+                BlockEntity::Banner(_) | BlockEntity::CopperGolemStatue(_) | BlockEntity::Mod(_)
+            )
+        ) {
+            return;
+        }
+        let components = |tag: &Tag| match tag.get("components") {
+            Some(Tag::Compound(map)) if !map.is_empty() => Some(Tag::Compound(map.clone())),
+            _ => None,
+        };
+        let given = components(tag);
+        if given.is_some() || self.block_source(key).and_then(components).is_some() {
+            self.keep_block_field(key, tag, "components", given);
+        }
+    }
+    /// Keeps `value` beside the block entity at `key` as `field` of its source, which is `tag`
+    /// when it has none, or drops the field.
+    fn keep_block_field(
+        &mut self,
+        key: (i32, i32, i32),
+        tag: &sunrise_core::nbt::Tag,
+        field: &str,
+        value: Option<sunrise_core::nbt::Tag>,
+    ) {
+        use sunrise_core::nbt::Tag;
         let mut tag = tag.clone();
         if let Tag::Compound(map) = &mut tag {
             map.remove_str("LootTable");
@@ -1558,12 +1595,12 @@ impl World {
             match at {
                 Some(i) => {
                     if let Tag::Compound(source) = &mut extras.block_entity_sources[i].1 {
-                        match lock {
-                            Some(lock) => {
-                                source.insert("lock".into(), lock);
+                        match value {
+                            Some(value) => {
+                                source.insert(field.into(), value);
                             }
                             None => {
-                                source.remove_str("lock");
+                                source.remove_str(field);
                             }
                         }
                     }
@@ -1571,7 +1608,7 @@ impl World {
                 // A container set at runtime has no source yet: the tag the
                 // command gave is the one it was set with, `id` and position
                 // included (the save checks the id before merging).
-                None if lock.is_some() => extras.block_entity_sources.push((key, tag.clone())),
+                None if value.is_some() => extras.block_entity_sources.push((key, tag.clone())),
                 None => {}
             }
         });
