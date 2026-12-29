@@ -571,9 +571,7 @@ impl Goal for OwnerHurtBy {
     }
     #[inline]
     fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        m.ai.target
-            .and_then(|t| cx.w.target_info(t))
-            .is_some_and(|t| t.alive)
+        m.target_info(cx.w).is_some_and(|t| t.alive)
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
@@ -633,9 +631,7 @@ impl Goal for OwnerHurt {
     }
     #[inline]
     fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        m.ai.target
-            .and_then(|t| cx.w.target_info(t))
-            .is_some_and(|t| t.alive)
+        m.target_info(cx.w).is_some_and(|t| t.alive)
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
@@ -674,7 +670,7 @@ fn wants_to_attack(m: &Mob, base: &EntityBase, w: &MobWorld, who: Who) -> bool {
         return false;
     };
     // `TargetingConditions.test` starts with `canBeSeenByAnyone`.
-    if !s.alive {
+    if !s.alive || !s.seen_as_enemy() {
         return false;
     }
     match s.species {
@@ -1825,7 +1821,7 @@ impl Goal for OcelotAttack {
     }
     #[inline]
     fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        let Some(t) = m.ai.target.and_then(|t| cx.w.target_info(t)) else {
+        let Some(t) = m.target_info(cx.w) else {
             return false;
         };
         t.alive

@@ -474,8 +474,10 @@ impl Mob {
             m.land_up_out_of_solid(w, p)
         })
     }
+    /// The target's facts, or none for one that no longer counts as an enemy (`asValidTarget`).
     pub fn target_info(&self, w: &MobWorld) -> Option<TargetInfo> {
-        self.ai.target.and_then(|t| w.target_info(t))
+        let target = w.target_info(self.ai.target?)?;
+        target.can_be_seen_as_enemy.then_some(target)
     }
     /// Sensing.hasLineOfSight (cached per tick in vanilla).
     pub fn sees(&mut self, base: &EntityBase, w: &MobWorld, who: Who) -> bool {

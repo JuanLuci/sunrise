@@ -2620,7 +2620,7 @@ fn sense_axolotl_attackables(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
             ),
             w.entity_tag_bit(&s.kind, crate::items::EntityTypeTags::AXOLOTL_HUNT_TARGETS),
             cooldown,
-            s.alive && !s.playing_dead,
+            s.alive && s.seen_as_enemy(),
         )
     });
     mem(m).nearest_attackable.set_opt(target);
@@ -2640,7 +2640,7 @@ fn axolotl_action(m: &mut Mob, cx: &mut Bx, action: AxolotlAction, until: &mut i
             if !cx
                 .w
                 .target_info(target)
-                .is_some_and(|t| t.alive && !t.creative)
+                .is_some_and(|t| t.alive && t.can_be_seen_as_enemy && !t.creative)
             {
                 return false;
             }
@@ -2664,11 +2664,7 @@ fn axolotl_action(m: &mut Mob, cx: &mut Bx, action: AxolotlAction, until: &mut i
                 .is_some_and(|t| cx.now - t > 200);
             let valid =
                 cx.w.target_info(target)
-                    .is_some_and(|t| t.alive && !t.creative)
-                    && match target {
-                        Who::Mob(id) => cx.w.seen(id).is_some_and(|s| !s.playing_dead),
-                        Who::Player => true,
-                    };
+                    .is_some_and(|t| t.alive && t.can_be_seen_as_enemy && !t.creative);
             if (tired || !valid)
                 && let super::TargetChange::Set(next) =
                     cx.w.change_target(m, cx.base, cx.synced.read(), true, None)
