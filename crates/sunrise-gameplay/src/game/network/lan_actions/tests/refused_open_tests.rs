@@ -41,9 +41,76 @@ fn a_locked_container_closes_the_window_that_was_open() {
                         guest.menu.as_ref().map(|menu| menu.window)
                     };
                     assert_eq!(game.lan_open_container(lp, 12, open), MenuOpen::Opened);
-                    assert!(window(game).is_some());
+                    let first = window(game).unwrap();
                     assert_eq!(game.lan_open_container(lp, 12, locked), MenuOpen::Refused);
                     assert_eq!(window(game), None);
+                    assert_eq!(game.lan_open_container(lp, 12, open), MenuOpen::Opened);
+                    assert_eq!(window(game), Some(first + 2), "the refused menu took an id");
+                })
+            });
+        },
+    );
+}
+
+#[test]
+#[ignore = "daily"]
+fn a_spectator_opens_every_block_with_a_menu_but_no_unrolled_chest() {
+    sunrise_gameplay_common::game::in_own_process(
+        concat!(
+            module_path!(),
+            "::a_spectator_opens_every_block_with_a_menu_but_no_unrolled_chest"
+        )
+        .split_once("::")
+        .unwrap()
+        .1,
+        || {
+            super::super::native_guest_turn_tests::with_guests(|game| {
+                game.with_turn(|game, lp| {
+                    let world = &mut lp.common.lv.world;
+                    world.chunks.insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                    let mut set = |x: i32, block: &str, half: Option<&str>| {
+                        let registry = &game.pack.assets.registry;
+                        let mut state = registry.default_state(block).unwrap();
+                        if let Some(half) = half {
+                            state = game.common.with_props(state, &[("type", half)]).unwrap();
+                        }
+                        world.set(x, 64, 2, state).unwrap();
+                    };
+                    set(1, "minecraft:crafting_table", None);
+                    set(2, "minecraft:anvil", None);
+                    set(3, "minecraft:enchanting_table", None);
+                    set(4, "minecraft:copper_chest", None);
+                    set(6, "minecraft:chest", Some("left"));
+                    set(7, "minecraft:chest", Some("right"));
+                    for x in [4, 6, 7] {
+                        let items = BlockEntity::Chest(vec![None; 27]);
+                        world.block_entities.insert((x, 64, 2), items);
+                    }
+
+                    game.spectator_open_menu(lp, [1, 64, 2]);
+                    assert_eq!(lp.pl.craft_table, Some([1, 64, 2]));
+                    for x in [2, 3] {
+                        lp.common.pl.station = None;
+                        game.spectator_open_menu(lp, [x, 64, 2]);
+                        assert!(lp.common.pl.station.is_some(), "{x}");
+                    }
+                    for x in [4, 6, 7] {
+                        lp.common.pl.container = None;
+                        game.spectator_open_menu(lp, [x, 64, 2]);
+                        assert!(lp.common.pl.container.is_some(), "{x}");
+                    }
+                    let loot = sunrise_level::chunk::PendingContainerLoot {
+                        table: Tag::String("minecraft:chests/igloo_chest".into()),
+                        seed: None,
+                    };
+                    lp.common.lv.world.with_chunk_extras((7, 64, 2), |extras| {
+                        extras.pending_loot.insert((7, 64, 2), loot);
+                    });
+                    for x in [6, 7] {
+                        lp.common.pl.container = None;
+                        game.spectator_open_menu(lp, [x, 64, 2]);
+                        assert_eq!(lp.common.pl.container, None, "{x}");
+                    }
                 })
             });
         },
