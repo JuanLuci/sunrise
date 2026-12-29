@@ -1553,28 +1553,33 @@ impl crate::game::ServerGame<'_> {
     /// `AbstractMinecartContainer.interact`: the menu opens over the cart's own slots, kept under a placeholder key until it closes.
     pub fn open_cart_container(&mut self, lp: &mut ServerTurn, key: EntityKey) {
         self.unpack_cart_loot(lp, key);
-        let (Some(id), Some(c)) = (
-            cart_id(lp, key),
-            lp.common.lv.bodies.carts.get(key).cloned(),
-        ) else {
+        let Some(kind) = lp.common.lv.bodies.carts.get(key).map(|c| c.kind) else {
             return;
         };
+        self.show_cart_container(lp, key);
+        if kind == CartKind::Chest {
+            let p = cart_position(lp, key);
+            let ctx = self.player_context(lp, None);
+            self.post_game_event(lp, "minecraft:container_open", [p.x, p.y, p.z], ctx);
+            self.anger_piglins(lp, true);
+        }
+    }
+    /// The cart's menu alone, without the cart's use.
+    pub(in crate::game) fn show_cart_container(&mut self, lp: &mut ServerTurn, key: EntityKey) {
+        let (Some(id), Some(c)) = (cart_id(lp, key), lp.common.lv.bodies.carts.get(key)) else {
+            return;
+        };
+        let items = c.items.clone();
         let container = (i32::MAX - 15, CART_KEY_Y, id as i32);
         if !lp.common.lv.world.block_entities.contains_key(&container) {
             lp.common
                 .lv
                 .world
                 .block_entities
-                .insert(container, BlockEntity::Chest(c.items.clone()));
+                .insert(container, BlockEntity::Chest(items));
         }
         lp.common.pl.container = Some(container);
         self.server_set_acting_use(lp, false);
-        if c.kind == CartKind::Chest {
-            let p = cart_position(lp, key);
-            let ctx = self.player_context(lp, None);
-            self.post_game_event(lp, "minecraft:container_open", [p.x, p.y, p.z], ctx);
-            self.anger_piglins(lp, true);
-        }
     }
     /// `OldMinecartBehavior.pushAndPickupEntities` for living entities in cart `key`'s box (0.2 wider on each side): an eligible mob boards a moving rideable cart; others get `Entity.push`.
     pub fn pickup_from_cart(&mut self, lp: &mut ServerTurn, key: EntityKey) {

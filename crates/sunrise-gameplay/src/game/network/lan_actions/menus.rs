@@ -626,7 +626,11 @@ impl crate::game::ServerGame<'_> {
                 .get(key)
                 .is_some_and(|boat| boat.chest)
         });
-        let spectator_pending = boat.is_some_and(|(_, id)| {
+        let cart_pending = vehicle
+            .and_then(|key| lp.common.lv.bodies.carts.get(key))
+            .is_some_and(|cart| cart.loot.is_some());
+        let pending = cart_pending || boat.is_some_and(|(_, id)| self.boat_loot_pending(lp, id));
+        let spectator_pending = pending && {
             let players = crate::game::server_side::players::ServerPlayersRef::new(
                 &self.server.players,
                 &lp.common.pl,
@@ -635,8 +639,7 @@ impl crate::game::ServerGame<'_> {
             host.hub
                 .guest(conn)
                 .is_some_and(|g| guest_spectator(g, &players))
-                && self.boat_loot_pending(lp, id)
-        });
+        };
         let denied = if spectator_pending {
             self.guest_close_before_menu(lp, conn);
             let Some(host) = self.server.lan.as_ref() else {
@@ -806,14 +809,17 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// `ServerPlayer.openMenu` closes the open window before it asks for the menu, so a
-    /// container that then refuses has closed it too.
+    /// `ServerPlayer.openMenu` closes the open window and counts a window id before it asks
+    /// for the menu, so a container that then refuses has done both.
     pub(in crate::game) fn guest_close_before_menu(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         conn: u32,
     ) {
         self.guest_replace_menu(lp, conn, true, |_, _lp| ());
+        if let Some(host) = self.server.lan.as_mut() {
+            let _ = (host.hub).update_guest(conn, |guest| guest.next_container_counter());
+        }
     }
 
     /// The message and the sound of a container whose lock kept the player out, after the

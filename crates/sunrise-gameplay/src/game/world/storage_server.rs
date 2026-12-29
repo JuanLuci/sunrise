@@ -43,9 +43,7 @@ impl ServerGame<'_> {
     /// `ContainerOpenersCounter`, which spectators never join
     /// (`ChestBlockEntity.startOpen`); the stat, the piglins' anger and the
     /// shulker box's room check are `useWithoutItem`'s, which is not called.
-    /// Only the block containers whose clicks the server takes back from a
-    /// spectator (`handleContainerClick`) open here: storage, the furnaces,
-    /// the brewing stand and the crafter.
+    /// `handleContainerClick` takes a spectator's clicks back.
     pub fn spectator_open_menu(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -62,12 +60,14 @@ impl ServerGame<'_> {
             .get(lp.common.lv.world.block(pos[0], pos[1], pos[2]))
             .name
             .clone();
+        if self.spectator_open_station(lp, pos, &name) {
+            return;
+        }
         let container = is_shulker_box(&name)
+            || is_chest_block(&name)
             || matches!(
                 name.trim_start_matches("minecraft:"),
-                "chest"
-                    | "trapped_chest"
-                    | "barrel"
+                "barrel"
                     | "hopper"
                     | "dispenser"
                     | "dropper"
@@ -82,16 +82,12 @@ impl ServerGame<'_> {
             return;
         }
         // BaseContainerBlockEntity.canOpen: a spectator opens no container that still
-        // has a loot table to unpack (it clears while it rolls, on first open).
+        // has a loot table to unpack (it clears while it rolls, on first open), nor a
+        // double chest of which either half has one.
         // ServerPlayer.openMenu sends the refused spectator a red action bar.
-        if lp
-            .common
-            .lv
-            .world
-            .chunks
-            .get(&(key.0 >> 4, key.2 >> 4))
-            .and_then(|c| c.saved.as_ref())
-            .is_some_and(|s| s.pending_loot.contains_key(&key))
+        let half = self.common.chest_other_half(&lp.common, key);
+        if self.block_loot_pending(lp, key)
+            || half.is_some_and(|half| self.block_loot_pending(lp, half))
         {
             if let Some(conn) = self.server.players.actor_conn() {
                 self.guest_close_before_menu(lp, conn);
@@ -114,6 +110,59 @@ impl ServerGame<'_> {
         lp.common.pl.container = Some(key);
         self.server.open_container_slots = Some((key, self.common.open_container_size(&lp.common)));
         self.server_set_acting_use(lp, false);
+    }
+    /// The crafting table, the workstations and a lectern with a book, for a spectator;
+    /// false for any other block.
+    fn spectator_open_station(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        name: &str,
+    ) -> bool {
+        match name {
+            "minecraft:crafting_table" => {
+                lp.common.pl.craft_size = 3;
+                lp.pl.craft_table = Some(pos);
+            }
+            "minecraft:lectern" => {
+                self.request_lectern_menu(lp, pos);
+                return true;
+            }
+            _ if !self.show_station(lp, pos, name) => return false,
+            // Station menus whose block has a block entity, not a container.
+            "minecraft:beacon" | "minecraft:enchanting_table" => {
+                let blocks = &mut lp.common.lv.world.block_entities;
+                blocks.get_or_insert_with(pos.into(), || {
+                    BlockEntity::for_block(name).unwrap_or(BlockEntity::Chest(Vec::new()))
+                });
+            }
+            _ => {}
+        }
+        self.server_set_acting_use(lp, false);
+        true
+    }
+    /// `Player.interactOn` for a spectator: an entity that provides a menu, a chest boat or a
+    /// container minecart, shows it. Nothing else of its use happens.
+    pub(in crate::game) fn spectator_open_vehicle(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: i32,
+    ) {
+        let Some(key) = u32::try_from(id)
+            .ok()
+            .and_then(|id| crate::game::commands::entity_key_of(&lp.common.lv.store, id))
+        else {
+            return;
+        };
+        let bodies = &lp.common.lv.bodies;
+        if bodies.boats.get(key).is_some_and(|boat| boat.chest) {
+            self.show_chest_boat_container(lp, key);
+        } else if bodies.carts.get(key).is_some_and(|cart| {
+            use sunrise_gameplay_common::game::minecarts::CartKind;
+            matches!(cart.kind, CartKind::Chest | CartKind::Hopper)
+        }) {
+            self.show_cart_container(lp, key);
+        }
     }
     /// `Container.stillValidBlockEntity`: the open block container closes once
     /// the player's eyes are out of reach of any of its blocks (a 4-block buffer).
