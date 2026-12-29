@@ -757,7 +757,18 @@ pub fn prepare_core(
         let names = (0..registry.len() as u32)
             .filter_map(|id| registry.state(sunrise_world::registry::BlockStateId(id)))
             .map(|state| state.name.as_str());
-        level_mods::set_block_namespaces(Some(level_mods::mod_namespaces(names)));
+        let blocks = level_mods::mod_namespaces(names);
+        // With those of the mods' items and data: what the world keeps while the mods are away.
+        let data = resolved.data_changes().list("data/");
+        let data = data
+            .iter()
+            .filter_map(|name| name.split('/').nth(1))
+            .map(|space| format!("{space}:"));
+        let used: Vec<String> = data.chain(blocks.iter().map(|b| format!("{b}:"))).collect();
+        let used = used.iter().chain(item_ids.keys()); // ORDER-FREE: sorted by mod_namespaces
+        let used = level_mods::mod_namespaces(used.map(String::as_str));
+        level_mods::set_namespaces(Some(used));
+        level_mods::set_block_namespaces(Some(blocks));
     }
     if let Some(folder) = launch_world {
         crate::game::world_preload::preload_launch_world(

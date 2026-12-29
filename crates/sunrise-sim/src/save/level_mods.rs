@@ -83,10 +83,11 @@ pub(super) fn list(mods: &[ModRecord]) -> Tag {
 /// of `fml` (left as it is while the loaded mods aren't known), and Sunrise's records into its
 /// `sunrise` compound. An empty loaded list, or empty content-mod and block-namespace records,
 /// writes no empty tag: a vanilla-only world stays without `fml` and `sunrise`.
-pub(super) fn write(data: &mut Tag) {
+pub(super) fn write(data: &mut Tag, away: &[String]) {
     if let Some(mods) = loaded() {
         write_list(data, &mods);
     }
+    write_namespaces(data, namespaces().as_deref(), away);
     write_sunrise(data);
 }
 
@@ -162,12 +163,30 @@ impl Level {
 pub const COMPOUND: &str = "sunrise";
 const CONTENT_MODS: &str = "ContentModList";
 const BLOCK_NAMESPACES: &str = "BlockNamespaces";
+const NAMESPACES: &str = "Namespaces";
+const AWAY_NAMESPACES: &str = "AwayNamespaces";
 const BUILD_COMMIT: &str = "LastSavedCommit";
 
 /// The content-only mods this process loaded, once startup said which.
 static CONTENT: RwLock<Option<Vec<ModRecord>>> = RwLock::new(None);
 /// The namespaces of the mod block states this process registers, once startup said which.
-static NAMESPACES: RwLock<Option<Vec<String>>> = RwLock::new(None);
+static REGISTERED: RwLock<Option<Vec<String>>> = RwLock::new(None);
+/// The namespaces of everything the mods add, once startup said which.
+static USED: RwLock<Option<Vec<String>>> = RwLock::new(None);
+
+/// The namespaces of the mods' blocks, items and data now; `minecraft` is left out. Returns the
+/// list it replaced, for a test to put back.
+pub fn set_namespaces(namespaces: Option<Vec<String>>) -> Option<Vec<String>> {
+    std::mem::replace(
+        &mut *USED.write().unwrap_or_else(|e| e.into_inner()),
+        namespaces,
+    )
+}
+
+/// The namespaces `set_namespaces` gave; `None` before it.
+fn namespaces() -> Option<Vec<String>> {
+    USED.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
 
 /// The content-only mods loaded now, each with its version (`""` when unknown): what every
 /// `level.dat` written from here on records. Returns the list it replaced, for a test to put back.
@@ -187,14 +206,14 @@ pub fn content_mods() -> Option<Vec<ModRecord>> {
 /// is left out. Returns the list it replaced, for a test to put back.
 pub fn set_block_namespaces(namespaces: Option<Vec<String>>) -> Option<Vec<String>> {
     std::mem::replace(
-        &mut *NAMESPACES.write().unwrap_or_else(|e| e.into_inner()),
+        &mut *REGISTERED.write().unwrap_or_else(|e| e.into_inner()),
         namespaces,
     )
 }
 
 /// The block namespaces `set_block_namespaces` gave; `None` before it.
 pub fn block_namespaces() -> Option<Vec<String>> {
-    NAMESPACES.read().unwrap_or_else(|e| e.into_inner()).clone()
+    REGISTERED.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// The sorted, distinct namespaces of `names` other than `minecraft`; a name without one is
@@ -265,6 +284,53 @@ pub fn sunrise_records(root: &Tag) -> SunriseRecords {
         block_namespaces,
         build_commit,
     }
+}
+
+/// Puts the namespaces the mods use now into `root`'s `sunrise` compound (left as they are
+/// before startup said them), and those `away`. An empty list is omitted, and so is the compound
+/// when nothing else is in it.
+fn write_namespaces(root: &mut Tag, namespaces: Option<&[String]>, away: &[String]) {
+    let mut compound = compound_or_empty(root.get(COMPOUND).cloned());
+    for (key, list) in [(NAMESPACES, namespaces), (AWAY_NAMESPACES, Some(away))] {
+        match list {
+            Some([]) => take(&mut compound, key),
+            Some(list) => {
+                let list = list.iter().map(|namespace| string(namespace));
+                put(&mut compound, key, Tag::List(list.collect()));
+            }
+            None => {}
+        }
+    }
+    if matches!(&compound, Tag::Compound(map) if map.is_empty()) {
+        take(root, COMPOUND);
+    } else {
+        put(root, COMPOUND, compound);
+    }
+}
+
+/// The namespaces of the mods the world of `root` was saved with that aren't loaded now, those
+/// that were away already at its last save among them. A mod's own id counts as one.
+pub(super) fn away(root: &Tag) -> Vec<String> {
+    away_from(root, &Loaded::now(), &namespaces().unwrap_or_default())
+}
+
+fn away_from(root: &Tag, loaded: &Loaded, now: &[String]) -> Vec<String> {
+    let list = |key| match root.get(COMPOUND).and_then(|own| own.get(key)) {
+        Some(Tag::List(names)) => names.iter().filter_map(|name| text(Some(name))).collect(),
+        _ => Vec::new(),
+    };
+    let mut away: Vec<String> = missing(root, loaded).into_iter().map(|m| m.id).collect();
+    away.extend(list(NAMESPACES));
+    away.extend(list(AWAY_NAMESPACES));
+    away.retain(|name| {
+        name != "minecraft"
+            && !loaded.has_mod(name)
+            && !loaded.namespaces.contains(name)
+            && !now.contains(name)
+    });
+    away.sort();
+    away.dedup();
+    away
 }
 
 /// Puts what this process loaded into `root`'s `sunrise` compound, keeping its other keys: the
@@ -585,6 +651,32 @@ mod tests {
                 .iter()
                 .all(|m| m.mod_id.is_empty() && m.current_version.is_none())
         );
+    }
+
+    /// A mod that is away stays known through every save without it, until it is back.
+    #[test]
+    fn a_world_remembers_the_namespaces_of_its_missing_mods() {
+        let own = |name: &str| vec![name.to_owned()];
+        let mut root = Tag::Compound(Default::default());
+        write_namespaces(&mut root, Some(&own("things")), &[]);
+        write_with(&mut root, Some(&[record("shop", "1.0.0")]), None, None);
+        let with_mod = Loaded {
+            content: vec![record("shop", "1.0.0")],
+            ..Loaded::default()
+        };
+        assert_eq!(away_from(&root, &with_mod, &own("things")), [""; 0]);
+        for _ in 0..3 {
+            let away = away_from(&root, &Loaded::default(), &[]);
+            assert_eq!(away, ["shop", "things"]);
+            write_namespaces(&mut root, Some(&[]), &away);
+            write_with(&mut root, Some(&[]), Some(&[]), Some("abc"));
+        }
+        assert_eq!(away_from(&root, &with_mod, &own("things")), [""; 0]);
+        // A world that never had a mod gets no compound.
+        let mut root = Tag::Compound(Default::default());
+        write_namespaces(&mut root, Some(&[]), &[]);
+        write_with(&mut root, Some(&[]), Some(&[]), Some("abc"));
+        assert!(root.get(COMPOUND).is_none());
     }
 
     /// The loaded mods replace the list the file had and the other `fml` keys stay; a write

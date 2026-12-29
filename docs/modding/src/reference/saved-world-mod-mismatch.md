@@ -10,6 +10,14 @@ saved (`sunrise.BlockNamespaces`) and the game commit that last saved it
 (`sunrise.LastSavedCommit`). Saves record only nonempty lists: an empty code, content or
 namespace list is omitted, and a commit marker alone does not create the `sunrise` compound.
 
+`sunrise.Namespaces` lists the namespaces of all the mods add: blocks, items and data. When a mod
+is gone, its id and its namespaces go to `sunrise.AwayNamespaces` and stay there until it is back.
+While a namespace is on that list, an item of an entity in the world's files that names something
+of it (the item itself, a component, an enchantment) stays as it is written, through any number of
+saves. Everything else is read as vanilla reads it, which drops what it doesn't know, and so is
+every item in a world that misses no mod. A `/data` write leaves such an item alone when it doesn't
+change it; a new one is read as vanilla does.
+
 ## When a saved mod is missing
 
 A saved mod that is no longer loaded, or a saved block namespace that nothing registers now,
