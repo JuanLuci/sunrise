@@ -44,7 +44,7 @@ BLOCKS = [
 ]
 # Writers that are not /data.
 OTHERS = ['/item replace block 4 200 4 container.0 with air', '/setblock 4 200 4 {bare}{{{none}}}', '/setblock 4 200 4 {block}{{{none}}} strict',
-          '/fill 4 200 4 4 200 4 {bare}{{{none}}}', '/execute store result {at} {path} int 1 run data get entity @s Pos[1] 0.05',
+          '/fill 4 200 4 4 200 4 {bare}{{{none}}}', '/fill 4 200 4 4 200 4 {block}{{{none}}} strict', '/execute store result {at} {path} int 1 run data get entity @s Pos[1] 0.05',
           '/loot replace {at} container.0 loot blocks/stone', '/loot insert 4 200 4 loot blocks/stone']
 EDITED = {'chest': ('Items:[]', 'Items[0].count'), 'jukebox[has_record=true]': ('', 'ticks_since_song_started'),
           'lectern[has_book=true]': (f'Book:{BOOK}', 'Page'), 'decorated_pot': ('', 'item.count'), 'barrel': ('Items:[]', 'Items[0].count'),
@@ -72,7 +72,7 @@ def play(block, data, line):
         ops += [{'op': 'tick', 'n': 1}, *read(label)]
     # What it says a second time, when nothing changes.
     ops += [*commands(label, line), {'op': 'tick', 'n': 3}, *read(label)]
-    return ops + commands(label, *(f'/setblock {x} {y} {z} air' for x, y, z in (*COMPARATORS, (4, 200, 4), (3, 200, 4), (4, 200, 3))), '/kill @e[type=item]')
+    return ops + commands(label, *(f'/setblock {x} {y} {z} air' for x, y, z in (*COMPARATORS, (4, 200, 4), (3, 200, 4), (4, 200, 3))), '/kill @e[type=item,distance=..20]')
 
 
 def cases():
@@ -105,7 +105,7 @@ def double():
                             '/setblock 5 200 4 comparator[facing=west]', '/setblock 5 200 5 comparator[facing=west]')
             for given in ([], commands(line, line)):
                 ops += [*given, {'op': 'tick', 'n': 4}, *commands(line, '/data get block 5 200 4 OutputSignal', '/data get block 5 200 5 OutputSignal')]
-            ops += commands(line, *(f'/setblock {at} air' for at in ('5 200 4', '5 200 5', '4 200 4', '4 200 5')), '/kill @e[type=item]')
+            ops += commands(line, *(f'/setblock {at} air' for at in ('5 200 4', '5 200 5', '4 200 4', '4 200 5')), '/kill @e[type=item,distance=..20]')
     return ops
 
 
@@ -115,20 +115,6 @@ def groups():
     return [('block comparator setup', setup), ('block comparator', cases()), ('block comparator others', others()), ('block comparator double', double())]
 
 
-last = ['']
-real = driver.compare
-
-
-def debug(v, r, comparison=None):
-    if not v['cmd'].startswith('/data get'):
-        last.append(v['cmd'])
-    found = real(v, r, comparison)
-    if found:
-        print('DBG', found, v['cmd'], last[-3:], r['messages'], flush=True)
-    return found
-
-
-driver.compare = debug
 driver.corpus_module.groups = groups
 if __name__ == '__main__':
     driver.main()

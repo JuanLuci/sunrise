@@ -145,13 +145,18 @@ fn new_data_of_a_block_wakes_the_comparator_beside_it() {
         for (block, full, empty) in [
             (
                 "barrel",
-                format!("merge block 8 200 8 {{Items:[{{Slot:0b,{stone}}}]}}"),
-                "remove block 8 200 8 Items",
+                format!("data merge block 8 200 8 {{Items:[{{Slot:0b,{stone}}}]}}"),
+                "data remove block 8 200 8 Items",
+            ),
+            (
+                "barrel",
+                format!("setblock 8 200 8 barrel{{Items:[{{Slot:0b,{stone}}}]}} strict"),
+                "fill 8 200 8 8 200 8 barrel{Items:[]} strict",
             ),
             (
                 "decorated_pot",
-                format!("merge block 8 200 8 {{item:{{{stone}}}}}"),
-                "remove block 8 200 8 item",
+                format!("data merge block 8 200 8 {{item:{{{stone}}}}}"),
+                "data remove block 8 200 8 item",
             ),
         ] {
             assert!(game.run_command(lp, &format!("setblock 8 200 8 {block}")));
@@ -164,12 +169,8 @@ fn new_data_of_a_block_wakes_the_comparator_beside_it() {
                 let ticks = &mut lp.common.lv.block_ticks.blocks;
                 ticks.clear_area(sunrise_core::ticks::TickArea::new(comparator, comparator));
                 let before = ticks.count();
-                assert!(game.run_command(lp, &format!("data {command}")));
-                assert_eq!(
-                    lp.common.lv.block_ticks.blocks.count(),
-                    before + 1,
-                    "{block}: {command}"
-                );
+                assert!(game.run_command(lp, command));
+                assert_eq!(lp.common.lv.block_ticks.blocks.count(), before + 1, "{block}: {command}");
                 game.with_level(lp, |b, level, ticks| {
                     b.scheduled_block_tick(level, ticks, comparator)
                 });
