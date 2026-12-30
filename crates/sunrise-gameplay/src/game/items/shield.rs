@@ -69,15 +69,15 @@ impl ServerGame<'_> {
         pierce: bool,
     ) -> Option<Blocking> {
         let component = self.player_blocking_component(lp)?;
-        let p = lp.common.pl.player.as_ref()?;
-        Some(self.blocking_inputs(
-            &component,
-            damage_type,
-            p.position,
-            lp.common.pl.yaw,
-            from,
-            pierce,
-        ))
+        // A hit gets a sleeper up before it meets the shield: it comes to where they stand
+        // and turn to.
+        let stands =
+            (lp.common.pl.sleeping).and_then(|head| self.bed_wake_pose(lp, head, lp.common.pl.yaw));
+        let (position, yaw) = match stands {
+            Some(stands) => stands,
+            None => (lp.common.pl.player.as_ref()?.position, lp.common.pl.yaw),
+        };
+        Some(self.blocking_inputs(&component, damage_type, position, yaw, from, pierce))
     }
     /// After a hurt with the shield raised: `hurtBlockingItem`, `onBlocked`
     /// and, for melee from a mob, `blockUsingItem`. `source` is the hit's.
