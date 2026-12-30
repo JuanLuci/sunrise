@@ -2177,6 +2177,64 @@ impl crate::game::ServerGame<'_> {
             self.server.sleep_seen.1 = 0;
         }
     }
+    /// Whether a monster's box reaches within 8 blocks sideways and 5 up or down of the
+    /// bottom centre of the bed's `head`, wherever the player stands. A dying one counts
+    /// until its body goes; a zombified piglin only while angry at the player. Monsters
+    /// are looked up by the section of their feet, so a giant's head alone does not count.
+    pub(in crate::game::server_side) fn monster_near_bed(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        head: [i32; 3],
+    ) -> bool {
+        use sunrise_sim::{
+            mobs,
+            store::{
+                family::Family,
+                occupant::ServerOccupant,
+                query::{FamilyTest, QueryControl, QueryHit, QueryRoute},
+            },
+        };
+        let [x, y, z] = head.map(f64::from);
+        let (x, z) = (x + 0.5, z + 0.5);
+        let around = Aabb::new(
+            Vec3::new(x - 8.0, y - 5.0, z - 8.0),
+            Vec3::new(x + 8.0, y + 5.0, z + 8.0),
+        );
+        let universal_anger = self
+            .common
+            .ui
+            .rules
+            .bool_at(sunrise_game_data::gamerules::vanilla::UNIVERSAL_ANGER);
+        let game_time = self.common.level_data.game_time;
+        let sleeper = self.server.players.actor_conn();
+        // Nothing can attack a player in peaceful, however angry it still is.
+        let peaceful = self.common.ui.difficulty == 0;
+        let mut found = false;
+        let test = &FamilyTest(Family::Mob);
+        let route = QueryRoute::Typed { test, max: 0 };
+        lp.common.lv.store.visit(around, route, |hit| {
+            let QueryHit::Occupant(ServerOccupant::Entity(key)) = hit else {
+                return QueryControl::Continue;
+            };
+            found = lp.common.lv.bodies.mobs.get(key).is_some_and(|m| {
+                mobs::ai::is_monster(m.species())
+                    && (m.species() != mobs::Species::ZombifiedPiglin
+                        || !peaceful && {
+                            let angry = mobs::anger_left(m.extra.anger_end, game_time) > 0;
+                            // The anger is at its target; without one nothing says at which player.
+                            let named = m.ai.target != Some(mobs::Who::Player)
+                                || self.selected_mob_player_conn(lp, key) == sleeper;
+                            mobs::neutral_anger::angry_at_player(m, named, universal_anger, angry)
+                        })
+            });
+            if found {
+                QueryControl::Stop
+            } else {
+                QueryControl::Continue
+            }
+        });
+        found
+    }
     /// ServerPlayer.startSleepInBed: in reach, not obstructed, night or thunder,
     /// and (outside creative) no monsters within 8 blocks; the bed becomes the
     /// respawn point either way.
@@ -2281,23 +2339,7 @@ impl crate::game::ServerGame<'_> {
             problem = Some("not_possible_now");
         }
         // Creative players skip the monster check (`!this.isCreative()`).
-        if problem.is_none()
-            && !lp.common.pl.creative
-            && lp.common.lv.bodies.mobs.iter().any(|(key, m)| {
-                // `Monster.class` entities that `isPreventingPlayerRest`: a zombified piglin only while angry.
-                let Some(at) = lp.common.lv.store.base(key).map(|base| base.position()) else {
-                    return false;
-                };
-                sunrise_sim::mobs::ai::is_monster(m.species())
-                    && (m.species() != sunrise_sim::mobs::Species::ZombifiedPiglin
-                        || (m.extra.anger > 0 && m.ai.target.is_some()))
-                    && sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
-                        .is_some_and(|s| s.alive())
-                    && (at.x - position.x).abs() < 8.0
-                    && (at.y - position.y).abs() < 5.0
-                    && (at.z - position.z).abs() < 8.0
-            })
-        {
+        if problem.is_none() && !lp.common.pl.creative && self.monster_near_bed(lp, head) {
             problem = Some("not_safe");
         }
         // NeoForge's CanPlayerSleepEvent: a mod may clear or replace the
