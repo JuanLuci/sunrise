@@ -23,12 +23,12 @@ ON_TOP = [
     'repeater', 'comparator', 'torch', 'lever[face=floor]', 'oak_button[face=floor]', 'flower_pot', 'cake', 'candle',
     'sea_pickle[waterlogged=false]', 'lantern', 'bell[attachment=floor]', 'oak_sign', 'white_banner',
     'glow_lichen[down=true]', 'amethyst_cluster[facing=up]', 'pointed_dripstone[vertical_direction=up]',
-    'tripwire', 'leaf_litter', 'scaffolding[distance=0,bottom=false]', 'turtle_egg',
+    'tripwire', 'leaf_litter', 'oak_door[half=lower]', 'twisting_vines', 'scaffolding[distance=0,bottom=false]', 'turtle_egg',
 ]
 UNDER = [
     'lantern[hanging=true]', 'glow_lichen[up=true]', 'hanging_roots', 'spore_blossom', 'lever[face=ceiling]',
     'oak_button[face=ceiling]', 'amethyst_cluster[facing=down]', 'bell[attachment=ceiling]', 'vine[up=true]',
-    'pointed_dripstone[vertical_direction=down]', 'pale_hanging_moss', 'oak_hanging_sign[attached=true]',
+    'pointed_dripstone[vertical_direction=down]', 'pale_hanging_moss', 'weeping_vines', 'oak_hanging_sign[attached=true]',
 ]
 BESIDE = [
     'ladder[facing={face}]', 'wall_torch[facing={face}]', 'lever[face=wall,facing={face}]',
