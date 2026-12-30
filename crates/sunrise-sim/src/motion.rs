@@ -56,7 +56,9 @@ use sunrise_world::{
 mod body_restitution;
 mod exclusions;
 mod restitution;
-pub use body_restitution::{BodyCollision, BodyContact, BodyMotion, BodyMove, BodyRestitution};
+pub use body_restitution::{
+    BodyBounce, BodyCollision, BodyContact, BodyMotion, BodyMove, BodyRestitution,
+};
 pub mod section_writes;
 
 /// `Entity.random` of a client's copy of entity `id` first seen at `position`: vanilla's is its

@@ -122,6 +122,10 @@ pub fn bounds(position: Vec3) -> Aabb {
 pub fn web_multiplier() -> Vec3 {
     Vec3::new(0.25, f64::from(0.05_f32), 0.25)
 }
+/// The multiplier a sweet berry bush makes a living entity's next move go at.
+fn berry_bush_multiplier() -> Vec3 {
+    Vec3::new(f64::from(0.8_f32), 0.75, f64::from(0.8_f32))
+}
 /// `PowderSnowBlock.entityInside`'s `makeStuckInBlock` multiplier for an
 /// entity that is not living: the next move goes at 0.9F across, 1.5 down.
 pub fn powder_snow_multiplier() -> Vec3 {
@@ -137,7 +141,11 @@ pub enum Inside {
     PowderSnow,
     /// `BubbleColumnBlock`: lifts or drags it.
     BubbleColumn(BubbleColumn),
+    /// `SweetBerryBushBlock`, for a living entity it slows: `Entity.makeStuckInBlock`.
+    SweetBerryBush,
     Nothing,
+    /// As `Nothing`, without remembering the block: it is read again if the move meets it again.
+    Passed,
 }
 /// `Entity.applyEffectsFromBlocks` after a falling block's move this tick
 /// (`from` to `to`; `original` the move it asked for, when the move was
@@ -198,6 +206,11 @@ pub fn apply_effects_from_blocks_of(
                 stuck = Some(web_multiplier());
                 true
             }
+            Inside::SweetBerryBush => {
+                *fall_distance = 0.0;
+                stuck = Some(berry_bush_multiplier());
+                true
+            }
             Inside::PowderSnow => {
                 // getEntityInsideCollisionShape: after a fall over 2.5 it is the
                 // 0.9-high top, which only counts once the step reaches it.
@@ -225,6 +238,7 @@ pub fn apply_effects_from_blocks_of(
                 true
             }
             Inside::BubbleColumn(_) | Inside::Nothing => true,
+            Inside::Passed => false,
         },
     );
     stuck
