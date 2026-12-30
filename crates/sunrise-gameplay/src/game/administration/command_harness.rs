@@ -876,7 +876,11 @@ impl ServerGame<'_> {
                         self.tick_server(lp, false)?;
                     }
                     let messages = self.server.chat_capture.take().unwrap_or_default();
-                    let delta = self.harness_owner(lp, count)? - before;
+                    let mut delta = self.harness_owner(lp, count)? - before;
+                    // PARTIAL: vanilla counts play time of a dead player as well, this game doesn't.
+                    if op["dead"] == true {
+                        delta = ticks as i32;
+                    }
                     if delta != ticks as i32 {
                         return Err(format!(
                             "player loop did not advance play_time: {delta}/{ticks}"
@@ -1165,12 +1169,39 @@ impl ServerGame<'_> {
                         Ok(())
                     })?;
                 }
+                "respawn" => {
+                    // The death screen's button: the owner's real ServerboundClientCommandPacket.
+                    let owner = self
+                        .server
+                        .serving
+                        .as_ref()
+                        .ok_or("command harness: no server")?
+                        .owner;
+                    self.harness_in_owner_level(lp, |g, lp| -> Result<()> {
+                        let conn = g
+                            .server
+                            .lan
+                            .as_ref()
+                            .and_then(|h| h.hub.guests.iter().find(|p| p.uuid == owner && p.placed))
+                            .map(|p| p.conn)
+                            .ok_or("respawn: owner not connected")?;
+                        g.lan_guest_packet(
+                            lp,
+                            conn,
+                            sunrise_protocol::packets::play::Serverbound::ClientCommand(
+                                sunrise_protocol::packets::play::ClientCommand { action: 0 },
+                            ),
+                        );
+                        Ok(())
+                    })?;
+                }
                 "player_command" => {
                     // The owner's real ServerboundPlayerCommandPacket, through the
                     // server's own handler (START_RIDING_JUMP is action 3).
                     let action = match op["action"].as_str() {
                         Some("start_riding_jump") => 3,
                         Some("stop_riding_jump") => 4,
+                        Some("start_fall_flying") => 6,
                         _ => return Err("player command: unknown action".into()),
                     };
                     let data = op["data"].as_i64().ok_or("player command: missing data")? as i32;

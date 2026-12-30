@@ -1075,6 +1075,10 @@ impl Guest {
     }
     /// `LivingEntity.tickDeath`: true once the dead body is removed at tick 20.
     pub fn tick_death(&mut self, body: &mut BodyParts<'_>) -> bool {
+        // The last hit's hurt time runs out on a dead body as well.
+        if let Some(motion) = body.body.motion_mut() {
+            motion.health.advance_body_clock();
+        }
         body.death.death_time += 1;
         let removed = body.death.death_time >= 20;
         if removed {

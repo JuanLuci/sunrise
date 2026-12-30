@@ -780,6 +780,8 @@ impl crate::game::ServerGame<'_> {
                 let previous = body.body.take();
                 body.body.set_impulse_grace(None);
                 body.body.set_fall_particles(None);
+                // The new player does not glide on.
+                body.body.set_fall_flying(false);
                 let food = (!was_death)
                     .then(|| previous.as_ref().map(|old| old.health.food))
                     .flatten();
@@ -808,6 +810,7 @@ impl crate::game::ServerGame<'_> {
                     body.death.death_canceled = false;
                     body.death.death_time = 0;
                     body.body.set_food(20, 5.0);
+                    body.body.set_exhaustion(0.0);
                     let mut xp = *progress.experience;
                     let keep_inventory = keep_inventory_rule || mode.mode() == GameMode::Spectator;
                     if !keep_inventory {

@@ -1949,8 +1949,19 @@ impl crate::game::ServerGame<'_> {
                 }
                 // LivingEntity.addAdditionalSaveData: AttributeMap.pack.
                 map.insert("attributes".into(), p.saved_attributes());
+                // The counters of a hit, of death and of sleep, each a short.
+                for (key, ticks) in [
+                    ("HurtTime", p.health.hurt.hurt_time),
+                    ("DeathTime", lp.pl.death.death_time as i32),
+                    ("SleepTimer", lp.common.pl.sleep_timer),
+                ] {
+                    map.insert(key.into(), sunrise_core::nbt::Tag::Short(ticks as i16));
+                }
             }
             level.fall_distance = p.fall_distance;
+            level.motion = [p.velocity.x, p.velocity.y, p.velocity.z];
+            level.on_ground = view.on_ground();
+            level.fall_flying = view.fall_flying();
 
             // FoodData.addAdditionalSaveData
             level.food = view.food();
