@@ -138,24 +138,10 @@ impl crate::game::ServerGame<'_> {
         let Tag::Compound(compound) = tag else {
             return None;
         };
-        let mut posed = compound.clone();
-        let (at, velocity) = (base.position(), base.velocity);
-        let doubles = |v: [f64; 3]| Tag::List(v.map(|d| Tag::Double(d.to_bits())).to_vec());
-        posed.insert("Pos".into(), doubles([at.x, at.y, at.z]));
-        posed.insert(
-            "Motion".into(),
-            doubles([velocity.x, velocity.y, velocity.z]),
-        );
-        posed.insert(
-            "Rotation".into(),
-            Tag::List(vec![
-                Tag::Float(base.yaw.to_bits()),
-                Tag::Float(base.pitch.to_bits()),
-            ]),
-        );
+        let (at, velocity, rotation) = (base.position(), base.velocity, [base.yaw, base.pitch]);
         base.id = EntityId::new(id)?;
         let mut parts = (base, ColdBase::with_random(random));
-        EntityBaseCodec.read_base(&posed, &mut parts).ok()?;
+        EntityBaseCodec.read_base_at(compound, at, velocity, rotation, &mut parts)?;
         parts.0.uuid = uuid;
         Some(parts)
     }
@@ -328,7 +314,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         kind: &str,
-        tag: &Tag,
+        mut tag: Tag,
         uuid: Option<[i32; 4]>,
         mut p: sunrise_sim::projectiles::Projectile,
     ) {
@@ -339,28 +325,29 @@ impl crate::game::ServerGame<'_> {
         advance_entity_id_counter(&mut self.server.next_entity);
         let id = self.server.next_entity;
         // A projectile that came through a portal keeps its cooldown.
-        self.restore_portal_cooldown(lp, id, tag);
+        self.restore_portal_cooldown(lp, id, &tag);
         let mut random = random_source::fresh_entity_random();
         let own_uuid = uuid.unwrap_or_else(|| sunrise_sim::save::insecure_uuid(&mut random));
-        let raw = if p.arrow_type.is_some() {
-            let mut kept = tag.clone();
-            entity_nbt::sanitize_custom_name(&mut kept);
-            Some(kept)
+        // An arrow is remembered whole.
+        let whole = p.arrow_type.is_some();
+        let raw = if whole {
+            entity_nbt::sanitize_custom_name(&mut tag);
+            None
         } else {
-            remembered_tags_raw(tag, entity_nbt::PROJECTILE_OWNS)
+            remembered_tags_raw(&tag, entity_nbt::PROJECTILE_OWNS)
         };
         let Some(parts) = Self::loaded_parts(
-            tag,
+            &tag,
             id,
             kind,
             own_uuid,
             Some(random),
-            raw.is_none().then_some(entity_nbt::PROJECTILE_OWNS),
+            (!whole && raw.is_none()).then_some(entity_nbt::PROJECTILE_OWNS),
         ) else {
             return;
         };
         let bounds = p.bounds_at(parts.0.position());
-        self.remember_uuid(lp, id, Some(own_uuid), tag);
+        self.remember_uuid(lp, id, Some(own_uuid), &tag);
         self.bind_saved_entity_attachments(lp, id, &mut p.attachment_lifetime);
         // Projectile.setOwner: the owner's UUID, kept by its save once the owner is gone.
         if p.owner_ref.is_none() {
@@ -382,6 +369,7 @@ impl crate::game::ServerGame<'_> {
             a.spawn_velocity = Some(parts.0.velocity);
             a.spawn_rot = Some((p.pitch, p.yaw));
         }
+        let raw = if whole { Some(tag) } else { raw };
         self.admit_loaded_object(lp, parts, bounds, raw, |bodies, key| {
             bodies.projectiles.insert(key, p);
         });
@@ -404,7 +392,7 @@ impl crate::game::ServerGame<'_> {
             if let Some(a) = p.arrow.as_mut() {
                 a.last_state = in_block.and_then(|t| self.state_from_nbt(&t));
             }
-            self.admit_loaded_projectile(lp, kind, &tag, uuid, p);
+            self.admit_loaded_projectile(lp, kind, tag, uuid, p);
         }
     }
 
@@ -418,7 +406,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         let target = self.bullet_target(lp, &tag);
         if let Some(p) = entity_nbt::spit_or_bullet_from_nbt(&tag, player_uuid, target) {
-            self.admit_loaded_projectile(lp, kind, &tag, uuid, p);
+            self.admit_loaded_projectile(lp, kind, tag, uuid, p);
         }
     }
 
@@ -431,7 +419,7 @@ impl crate::game::ServerGame<'_> {
         player_uuid: Option<[i32; 4]>,
     ) {
         if let Some(p) = entity_nbt::fireball_from_nbt(&tag, player_uuid, self.common.res.items()) {
-            self.admit_loaded_projectile(lp, kind, &tag, uuid, p);
+            self.admit_loaded_projectile(lp, kind, tag, uuid, p);
         }
     }
 
@@ -446,7 +434,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(p) =
             entity_nbt::throwable_from_nbt_with_items(&tag, player_uuid, self.common.res.items())
         {
-            self.admit_loaded_projectile(lp, kind, &tag, uuid, p);
+            self.admit_loaded_projectile(lp, kind, tag, uuid, p);
         }
     }
 

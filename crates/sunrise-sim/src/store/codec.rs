@@ -433,13 +433,17 @@ pub const BASE_KNOWN_KEYS: &[&str] = &[
     "neoforge:attachments",
 ];
 
-/// Every top-level entry whose key is not in `known_keys`, in compound traversal order; a key that is not valid UTF-8 has no `String` form and is not captured.
+/// Whether the base codec or the family's owns `key`.
+fn is_known(key: &JavaString, family_known_keys: &[&str]) -> bool {
+    let mut names = BASE_KNOWN_KEYS.iter().chain(family_known_keys);
+    names.any(|name| key.eq_ascii(name))
+}
+
+/// Every top-level entry whose key is neither the base's nor in `known_keys`, in compound traversal order; a key that is not valid UTF-8 has no `String` form and is not captured.
 pub fn capture_unknown_top_level(tag: &Compound, known_keys: &[&str]) -> Vec<(String, Tag)> {
     tag.iter()
-        .filter_map(|(key, value)| {
-            let key = key.to_string().ok()?;
-            (!known_keys.contains(&key.as_str())).then(|| (key, clone_tag(value)))
-        })
+        .filter(|(key, _)| !is_known(key, known_keys))
+        .filter_map(|(key, value)| Some((key.to_string().ok()?, clone_tag(value))))
         .collect()
 }
 
@@ -466,12 +470,7 @@ pub fn write_unknown_from_raw(raw: &Tag, family_known_keys: &[&str], out: &mut C
         return;
     };
     for (key, value) in fields.iter() {
-        if key.to_string().ok().is_some_and(|name| {
-            BASE_KNOWN_KEYS.contains(&name.as_str()) || family_known_keys.contains(&name.as_str())
-        }) {
-            continue;
-        }
-        if !out.contains_key(key) {
+        if !is_known(key, family_known_keys) && !out.contains_key(key) {
             out.insert(key.clone(), clone_tag(value));
         }
     }
@@ -599,18 +598,33 @@ impl BaseCodec for EntityBaseCodec {
     }
 
     fn read_base(&self, tag: &Compound, body: &mut Self::Body) -> Result<(), ()> {
-        let (base, cold) = body;
         let [x, y, z] = read_doubles::<3>(tag.get_str("Pos")).ok_or(())?;
-        let position = clamp_loaded_position(Vec3::new(x, y, z));
-        if !position.is_finite() {
-            return Err(());
-        }
-        base.set_position_raw(position);
         let motion = read_doubles::<3>(tag.get_str("Motion"))
             .map_or(Vec3::ZERO, |m| Vec3::new(m[0], m[1], m[2]));
-        base.velocity = clamp_loaded_motion(motion);
         let rotation = read_doubles::<2>(tag.get_str("Rotation"))
             .map_or([0.0; 2], |r| [r[0] as f32, r[1] as f32]);
+        self.read_base_at(tag, Vec3::new(x, y, z), motion, rotation, body)
+            .ok_or(())
+    }
+}
+
+impl EntityBaseCodec {
+    /// `read_base` with the place, the motion and the rotation given apart from `tag`.
+    pub fn read_base_at(
+        &self,
+        tag: &Compound,
+        position: Vec3,
+        motion: Vec3,
+        rotation: [f32; 2],
+        body: &mut (EntityBase, ColdBase),
+    ) -> Option<()> {
+        let (base, cold) = body;
+        let position = clamp_loaded_position(position);
+        if !position.is_finite() {
+            return None;
+        }
+        base.set_position_raw(position);
+        base.velocity = clamp_loaded_motion(motion);
         [base.yaw, base.pitch] = clamp_loaded_rotation(rotation);
         base.fall_distance = float(tag.get_str("fall_distance")).unwrap_or(0.0);
         base.fire_ticks = short_value(tag.get_str("Fire"), 0);
@@ -646,7 +660,7 @@ impl BaseCodec for EntityBaseCodec {
             .filter(|name| valid_custom_name_tag(name))
             .map(|name| std::sync::Arc::new(clone_tag(name)));
         load_tags_fresh(tag, cold);
-        Ok(())
+        Some(())
     }
 }
 

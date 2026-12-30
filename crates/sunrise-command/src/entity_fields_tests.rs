@@ -24,6 +24,7 @@ fn settled_from(had: bool, kind: &str, living: bool, given: &str) -> (Tag, Vec<S
         item: &|id| items.iter().any(|item| item == id),
         had: &|_, _| had,
         away: &["gone".into(), "shared:one".into()],
+        owned: &|_| false,
     };
     let mut tag = parse_snbt(given).unwrap().0;
     let errors = settle(&format!("minecraft:{kind}"), living, &mut tag, &known);
@@ -110,6 +111,7 @@ fn a_plain_component_is_one_its_codec_reads_as_written() {
         item: &|id| id == "minecraft:stick",
         had: &|_, _| false,
         away: &[],
+        owned: &|_| false,
     };
     for (id, value, short) in [
         ("damage", "3", true),
@@ -225,4 +227,85 @@ fn a_whole_stack_stays_as_it_is_written() {
     let (tag, errors) = settled("item", false, given);
     assert_eq!(tag, parse_snbt(given).unwrap().0);
     assert_eq!(errors, Vec::<String>::new());
+}
+
+/// What `drop_unread` leaves of `given`, in a world that misses the mods `away`.
+fn read(kind: &str, had: bool, away: &[&str], given: &str) -> Tag {
+    let away: Vec<String> = away.iter().map(|name| (*name).into()).collect();
+    let registries = Registries::default();
+    let known = Known {
+        registries: &registries,
+        item: &|_| true,
+        had: &|_, _| had,
+        away: &away,
+        owned: &|name| name.starts_with("here:"),
+    };
+    let mut tag = parse_snbt(given).unwrap().0;
+    drop_unread(kind, &mut tag, &known);
+    tag
+}
+
+#[test]
+fn a_vanilla_entity_keeps_only_the_fields_it_reads() {
+    let given = r#"{id:"a",Pos:[0d,0d,0d],data:{a:1},Tags:["t"],Passengers:[],zz:1b,"other:x":1,"minecraft:x":1,Age:3,Color:2b,Items:[],"é":1}"#;
+    let common = r#"id:"a",Pos:[0d,0d,0d],data:{a:1},Tags:["t"],Passengers:[]"#;
+    for (kind, own) in [
+        ("marker", ""),
+        ("cow", ",Age:3"),
+        ("sheep", ",Age:3,Color:2b"),
+        ("oak_chest_boat", ",Items:[]"),
+        ("bamboo_raft", ""),
+        ("item", ",Age:3"),
+    ] {
+        let whole = parse_snbt(&format!("{{{common}{own}}}")).unwrap().0;
+        // Not even from the world's files.
+        for had in [false, true] {
+            assert_eq!(
+                read(&format!("minecraft:{kind}"), had, &[], given),
+                whole,
+                "{kind}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_field_of_a_mod_or_of_sunrises_own_stays() {
+    for given in [
+        r#"{"here:level":3}"#,
+        r#"{"gone:level":3}"#,
+        r#"{"sunrise:attachments":{},"neoforge:attachments":{},"sunrise:finalize":1b}"#,
+    ] {
+        let whole = parse_snbt(given).unwrap().0;
+        assert_eq!(read("minecraft:cow", false, &["gone"], given), whole);
+    }
+    let lifetime = parse_snbt("{Lifespan:9}").unwrap().0;
+    assert_eq!(read("minecraft:item", false, &[], "{Lifespan:9}"), lifetime);
+    let nothing = parse_snbt("{}").unwrap().0;
+    assert_eq!(read("minecraft:cow", false, &[], "{Lifespan:9}"), nothing);
+    // Once the mod is no longer missed, nor is its field kept.
+    assert_eq!(
+        read("minecraft:cow", true, &[], r#"{"gone:level":3}"#),
+        nothing
+    );
+}
+
+/// While a mod is away, a field without a namespace may be its own; one given now is nobody's.
+#[test]
+fn a_saved_field_nobody_can_place_waits_for_the_mod_that_is_away() {
+    let given = "{Level:3}";
+    let whole = parse_snbt(given).unwrap().0;
+    assert_eq!(read("minecraft:cow", true, &["gone"], given), whole);
+    let nothing = parse_snbt("{}").unwrap().0;
+    assert_eq!(read("minecraft:cow", false, &["gone"], given), nothing);
+}
+
+/// Only its mod knows what a mod's own type reads.
+#[test]
+fn an_entity_of_a_mod_keeps_every_field() {
+    let given = "{zz:1b,Level:3}";
+    let whole = parse_snbt(given).unwrap().0;
+    for kind in ["here:wolf", "gone:wolf", "minecraft:not_a_type"] {
+        assert_eq!(read(kind, false, &[], given), whole, "{kind}");
+    }
 }

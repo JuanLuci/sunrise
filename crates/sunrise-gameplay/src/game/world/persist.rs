@@ -167,7 +167,7 @@ pub(in crate::game::server_side) fn tnt_fuse(tag: &Tag) -> i32 {
 /// Whether `tag` was queued as a move within its level; the mark comes off.
 fn take_moved(tag: &mut Tag) -> bool {
     match tag {
-        Tag::Compound(c) => c.remove(&SAME_LEVEL_MOVE.into()).is_some(),
+        Tag::Compound(c) => c.remove_str(SAME_LEVEL_MOVE).is_some(),
         _ => false,
     }
 }
@@ -175,7 +175,7 @@ fn take_moved(tag: &mut Tag) -> bool {
 /// Whether `tag` was queued as a fresh add; the mark comes off.
 pub fn take_fresh(tag: &mut Tag) -> bool {
     match tag {
-        Tag::Compound(c) => c.remove(&FRESH_ADD.into()).is_some(),
+        Tag::Compound(c) => c.remove_str(FRESH_ADD).is_some(),
         _ => false,
     }
 }
@@ -3559,7 +3559,7 @@ pub fn drop_unleashable_leash(tag: &mut Tag, kind: &str, is_mob: bool) {
         && sunrise_gameplay_common::game::boats_common::any_boat_wood(kind).is_none()
         && let Tag::Compound(c) = tag
     {
-        c.remove(&"leash".into());
+        c.remove_str("leash");
     }
 }
 /// `Entity.load`: a string `Team` adds the entity (`name`, its UUID) to that

@@ -37,5 +37,5 @@ pub fn normalize_id(s: &str) -> Option<String> {
             || slash && c == '/'
     };
     (ns.chars().all(|c| ok(c, false)) && path.chars().all(|c| ok(c, true)))
-        .then(|| format!("{ns}:{path}"))
+        .then(|| [ns, ":", path].concat())
 }
