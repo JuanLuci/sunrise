@@ -1358,6 +1358,16 @@ impl ServerGame<'_> {
                         out.push('\n');
                     }
                 }
+                "move_in_world" => {
+                    let path = |key: &str| op[key].as_str().ok_or("move_in_world: a path");
+                    let (from, to) = (path("from")?, path("to")?);
+                    self.with_world_dir(|dir| {
+                        let to = dir.join(to);
+                        to.parent().map_or(Ok(()), std::fs::create_dir_all)?;
+                        std::fs::rename(dir.join(from), to)
+                    })
+                    .ok_or("move_in_world: the world is closed")??;
+                }
                 "map_files" => {
                     let state = self.harness_owner(lp, |g, _lp| {
                         use sunrise_core::nbt::Tag;
