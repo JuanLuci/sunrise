@@ -1614,7 +1614,7 @@ impl ServerGame<'_> {
                             conn,
                             sunrise_protocol::packets::play::Serverbound::UseItemOn(
                                 sunrise_protocol::packets::play::UseItemOn {
-                                    hand: 0,
+                                    hand: i32::from(op["off_hand"] == true),
                                     pos,
                                     face,
                                     cursor: [0.5, 1.0, 0.5],
@@ -1635,6 +1635,92 @@ impl ServerGame<'_> {
                         }
                         Ok(())
                     })?;
+                }
+                "packet" => {
+                    // Any packet of the player, as wire bytes (id first). `window` puts the open window's id at that byte;
+                    // `accept_teleport` answers the teleport the server waits for. Moves and the like take the player's own queue.
+                    let (conn, window) = self.harness_owner_window(lp)?;
+                    let packet = if op["accept_teleport"] == true {
+                        let waiting = (self.server.lan.as_ref())
+                            .and_then(|host| host.hub.guest(conn))
+                            .and_then(|guest| guest.awaiting_teleport);
+                        waiting.map(|(id, _)| {
+                            sunrise_protocol::packets::play::Serverbound::AcceptTeleportation(
+                                sunrise_protocol::packets::play::AcceptTeleportation { id },
+                            )
+                        })
+                    } else {
+                        let text = op["hex"].as_str().ok_or("packet: no hex")?;
+                        let mut bytes = (0..text.len() / 2)
+                            .map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16))
+                            .collect::<std::result::Result<Vec<u8>, _>>()?;
+                        if let Some(at) = op["window"].as_u64() {
+                            bytes[at as usize] = window as u8;
+                        }
+                        let id = i32::from(bytes[0]);
+                        Some(sunrise_protocol::packets::play::Serverbound::decode(id, &bytes[1..]).map_err(|e| format!("packet: {e:?}"))?)
+                    };
+                    if let Some(packet) = packet {
+                        if op["queued"] == true || op["accept_teleport"] == true {
+                            let host = self.server.lan.as_mut().ok_or("packet: no hub")?;
+                            let row = (host.hub.guests.iter())
+                                .position(|guest| guest.conn == conn)
+                                .ok_or("packet: no player")?;
+                            host.hub.guests.update(row, |guest| {
+                                guest
+                                    .inbox
+                                    .push_back(sunrise_sim::lan::guest::InboxItem::Packet(packet, None));
+                            });
+                        } else {
+                            self.harness_in_owner_level(lp, |g, lp| {
+                                g.lan_guest_packet(lp, conn, packet);
+                                Ok(())
+                            })?;
+                        }
+                    }
+                }
+                "blocks" => {
+                    // Every block that is not air in a box, as `BlockStateParser.serialize` writes it.
+                    let corner = |key: &str| {
+                        std::array::from_fn::<i32, 3, _>(|i| op[key][i].as_i64().unwrap_or(0) as i32)
+                    };
+                    let (lo, hi) = (corner("from"), corner("to"));
+                    let state = self.harness_in_owner_level(lp, |g, lp| -> Result<Value> {
+                        let mut found = serde_json::Map::new();
+                        for y in lo[1]..=hi[1] {
+                            for z in lo[2]..=hi[2] {
+                                for x in lo[0]..=hi[0] {
+                                    let state = lp.common.lv.world.block(x, y, z);
+                                    let text = g.common.block_state_string(state).unwrap_or_default();
+                                    if !matches!(
+                                        text.as_str(),
+                                        "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
+                                    ) {
+                                        found.insert(format!("{x} {y} {z}"), Value::String(text));
+                                    }
+                                }
+                            }
+                        }
+                        Ok(Value::Object(found))
+                    })?;
+                    let label = op["label"].as_str().unwrap_or_default();
+                    let record = json!({"cmd": format!("#blocks {label}"), "messages": [], "results": [], "state": state});
+                    out.push_str(&record.to_string());
+                    out.push('\n');
+                }
+                "sent" => {
+                    // The sounds, particles and events sent to the player since the last `sent`, as wire bytes.
+                    let sent = sunrise_sim::lan::sent_tap::take();
+                    if op["record"].as_bool() != Some(false) {
+                        let state: Vec<String> = sent
+                            .iter()
+                            .map(|body| body.iter().map(|b| format!("{b:02x}")).collect())
+                            .collect();
+                        let label = op["label"].as_str().unwrap_or_default();
+                        let record = json!({"cmd": format!("#sent {label}"), "messages": [], "results": [], "state": state});
+                        out.push_str(&record.to_string());
+                        out.push('\n');
+                    }
                 }
                 "random_tick" => {
                     // A sampled single-position tickChunk kernel: no scheduling, selection or precipitation.
