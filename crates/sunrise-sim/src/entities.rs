@@ -513,6 +513,7 @@ pub(crate) mod placed {
                 &[],
                 context,
                 crate::motion::dry_side(),
+                None,
             ) {
                 let medium = if in_water {
                     StandMedium::Water
@@ -2245,6 +2246,10 @@ pub struct ArmorStand {
     /// `Entity.firstTick`: true until its first tick has run.
     pub first_tick: bool,
     pub ground: sunrise_world::ground_support::GroundState,
+    /// `Entity.stuckSpeedMultiplier`: what the block it is in scales its next move by.
+    pub stuck: Vec3,
+    /// Whether its last move touched powder snow.
+    pub in_powder_snow: bool,
     /// Its `AttributeMap` holds a `movement_speed` instance, which
     /// `AttributeMap.pack` saves. `LivingEntity.aiStep`'s `removeFrost` makes it
     /// (`getAttribute`) on the stand's first server tick, and a save that lists
@@ -2318,6 +2323,12 @@ impl sunrise_world::climbing::ClimbingWorld for StandClimbing<'_> {
 pub struct StandStep {
     falling: bool,
     friction: f32,
+    /// It pushes against something it can climb.
+    climbs: bool,
+    /// The move it asked for, before anything stopped it.
+    pub wanted: Vec3,
+    /// The block that threw it back, for the owning side's effects.
+    pub bounce: Option<crate::motion::BodyBounce>,
 }
 impl ArmorStand {
     pub const SLOTS: [&'static str; 6] = ["mainhand", "offhand", "feet", "legs", "chest", "head"];
@@ -2498,6 +2509,8 @@ impl ArmorStand {
             first_tick: true,
             ground: Default::default(),
             speed_instance: false,
+            stuck: Vec3::ZERO,
+            in_powder_snow: false,
             nameplate: Default::default(),
             client_effects: Default::default(),
             darkness_blend: (0.0, 0.0),
@@ -2743,8 +2756,8 @@ impl ArmorStand {
     }
     /// LivingEntity.travel (armor stands have no other movement): clamp tiny
     /// velocity components (`LivingEntity.aiStep`), move by the velocity (a
-    /// landing stops the fall, `Block.updateEntityMovementAfterFallOn`, and a
-    /// wall collision zeros that horizontal axis), let the blocks it is inside
+    /// landing stops the fall or bounces it, and a wall collision zeros that
+    /// horizontal axis), let the blocks it is inside
     /// push it (`push`: a bubble column), then in water the 0.8 slowdown and
     /// `getFluidFallingAdjustedMovement`, in air gravity 0.08, ground/air
     /// horizontal drag (`friction * 0.91`), and the 0.98 vertical drag, so a
@@ -2773,9 +2786,11 @@ impl ArmorStand {
         entities: &[Aabb],
         context: &sunrise_world::native_load_context::LoopContext,
         side: &dyn crate::motion::SideLevel,
+        attributes: Option<&std::sync::Arc<sunrise_world::attribute_map::Catalog>>,
     ) -> Option<StandStep> {
         use crate::entity_rules::EntityRules;
         self.previous = *pos;
+        let was_in_powder_snow = std::mem::take(&mut self.in_powder_snow);
         if self.marker {
             return None;
         }
@@ -2845,7 +2860,14 @@ impl ArmorStand {
             sunrise_world::entity_move::MoverType::SelfMovement,
             wanted,
         );
-        let wanted = gate.delta();
+        let mut wanted = gate.delta();
+        // The block it was in last tick slows this move, which then starts from rest.
+        if self.stuck.length_squared() > 1.0e-7 {
+            wanted = wanted.multiply(self.stuck);
+            self.stuck = Vec3::ZERO;
+            velocity = Vec3::ZERO;
+        }
+        let mut bounce = None;
         // Entity.collide: the world border's walls and the entities that
         // `canBeCollidedWith` the stand stop it too.
         if let Ok(moved) = self.collide(
@@ -2856,36 +2878,97 @@ impl ArmorStand {
             border,
             entities,
         ) {
-            *pos = Vec3::new(pos.x + moved.x, pos.y + moved.y, pos.z + moved.z);
+            // Entity.move: a move cut to almost nothing is not made.
+            if move_applies(wanted, moved) {
+                *pos = Vec3::new(pos.x + moved.x, pos.y + moved.y, pos.z + moved.z);
+            }
             self.ground.on_ground = wanted.y < 0.0 && moved.y != wanted.y;
-            if (wanted.x - moved.x).abs() >= f64::from(1.0e-5_f32) {
-                horizontal_collision = true;
-                velocity.x = 0.0;
-            }
-            if moved.y != wanted.y {
-                velocity.y = 0.0;
-            }
-            if (wanted.z - moved.z).abs() >= f64::from(1.0e-5_f32) {
-                horizontal_collision = true;
-                velocity.z = 0.0;
-            }
+            let x_hit = (wanted.x - moved.x).abs() >= f64::from(1.0e-5_f32);
+            let z_hit = (wanted.z - moved.z).abs() >= f64::from(1.0e-5_f32);
+            horizontal_collision = x_hit || z_hit;
             self.ground.horizontal_collision = horizontal_collision;
             // Entity.setOnGroundWithMovement uses the resolved move on a support miss.
             self.ground_support((id, *pos, *fall_distance), scene, moved);
+            let motion = crate::motion::BodyMotion {
+                world: scene.world,
+                collision: scene.binding,
+                facts,
+                blocks: movement,
+                context,
+                side: Some(side),
+            };
+            // No block bounces a landing as slow as a tick of gravity, which is every tick of a
+            // stand at rest: it does not look the block up.
+            if self.ground.on_ground && -velocity.y > self.get_gravity() {
+                let response = motion.restitute_living(
+                    (id, "minecraft:armor_stand"),
+                    crate::motion::BodyMove {
+                        wanted,
+                        moved,
+                        effect: motion.legacy_contact(*pos, &self.ground),
+                    },
+                    self.get_gravity(),
+                    0.98_f32,
+                    velocity,
+                    0.0,
+                );
+                velocity = response.velocity;
+                bounce = response.bounce;
+            } else {
+                if x_hit {
+                    velocity.x = 0.0;
+                }
+                if moved.y != wanted.y {
+                    velocity.y = 0.0;
+                }
+                if z_hit {
+                    velocity.z = 0.0;
+                }
+            }
+            if let Some(blocks) = movement
+                && (velocity.x != 0.0 || velocity.z != 0.0)
+            {
+                let support = self.ground.supporting_block;
+                let factor = crate::motion::block_speed_factor_at(
+                    scene.world,
+                    blocks,
+                    context,
+                    *pos,
+                    support,
+                );
+                // Soul Speed boots, or the attribute itself, give back part of the speed.
+                let efficiency = attributes.filter(|_| factor != 1.0).and_then(|catalog| {
+                    self.live.read(
+                        catalog,
+                        "minecraft:armor_stand",
+                        "minecraft:movement_efficiency",
+                        sunrise_world::attribute_map::ValueKind::Computed,
+                        Vec::new,
+                    )
+                });
+                let factor = factor + efficiency.unwrap_or(0.0) as f32 * (1.0 - factor);
+                velocity = sunrise_world::entity_move::scale_by_block_speed(velocity, factor);
+            }
         }
-        if !in_water && horizontal_collision && on_climbable(*pos) {
-            velocity.y = 0.2;
-        }
+        // Leather boots climb the powder snow the stand was in, too.
+        let climbs = !in_water
+            && horizontal_collision
+            && (on_climbable(*pos) || was_in_powder_snow && self.feet_are_leather_boots());
         *vel = velocity;
-        Some(StandStep { falling, friction })
+        Some(StandStep {
+            falling,
+            friction,
+            climbs,
+            wanted,
+            bounce,
+        })
     }
     /// `Entity.move(MoverType.SHULKER, delta)`: an opening shulker lid
     /// shoves the stand (one with physics) by `delta`. Blocks, the world
     /// border and `entities` (the boxes `getEntityCollisions` gives the stand)
     /// cut the move short, a move cut to almost nothing is not made, and an
-    /// axis that hits something loses its speed
-    /// (`restituteMovementAfterCollisions`: a stand does not bounce, so the
-    /// speed becomes `-speed * 0`).
+    /// axis that hits something loses its speed (a shove never bounces the
+    /// stand off a block).
     #[allow(clippy::too_many_arguments)]
     pub fn shove(
         &mut self,
@@ -2904,7 +2987,15 @@ impl ArmorStand {
         // The lid's `Entity.move(mover, delta)` goes through the
         // move gate (#2414); PR 1a records the movement unchanged.
         let mut gate = crate::move_gate::armed(context, id, "minecraft:armor_stand", mover, delta);
-        let delta = gate.delta();
+        let mut delta = gate.delta();
+        // The block it is in slows the push, a piston's excepted, and the stand starts from rest.
+        if self.stuck.length_squared() > 1.0e-7 {
+            if mover != sunrise_world::entity_move::MoverType::Piston {
+                delta = delta.multiply(self.stuck);
+            }
+            self.stuck = Vec3::ZERO;
+            *vel = Vec3::ZERO;
+        }
         let Ok(moved) = self.collide(
             (id, *pos, fall_distance),
             &mut gate,
@@ -2962,6 +3053,65 @@ impl ArmorStand {
         );
         self.ground = ground;
     }
+    /// The blocks a stand with physics went through on its way from `from` to `to`, having asked
+    /// for the move `wanted`: a bubble column pushes it, and a cobweb, a sweet berry bush or powder
+    /// snow slows its next move. Tells `surfaces` the columns it is at the top of.
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_effects_from_blocks(
+        &mut self,
+        (from, to, wanted): (Vec3, Vec3, Vec3),
+        vel: &mut Vec3,
+        fall_distance: &mut f64,
+        world: &World,
+        facts: &BlockFacts,
+        collision: &sunrise_world::block_collision::BlockCollisionRegistry<'_>,
+        surfaces: &mut Vec<BlockPos>,
+    ) {
+        use crate::falling_block::{Effects, Inside};
+        let mut in_powder_snow = false;
+        // Powder snow holds a living entity only by its feet.
+        let feet = BlockPos::containing(to);
+        let held = |snow| world.block(feet.x, feet.y, feet.z) == snow;
+        let stuck = crate::falling_block::apply_effects_from_blocks_of(
+            Effects {
+                bounds: |at| self.bounds_at(at),
+                from,
+                to,
+                original: Some(wanted),
+            },
+            vel,
+            fall_distance,
+            surfaces,
+            |p| {
+                let state = world.block(p.x, p.y, p.z);
+                match &*facts.get(state).name {
+                    "minecraft:cobweb" => Inside::Cobweb,
+                    "minecraft:sweet_berry_bush" => Inside::SweetBerryBush,
+                    "minecraft:powder_snow" => {
+                        in_powder_snow = true;
+                        if held(state) {
+                            Inside::PowderSnow
+                        } else {
+                            Inside::Passed
+                        }
+                    }
+                    "minecraft:bubble_column" => crate::motion::bubble_column_at(
+                        world,
+                        collision.registry(),
+                        facts,
+                        collision,
+                        p,
+                    )
+                    .map_or(Inside::Passed, Inside::BubbleColumn),
+                    _ => Inside::Passed,
+                }
+            },
+        );
+        self.in_powder_snow = in_powder_snow;
+        if let Some(stuck) = stuck {
+            self.stuck = stuck;
+        }
+    }
     /// `HoneyBlock.entityInside`: side-slide movement after the stand's travel.
     /// `ArmorStand.hasPhysics` / `Entity.isAffectedByBlocks` exclude markers
     /// and NoGravity stands. Slide effects are separate from this movement.
@@ -3013,8 +3163,13 @@ impl ArmorStand {
     /// effects after `travel`.
     pub fn tick_settle(&mut self, vel: &mut Vec3, medium: StandMedium, step: StandStep) {
         use crate::entity_rules::EntityRules;
-        let StandStep { falling, friction } = step;
-        let velocity = *vel;
+        let StandStep {
+            falling, friction, ..
+        } = step;
+        let mut velocity = *vel;
+        if step.climbs {
+            velocity.y = 0.2;
+        }
         let gravity = self.get_gravity();
         *vel = if let StandMedium::Lava { shallow } = medium {
             // travelInLava: halve it (a shallow lava also slows the fall by
@@ -5022,6 +5177,7 @@ mod armor_stand_motion_tests {
                     boxes,
                     context,
                     crate::motion::dry_side(),
+                    None,
                 ) {
                     stand
                         .body
@@ -5051,6 +5207,81 @@ mod armor_stand_motion_tests {
         }
     }
 
+    /// A stand landing on slime goes back up as fast as any living entity, and one in a cobweb,
+    /// a sweet berry bush or powder snow falls at the block's share of its speed.
+    #[test]
+    #[ignore = "daily"]
+    fn a_stand_bounces_on_slime_and_sticks_in_a_cobweb() {
+        let Some(v) = crate::test_fixtures::vanilla() else {
+            return;
+        };
+        let (assets, facts, collision) = (&v.assets, &v.facts, &v.collision);
+        let empty = Default::default();
+        let climbing = sunrise_world::climbing::ClimbingRegistry::new(
+            collision.registry(),
+            &empty,
+            &empty,
+            &empty,
+        )
+        .unwrap();
+        let context = crate::test_resources::server_loop_context();
+        // One move at -0.5 from y = `from`, with `block` at y = 4: the position and the speed after.
+        let tick = |block: &str, from: f64| {
+            let mut world = World::test_scene_with_placements(assets, &[], 3).unwrap();
+            let state = assets.registry.default_state(block).unwrap();
+            world.set(20, 4, 20, state).unwrap();
+            let mut stand = Placed::stand(1, Vec3::new(20.5, from, 20.5), 0.0);
+            stand.vel = Vec3::new(0.0, -0.5, 0.0);
+            let at = stand.pos;
+            stand.body.apply_effects_from_blocks(
+                (at, at, Vec3::ZERO),
+                &mut stand.vel,
+                &mut stand.fall_distance,
+                &world,
+                facts,
+                collision,
+                &mut Vec::new(),
+            );
+            let scene = SceneCollisions {
+                world: &world,
+                binding: collision,
+                subject: None,
+            };
+            stand
+                .body
+                .tick_move(
+                    stand.id,
+                    &mut stand.pos,
+                    &mut stand.vel,
+                    &mut stand.fall_distance,
+                    &scene,
+                    facts,
+                    Some(&v.motion.blocks),
+                    &climbing,
+                    false,
+                    None,
+                    &[],
+                    context,
+                    crate::motion::dry_side(),
+                    None,
+                )
+                .unwrap();
+            (stand.pos.y, stand.vel.y)
+        };
+        let (y, up) = tick("minecraft:slime_block", 5.2);
+        assert_eq!(y, 5.0);
+        assert!(up > 0.4, "bounces, got {up}");
+        assert_eq!(tick("minecraft:stone", 5.2), (5.0, 0.0));
+        let slowed = |block, share: f64| {
+            let (y, down) = tick(block, 4.9);
+            assert!((y - (4.9 - 0.5 * share)).abs() < 1.0e-9, "{block}: {y}");
+            assert_eq!(down, 0.0, "{block}: the next move starts from rest");
+        };
+        slowed("minecraft:cobweb", f64::from(0.05_f32));
+        slowed("minecraft:sweet_berry_bush", 0.75);
+        slowed("minecraft:powder_snow", 1.5);
+    }
+
     #[test]
     fn a_stand_in_lava_halves_its_motion_and_sinks_by_a_quarter_of_gravity() {
         // LivingEntity.travelInLava, measured on the real server: a stand at
@@ -5058,6 +5289,9 @@ mod armor_stand_motion_tests {
         let step = StandStep {
             falling: true,
             friction: 1.0,
+            climbs: false,
+            wanted: Vec3::ZERO,
+            bounce: None,
         };
         let mut stand = Placed::stand(1, Vec3::new(0.5, 100.0, 0.5), 0.0);
         let mut seen = Vec::new();
