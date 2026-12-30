@@ -10,7 +10,7 @@ from tools import sweep_corpus as sweep
 def groups():
     yield sweep.setup()
     items = [k.removeprefix('minecraft:') for k in sweep.table('items.json')]
-    skip = {'air', 'barrier'}
+    skip = {'air', 'barrier', 'lava_bucket'}  # lava kills the player
     potions = sorted(sweep.table('registries.json')['minecraft:potion']['entries'])
     cases = [i for i in items if i not in skip]
     cases += [f'{i}[potion_contents={{potion:"{p}"}}]' for i in ('potion', 'splash_potion', 'lingering_potion') for p in potions]
