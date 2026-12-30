@@ -31,7 +31,7 @@ BLOCKS = [
                                                      'merge {at} {{sherds:{{front:"angler_pottery_sherd"}}}}']),
     ('decorated_pot', '', ['merge {at} {{item:{{id:"dirt",count:32}}}}']),
     ('oak_shelf', 'Items:[{Slot:0b,id:"stone"},{Slot:2b,id:"stone"}]', ['remove {at} Items', 'merge {at} {{Items:[{{Slot:1b,id:"stone"}}]}}', 'remove {at} Items[0]']),
-    ('command_block', 'SuccessCount:5', ['remove {at} SuccessCount', 'merge {at} {{SuccessCount:9}}', 'modify {at} SuccessCount set value 20']),
+    ('command_block', 'SuccessCount:5', ['remove {at} SuccessCount', 'merge {at} {{SuccessCount:9}}', 'modify {at} SuccessCount set value 12']),
     ('sculk_sensor', 'last_vibration_frequency:4', ['remove {at} last_vibration_frequency', 'merge {at} {{last_vibration_frequency:9}}']),
     ('sculk_sensor[sculk_sensor_phase=active,power=3]', 'last_vibration_frequency:4', ['remove {at} last_vibration_frequency', 'merge {at} {{last_vibration_frequency:9}}']),
     ('calibrated_sculk_sensor[sculk_sensor_phase=active,power=3]', 'last_vibration_frequency:4', ['merge {at} {{last_vibration_frequency:9}}']),
@@ -44,7 +44,7 @@ BLOCKS = [
 ]
 # Writers that are not /data.
 OTHERS = ['/item replace block 4 200 4 container.0 with air', '/setblock 4 200 4 {bare}{{{none}}}', '/setblock 4 200 4 {block}{{{none}}} strict',
-          '/fill 4 200 4 4 200 4 {bare}{{{none}}}', '/execute store result {at} {path} int 1 run time of overworld query time',
+          '/fill 4 200 4 4 200 4 {bare}{{{none}}}', '/execute store result {at} {path} int 1 run data get entity @s Pos[1] 0.05',
           '/loot replace {at} container.0 loot blocks/stone', '/loot insert 4 200 4 loot blocks/stone']
 EDITED = {'chest': ('Items:[]', 'Items[0].count'), 'jukebox[has_record=true]': ('', 'ticks_since_song_started'),
           'lectern[has_book=true]': (f'Book:{BOOK}', 'Page'), 'decorated_pot': ('', 'item.count'), 'barrel': ('Items:[]', 'Items[0].count'),
@@ -115,6 +115,20 @@ def groups():
     return [('block comparator setup', setup), ('block comparator', cases()), ('block comparator others', others()), ('block comparator double', double())]
 
 
+last = ['']
+real = driver.compare
+
+
+def debug(v, r, comparison=None):
+    if not v['cmd'].startswith('/data get'):
+        last.append(v['cmd'])
+    found = real(v, r, comparison)
+    if found:
+        print('DBG', found, v['cmd'], last[-3:], r['messages'], flush=True)
+    return found
+
+
+driver.compare = debug
 driver.corpus_module.groups = groups
 if __name__ == '__main__':
     driver.main()
