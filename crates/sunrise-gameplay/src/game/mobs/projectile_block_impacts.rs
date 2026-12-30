@@ -44,17 +44,37 @@ impl crate::game::ServerGame<'_> {
         if let Some(strength) = hit {
             let _ = self.server_process_level_events(lp);
             self.native_target_hit(lp, lp.common.lv.dim().id(), pos, strength);
-            if p.owner == Some(Who::Player)
-                && (p.guest.is_none() || p.guest == self.server.players.actor_conn())
-            {
-                self.award_custom_stat(lp, "target_hit", 1);
+            self.as_projectile_owner(lp, p, |g, lp| {
+                g.award_custom_stat(lp, "target_hit", 1);
                 let projectile = sunrise_sim::advancements::EntityView {
                     kind: p.kind.to_owned(),
                     position: [p.position.x, p.position.y, p.position.z],
                     ..Default::default()
                 };
-                self.trigger_target_hit(lp, &projectile, strength);
+                g.trigger_target_hit(lp, &projectile, strength);
+            });
+        }
+    }
+
+    /// Runs `credit` as the player who owns `p`, whoever's turn this is, and
+    /// not at all for another owner or a player who has left.
+    pub(in crate::game) fn as_projectile_owner(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        p: &ProjectileHitter,
+        credit: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
+    ) {
+        if p.owner != Some(Who::Player) {
+            return;
+        }
+        match p
+            .guest
+            .filter(|conn| self.server.players.actor_conn() != Some(*conn))
+        {
+            Some(conn) => {
+                self.as_player(lp, conn, credit);
             }
+            None => credit(self, lp),
         }
     }
 }

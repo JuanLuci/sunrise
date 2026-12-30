@@ -9718,20 +9718,24 @@ impl crate::game::ServerGame<'_> {
         });
         if rang {
             let _ = self.server_process_level_events(lp);
-            if p.owner == Some(Who::Player) {
-                self.award_custom_stat(lp, "bell_ring", 1);
-            }
+            self.as_projectile_owner(lp, p, |g, lp| g.award_custom_stat(lp, "bell_ring", 1));
         }
     }
     /// `AmethystBlock.onProjectileHit`: a projectile that strikes an amethyst
-    /// block rings `block.amethyst_block.chime` there, pitched by the level random.
+    /// block, budding or not, a bud or a cluster rings
+    /// `block.amethyst_block.chime` there, pitched by the level random.
     pub(in crate::game) fn amethyst_projectile_hit(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
     ) {
+        use sunrise_world::level::classes::Class as BlockClass;
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
-        if &*self.common.res.facts().get(state).name != "minecraft:amethyst_block" {
+        let data = self.common.res.behaviours().data(state);
+        if !data.is(BlockClass::AmethystCluster)
+            && !data.is(BlockClass::BuddingAmethyst)
+            && &*self.common.res.facts().get(state).name != "minecraft:amethyst_block"
+        {
             return;
         }
         let pitch = 0.5 + lp.common.lv.world.random.get_mut().next_float() * 1.2;
