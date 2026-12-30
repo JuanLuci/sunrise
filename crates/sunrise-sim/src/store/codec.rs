@@ -579,6 +579,13 @@ impl EntityBaseCodec {
             out.insert("HasVisualFire".into(), flag(true));
         }
         write_tags(cold, out);
+        // Nothing reads it, so it is only in what was loaded.
+        if let UnknownNbtView::Raw(raw) = unknown
+            && let Some(data @ Tag::Compound(fields)) = raw.get("data")
+            && !fields.is_empty()
+        {
+            out.insert("data".into(), clone_tag(data));
+        }
         write_unknown_overlay(unknown, family_known_keys, out);
     }
 }
@@ -840,6 +847,8 @@ mod tests {
         raw_fields.insert("Item".into(), Tag::Int(10));
         raw_fields.insert("mod:extra".into(), Tag::Int(20));
         raw_fields.insert(non_utf8.clone(), Tag::Int(30));
+        let data = Tag::compound([("k", Tag::Int(1))]);
+        raw_fields.insert("data".into(), data.clone());
 
         let mut cold = ColdBase::new();
         cold.unknown_nbt
@@ -859,6 +868,7 @@ mod tests {
         assert_eq!(out.get_str("Item"), None);
         assert_eq!(out.get_str("mod:extra"), Some(&Tag::Int(20)));
         assert_eq!(out.get(&non_utf8), Some(&Tag::Int(30)));
+        assert_eq!(out.get_str("data"), Some(&data));
 
         let mut filtered_cold = ColdBase::new();
         filtered_cold
