@@ -6,8 +6,10 @@ use sunrise_core::nbt::Tag;
 use sunrise_core::position::BlockPos;
 use sunrise_core::random::EntityRandom;
 use sunrise_core::random::RandomSource as _;
+use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
 use sunrise_gameplay_common::game::entity::{Entity, armor_stand_size};
 use sunrise_gameplay_common::game::entity_common::item_can_burn;
+use sunrise_gameplay_common::game::game_mode_common::GameModeCommonGameExt1 as _;
 use sunrise_gameplay_common::game::native_entity_refs_common::{
     NativeEntityRefsCommonGameExt1 as _, NativeEntityRefsCommonGameExt5 as _,
 };
@@ -15,6 +17,7 @@ use sunrise_gameplay_common::game::resident_memory::{is_removal_pending, resolve
 use sunrise_gameplay_common::game::{
     FallingBlock, boats_common::Boat, fireworks::Rocket, minecarts::Minecart, tnt_common::PrimedTnt,
 };
+use sunrise_items::items::ItemStack;
 use sunrise_sim::entities::{ArmorStand, ExperienceOrb, ItemEntity};
 use sunrise_sim::projectiles::{Projectile, ProjectileKind};
 use sunrise_sim::store::base::{EntityBase, u128_to_uuid};
@@ -950,7 +953,7 @@ impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
                 if self.shot.burning() {
                     self.game.projectile_melts_powder_snow(
                         &mut *self.lp,
-                        (self.shot.owner, self.shot.guest),
+                        self.shot.owner_fields(),
                         BlockPos::new(x, y, z),
                     );
                 }
@@ -2083,6 +2086,16 @@ impl crate::game::ServerGame<'_> {
 /// the `Entity` defaults every kind shares: fluids, move, column, settle,
 /// fluids again. Returns false when the item should be removed. A server's tick
 /// runs the halves itself, with the landing's `Block.fallOn` between them.
+/// The owner a projectile has now.
+pub(in crate::game) enum LiveOwner {
+    /// Nobody, or an owner that is gone.
+    None,
+    /// The guest on this connection, else the host.
+    Player(Option<u32>),
+    /// Anything else; its id when it is in this level.
+    Entity(Option<u32>),
+}
+
 impl crate::game::ServerGame<'_> {
     /// Tick an item owned by the caller. The two results are ordinary survival
     /// and explicit consumption by a block-contact handler. `escape_speed`:
@@ -2306,7 +2319,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn projectile_doused_at(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        owner: (Option<sunrise_sim::mobs::Who>, Option<u32>),
+        owner: sunrise_sim::projectiles::OwnerFields,
         pos: BlockPos,
         state: sunrise_world::registry::BlockStateId,
     ) {
@@ -2322,7 +2335,7 @@ impl crate::game::ServerGame<'_> {
     fn projectile_melts_powder_snow(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        owner: (Option<sunrise_sim::mobs::Who>, Option<u32>),
+        owner: sunrise_sim::projectiles::OwnerFields,
         pos: BlockPos,
     ) {
         if self.can_entity_grief(lp, None)
@@ -2343,22 +2356,84 @@ impl crate::game::ServerGame<'_> {
         shot: &Projectile,
         pos: BlockPos,
     ) -> bool {
-        self.projectile_owner_may_interact(lp, (shot.owner, shot.guest), pos)
+        self.projectile_owner_may_interact(lp, shot.owner_fields(), pos)
     }
 
-    fn projectile_owner_may_interact(
+    /// The owner of a projectile as it is now, found by its UUID when it
+    /// is no mob or came back after the projectile did.
+    pub(in crate::game) fn projectile_live_owner(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-        (owner, shot_guest): (Option<sunrise_sim::mobs::Who>, Option<u32>),
+        (owner, reference, guest): sunrise_sim::projectiles::OwnerFields,
+    ) -> LiveOwner {
+        use sunrise_sim::mobs::Who;
+        match self.resolved_projectile_owner(lp, owner, guest) {
+            Some(Who::Player) => return LiveOwner::Player(guest),
+            Some(Who::Mob(id)) => {
+                return match self.lan_guest_conn_by_id(id) {
+                    Some(conn) => LiveOwner::Player(Some(conn)),
+                    None => LiveOwner::Entity(Some(id)),
+                };
+            }
+            None => {}
+        }
+        let Some(uuid) = reference.map(|owner| owner.uuid()) else {
+            return LiveOwner::None;
+        };
+        match self.target_by_uuid(lp, uuid) {
+            Some(Target::Player) => LiveOwner::Player(self.server.players.actor_conn()),
+            Some(Target::Guest(conn)) => LiveOwner::Player(Some(conn)),
+            Some(other) => LiveOwner::Entity(other.entity_id()),
+            // Loaded in another dimension.
+            None if self.server.levels.0.parked_stores().any(|store| {
+                store
+                    .by_uuid(uuid)
+                    .and_then(|found| store.base(found.entity_key()?))
+                    .is_some_and(|base| !base.is_removed())
+            }) =>
+            {
+                LiveOwner::Entity(None)
+            }
+            None => LiveOwner::None,
+        }
+    }
+
+    /// Whether a projectile of `owner` that is picked up as `item` primes the
+    /// TNT at `pos`: an adventure player needs an item that can break it.
+    pub(in crate::game) fn projectile_owner_may_prime(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        owner: sunrise_sim::projectiles::OwnerFields,
+        item: Option<&ItemStack>,
         pos: BlockPos,
     ) -> bool {
-        let guest = match self.resolved_projectile_owner(lp, owner, shot_guest) {
-            None => return true,
-            Some(sunrise_sim::mobs::Who::Player) => shot_guest,
-            Some(sunrise_sim::mobs::Who::Mob(id)) => match self.lan_guest_conn_by_id(id) {
-                Some(conn) => Some(conn),
-                None => return self.can_entity_grief(lp, Some(id)),
-            },
+        use sunrise_command::args::GameMode;
+        let LiveOwner::Player(conn) = self.projectile_live_owner(lp, owner) else {
+            return true;
+        };
+        let adventure = match conn {
+            Some(conn) if self.server.players.actor_conn() != Some(conn) => self
+                .command_guest_read(lp, conn)
+                .is_some_and(|guest| guest.mode.game_mode() == GameMode::Adventure.id()),
+            _ => lp.common.pl.mode == GameMode::Adventure,
+        };
+        !adventure
+            || item.is_some_and(|item| {
+                let pos = [pos.x, pos.y, pos.z];
+                self.stack_adventure_predicate(lp, item, "minecraft:can_break", pos)
+            })
+    }
+
+    pub(in crate::game) fn projectile_owner_may_interact(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        owner: sunrise_sim::projectiles::OwnerFields,
+        pos: BlockPos,
+    ) -> bool {
+        let guest = match self.projectile_live_owner(lp, owner) {
+            LiveOwner::None => return true,
+            LiveOwner::Player(guest) => guest,
+            LiveOwner::Entity(id) => return self.can_entity_grief(lp, id),
         };
         let protection = guest
             .zip(self.server.lan.as_ref())

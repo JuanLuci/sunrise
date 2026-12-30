@@ -1,5 +1,4 @@
 //! Block callbacks shared by thrown projectiles and fishing bobbers.
-use sunrise_command::args::GameMode;
 use sunrise_core::{geometry::Vec3, position::BlockPos};
 use sunrise_game_data::Result;
 use sunrise_gameplay_common::game::creatures::{ModGameExt1 as _, ProjectileHitter};
@@ -43,26 +42,19 @@ impl crate::game::ServerGame<'_> {
         }
         let block = BlockPos::new(pos[0], pos[1], pos[2]);
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
-        let by_player = p.owner == Some(Who::Player);
         let reaction = {
             let rain = self.arrow_rain(lp);
             let view = crate::game::server_side::ServerAtRef {
                 g: &*self,
                 lp: &*lp,
             };
-            let scene = view.arrow_scene(&rain);
-            scene.burning_reaction(state, || {
-                if by_player {
-                    self.may_interact_at(lp, block)
-                } else {
-                    scene.may_interact(p.owner, p.owner_ref)
-                }
-            })
+            view.arrow_scene(&rain)
+                .burning_reaction(state, || self.projectile_may_interact(lp, p, block))
         };
         match reaction {
-            // TntBlock.prime asks an adventure player's item, and only an arrow has one.
+            // Only an arrow has an item for an adventure player.
             Some(BlockReaction::PrimeTnt)
-                if by_player && lp.common.pl.mode == GameMode::Adventure => {}
+                if !self.projectile_owner_may_prime(lp, p.owner_fields(), None, block) => {}
             Some(BlockReaction::PrimeTnt) => {
                 if self.tnt_prime_allowed(lp, block) {
                     self.spawn_primed_tnt(lp, block, false, p.owner, p.guest);

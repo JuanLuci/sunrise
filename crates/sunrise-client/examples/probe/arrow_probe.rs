@@ -115,9 +115,7 @@ pub fn main() -> Result<()> {
                             fluids: &motion.fluids,
                             loop_context: crate::test_resources::server_loop_context(),
                             raining: &no_rain,
-                            mob_griefing: true,
                             tnt_explodes: true,
-                            mob_hooks: None,
                             owners: &(),
                         };
                         let targets: Vec<_> = target.iter().map(|t| (Who::Mob(2), t.0)).collect();

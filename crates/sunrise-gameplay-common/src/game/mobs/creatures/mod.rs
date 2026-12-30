@@ -968,7 +968,6 @@ impl crate::game::CommonGame<'_> {
         &'s self,
         lp: &'s crate::game::CommonTurn,
         rain: &'s dyn Fn(BlockPos) -> bool,
-        mob_hooks: Option<&'s dyn sunrise_sim::mobs::MobHooks>,
         owners: &'s dyn sunrise_sim::entities::arrows::OwnerLookup,
     ) -> sunrise_sim::entities::arrows::ArrowScene<'s, 's> {
         sunrise_sim::entities::arrows::ArrowScene {
@@ -979,15 +978,10 @@ impl crate::game::CommonGame<'_> {
             fluids: &self.motion.fluids,
             loop_context: &self.loop_context,
             raining: rain,
-            mob_griefing: self
-                .ui
-                .rules
-                .bool_at(sunrise_game_data::gamerules::vanilla::MOB_GRIEFING),
             tnt_explodes: self
                 .ui
                 .rules
                 .bool_at(sunrise_game_data::gamerules::vanilla::TNT_EXPLODES),
-            mob_hooks,
             owners,
         }
     }

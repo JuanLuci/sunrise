@@ -93,8 +93,7 @@ pub enum ArrowEvent {
     Douse {
         pos: BlockPos,
         state: BlockStateId,
-        owner: Option<Who>,
-        guest: Option<u32>,
+        owner: crate::projectiles::OwnerFields,
     },
     /// The SPLASH and PROJECTILE_SHOOT game events.
     SplashEvent,
