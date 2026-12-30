@@ -531,6 +531,9 @@ impl crate::game::ServerGame<'_> {
             )
         };
         self.write_back_mob(lp, key, Some(&synced));
+        if let Some(body) = lp.common.lv.bodies.mobs.get_mut(key) {
+            drops::leave_drops(body, m);
+        }
         if skulls && let Some(Who::Mob(creeper)) = damage.and_then(|d| d.attacker) {
             // Creeper.droppedSkulls: one head per charged explosion.
             lp.pl.combat.0.charged_exploders.retain(|c| *c != creeper);

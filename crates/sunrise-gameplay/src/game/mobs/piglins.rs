@@ -618,6 +618,25 @@ impl ServerGame<'_> {
             .unwrap_or_default();
         self.piglin_throw_items(lp, key, items);
     }
+    /// Piglin `mob` answers the blow that killed it, struck by a mob that is no piglin:
+    /// it puts its off hand away though dead. A living piglin answers a mob's blow in its AI step.
+    pub(in crate::game::server_side) fn piglin_killed_by_mob(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mob: u32,
+        attacker: u32,
+    ) {
+        if self
+            .mob_object(lp, attacker)
+            .is_some_and(|m| m.species() == Species::Piglin)
+        {
+            return;
+        }
+        if let Some(body) = self.mob_object_mut(lp, mob) {
+            body.extra.piglin.hit_stop = true;
+            self.finish_admiring(lp, mob);
+        }
+    }
     /// `PiglinAi.throwItems`: barters and a baby's unwanted main-hand item
     /// use the same player-directed throw.
     pub fn piglin_throw_items(

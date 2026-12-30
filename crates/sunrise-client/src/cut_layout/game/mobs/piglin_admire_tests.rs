@@ -163,7 +163,14 @@ fn piglin_admire_preserves_components_on_death_and_finish() {
                         d.stack.count == 1 && d.stack.same_item_same_components(&expected)
                     }));
                     if sword {
+                        // The hit that killed it finishes the admiring too: the sword fell once.
                         let id = lp.common.lv.store.base(key).unwrap().id.get();
+                        g.finish_admiring(lp, id);
+                        let body = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
+                        assert!(item_stack(body, OFFHAND).is_none());
+                        assert!(item_stack(body, 0).is_none());
+                        body.extra
+                            .set_slot_stack(sunrise_items::equipment::OFFHAND, Some(held));
                         g.finish_admiring(lp, id);
                         let kept =
                             item_stack(lp.common.lv.bodies.mobs.get(key).unwrap(), 0).unwrap();
