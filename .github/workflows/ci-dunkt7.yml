@@ -34,7 +34,7 @@ jobs:
           ls $HOME/res/26.3 | wc -l
       - if: ${{ !cancelled() && steps.prep.outcome == 'success' }}
         run: |
-          P=$PWD; cd crates/sunrise-gameplay
-          cargo +1.99.1 test --locked --no-run -p sunrise-gameplay --lib > /dev/null 2>&1 || cargo +1.99.1 test --locked --no-run -p sunrise-gameplay --lib
-          E=$(find $P/target/debug/deps -name "sunrise_gameplay-*" -executable -type f | xargs ls -t | head -1); r=0
-          for f in zz_load_time; do echo "== sunrise-gameplay $f"; timeout 2400 $E $f --include-ignored --test-threads 3 > /tmp/o.txt 2>&1 || r=1; grep -aE "FAILED|panicked at|test result" -A6 /tmp/o.txt | cut -c1-500 | head -120; done; exit $r
+          P=$PWD
+          b(){ (cd crates/sunrise-gameplay; cargo +1.99.1 test --profile fast --locked --no-run -p sunrise-gameplay --lib 2>&1 | tail -3); cp $(find $P/target/fast/deps -name 'sunrise_gameplay-*' -executable -type f | xargs ls -t | head -1) $P/$1; }
+          b hash; cp .clone.rs crates/sunrise-gameplay/src/game/world/persist/object_memory.rs; b clone; cp .move.rs crates/sunrise-gameplay/src/game/world/persist/object_memory.rs; git apply -R .undo.patch; b old; cd crates/sunrise-gameplay
+          for n in 1 2 3 4 5 6; do for e in old hash clone; do for k in cow zombie item arrow marker; do echo "== $e"; ZZKIND=$k $P/$e zz_load_time --include-ignored --nocapture 2>&1 | grep -aE 'ZZLOAD|test result'; done; done; done
