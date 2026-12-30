@@ -101,8 +101,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `LivingEntity.stopSleeping` for the players who got up: the beds of
     /// this level nobody sleeps in any more are free again. Runs in each
-    /// level's tick, after the players' packets and sleep ticks, never inside
-    /// a guest's turn.
+    /// level's tick, after the players' packets and sleep ticks, and at once
+    /// for a sleeper whom a hit or a teleport gets up.
     pub fn free_left_beds(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let dim = lp.common.lv.dim();
         let left: Vec<[i32; 3]> = self

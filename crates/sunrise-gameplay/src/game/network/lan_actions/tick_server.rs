@@ -424,6 +424,8 @@ impl crate::game::ServerGame<'_> {
                     })
                 })
             });
+            // Whatever hurt during the body's tick without being settled there.
+            g.wake_hit_sleeper(lp);
             // Player.aiStep's Inventory.tick and doTick's statistics are the body's.
             if body {
                 g.tick_maps(lp);

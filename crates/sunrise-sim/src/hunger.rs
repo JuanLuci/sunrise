@@ -109,6 +109,8 @@ impl PlayerMotion {
             context,
             level: level.reborrow(),
             entity: self.entity_id,
+            sleeping: self.sleeping,
+            woken_by_hit: &mut self.woken_by_hit,
             victim,
             victim_motion: (self.fall_distance, self.fall_flying || self.flying),
             resources,
@@ -136,6 +138,8 @@ struct TickWorld<'a> {
     context: &'a LoopContext,
     level: DamageLevel<'a>,
     entity: i32,
+    sleeping: bool,
+    woken_by_hit: &'a mut bool,
     victim: crate::health::Victim,
     victim_motion: (f64, bool),
     resources: &'a HealthResources,
@@ -213,11 +217,13 @@ impl FoodWorld for TickWorld<'_> {
             .damage
             .id("minecraft:starve")
             .expect("validated starvation source");
+        let asleep = self.sleeping && !*self.woken_by_hit;
         let mut environment = Environment {
             level: self.level.reborrow(),
             invulnerability_checked: None,
             can_harm_player: true,
             entity: self.entity,
+            sleeping: asleep,
             victim: self.victim,
             victim_motion: self.victim_motion,
             causing: 0,
@@ -255,9 +261,11 @@ impl FoodWorld for TickWorld<'_> {
             canceled: false,
             dealt: 0.0,
         };
-        if ServerPlayerCombat::new(self.attributes, self.data, food, self.ids, &mut environment)?
-            .hurt(self.hurt, amount)?
-        {
+        let hurt =
+            ServerPlayerCombat::new(self.attributes, self.data, food, self.ids, &mut environment)?
+                .hurt(self.hurt, amount)?;
+        *self.woken_by_hit |= asleep && !environment.sleeping;
+        if hurt {
             environment
                 .events
                 .push_health(HealthEvent::StarvationDamage(amount));
