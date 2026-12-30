@@ -40,7 +40,7 @@ ALWAYS_RECORDED_OPS = frozenset({
     'falling', 'destroy_progress', 'weather_state', 'chunk_ready', 'server_distances',
     'map_state', 'frame_map_state', 'light', 'player_state', 'player_loop', 'mob_anger',
     'projectile_saved_type', 'raid_state', 'menu_state', 'window_state', 'craft_menu_state', 'map_files',
-    'merchant_state', 'merchant_saved_stats',
+    'merchant_state', 'merchant_saved_stats', 'blocks',
 })
 
 
@@ -52,7 +52,7 @@ def writes_record(op):
         if not isinstance(record, bool):
             raise ValueError(f'{name}: `record` must be a boolean, got {record!r}')
         return record
-    return name in ALWAYS_RECORDED_OPS
+    return name in ALWAYS_RECORDED_OPS or name == 'sent' and op.get('record', True)
 
 
 def records(ops):
@@ -581,6 +581,8 @@ def main():
         java_options.append('-Dsunrise.functionAdmissionFixture=true')
     if synced:
         java_options.append(seed_agent.java_option(build, lock['minecraft']['java_major']))
+    if getattr(corpus_module, 'TICK_PLAYER', False):
+        java_options.append('-Dsunrise.tickPlayer=true')
     if args.record_fangs_ticking_witness:
         (build / 'vanilla.jsonl').unlink(missing_ok=True)
     java_cmd = [

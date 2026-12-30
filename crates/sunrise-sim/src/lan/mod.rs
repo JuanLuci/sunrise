@@ -11,6 +11,7 @@ mod advancements;
 pub mod announced_channels;
 pub mod config_payloads;
 pub mod configuration_tasks;
+pub mod sent_tap;
 pub mod server_effects;
 pub use advancements::ServerAdvancements;
 pub mod arrivals;
