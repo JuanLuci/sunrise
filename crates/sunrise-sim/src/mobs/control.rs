@@ -424,13 +424,6 @@ impl Mob {
                 }
             }
         }
-        // Goat.setYHeadRot: the head is clamped to `getMaxHeadYRot` (15
-        // degrees) from the body on every set, so a standing goat cannot
-        // swivel it further than a walking one.
-        if self.species() == Species::Goat {
-            self.head_yaw =
-                rotate_if_necessary(self.head_yaw, self.body_yaw, self.kind.max_head_y_rot);
-        }
     }
     /// `setYHeadRot`: `LivingEntity` stores `yaw`, `Goat` keeps it within `getMaxHeadYRot` of the body.
     pub fn set_head_yaw(&mut self, yaw: f32) {
@@ -529,13 +522,27 @@ mod goat_head_tests {
         crate::mobs::TestMob::new(1, Arc::new(kind), Vec3::ZERO, 0.0)
     }
 
-    /// `Goat.setYHeadRot`: whatever the look control asks for, a goat's head
-    /// stays within `getMaxHeadYRot` (15 degrees) of its body, standing still
-    /// or walking; another mob turns as far as it likes.
+    /// The look control turns the head past `Goat.setYHeadRot`: only a walking goat
+    /// keeps it within 15 degrees of its body, a standing one looks as far as a cow.
     #[test]
-    fn a_goats_head_stays_within_fifteen_degrees_of_its_body() {
-        let turned = |species: Species| {
+    fn a_goats_head_stays_near_its_body_only_while_it_walks() {
+        let turned = |species: Species, walking: bool| {
             let mut m = mob(species);
+            if walking {
+                let node = |x| crate::mobs::path::PathNode {
+                    x,
+                    y: 0,
+                    z: 0,
+                    kind: crate::mobs::path::PathType::Walkable,
+                };
+                m.ai.nav.path = Some(crate::mobs::path::Path {
+                    nodes: vec![node(0), node(1)],
+                    next: 0,
+                    target: [1, 0, 0],
+                    dist_to_target: 0.0,
+                    reached: true,
+                });
+            }
             m.body_yaw = 0.0;
             // A target 40 blocks to the side: a quarter turn away.
             m.ai.look.kind = LookKind::Default;
@@ -546,14 +553,16 @@ mod goat_head_tests {
             m.mob.look_control_tick(&mut m.base);
             degrees_difference(m.body_yaw, m.head_yaw)
         };
-        let goat = turned(Species::Goat);
+        let walking = turned(Species::Goat, true);
         assert!(
-            goat.abs() <= 15.0 + 1.0e-3,
-            "the goat's head turned {goat} degrees from its body"
+            walking.abs() <= 15.0 + 1.0e-3,
+            "the walking goat's head turned {walking} degrees from its body"
         );
-        assert!(
-            turned(Species::Cow).abs() > 15.0,
-            "a cow is not held to the goat's 15 degrees"
-        );
+        assert_eq!(turned(Species::Goat, false), turned(Species::Cow, false));
+        assert!(turned(Species::Goat, false).abs() > 15.0);
+        // `setYHeadRot` itself is held to the 15 degrees.
+        let mut set = mob(Species::Goat);
+        set.set_head_yaw(90.0);
+        assert_eq!(set.head_yaw, 15.0);
     }
 }

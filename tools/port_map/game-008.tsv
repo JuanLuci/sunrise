@@ -28,7 +28,7 @@ LongJumpToRandomPos.canStillUse	inline	crates/sunrise-sim/src/mobs/frog.rs::Long
 LongJumpToRandomPos.start	inline	crates/sunrise-sim/src/mobs/frog.rs::LongJump::start	goal stand-in for the frog and goat brains (#3946; no tick parity: the probe has no frog or goat brain)
 LongJumpToRandomPos.tick	inline	crates/sunrise-sim/src/mobs/frog.rs::LongJump::tick	goal stand-in for the frog and goat brains (#3946; no tick parity: the probe has no frog or goat brain)
 LongJumpToRandomPos.pickCandidate	inline	crates/sunrise-sim/src/mobs/frog.rs::LongJump::pick	goal stand-in for the frog and goat brains (#3946; no tick parity: the probe has no frog or goat brain)
-LongJumpToRandomPos.getJumpCandidate	inline	crates/sunrise-sim/src/mobs/frog.rs::LongJump::draw	goal stand-in for the frog and goat brains (#3946; no tick parity: the probe has no frog or goat brain)
+LongJumpToRandomPos.getJumpCandidate	inline	crates/sunrise-sim/src/mobs/frog.rs::draw	goal stand-in for the frog and goat brains (#3946; no tick parity: the probe has no frog or goat brain)
 LongJumpToRandomPos.isAcceptableLandingPosition	inline	crates/sunrise-sim/src/mobs/frog.rs::acceptable_landing	goal stand-in for the frog and goat brains (#3946; no tick parity: the probe has no frog or goat brain)
 LongJumpToRandomPos.calculateOptimalJumpVector	inline	crates/sunrise-sim/src/mobs/frog.rs::optimal_jump_vector	goal stand-in for the frog and goat brains (#3946; no tick parity: the probe has no frog or goat brain)
 LookAndFollowTradingPlayerSink.followPlayer	port	crates/sunrise-sim/src/mobs/villager_brain/tasks.rs::follow_trading_player
@@ -48,8 +48,8 @@ PlayTagWithOtherKids.checkHowManyChasersEachFriendHas	inline	crates/sunrise-sim/
 PlayTagWithOtherKids.isFriendChasingMe	inline	crates/sunrise-sim/src/mobs/villager_brain.rs::B::try_start	the chased kid runs to a random spot inside the village (land_random_pos, 10 tries, one section from the village)
 PoiCompetitorScan.selectWinner	inline	crates/sunrise-sim/src/mobs/villager_brain.rs::B::try_start	PoiCompetitorScan arm: higher xp keeps the site, a tie goes to the later villager; gap: minor: only this villager's own site is erased, a losing neighbour loses its site in its own scan
 PoiCompetitorScan.competesForSameJobsite	inline	crates/sunrise-sim/src/mobs/villager_brain.rs::B::try_start	same job site and profession; the profession is compared with this villager's, not with the site's POI type
-PrepareRamNearestTarget.start	port	crates/sunrise-sim/src/mobs/goat.rs::Ram::start	picks the nearest allowed target and chooses a ramming spot
-PrepareRamNearestTarget.canStillUse	port	crates/sunrise-sim/src/mobs/goat.rs::Ram::can_continue	prepare phase: a candidate whose target lives, within the 160 tick time out
+PrepareRamNearestTarget.start	port	crates/sunrise-sim/src/mobs/goat.rs::Behavior::try_start	picks the nearest allowed target and chooses a ramming spot
+PrepareRamNearestTarget.canStillUse	port	crates/sunrise-sim/src/mobs/goat.rs::Behavior::can_still_use	a candidate whose target lives, within the 160 tick time out
 PrepareRamNearestTarget.getEdgeOfBlock	inline	crates/sunrise-sim/src/mobs/goat.rs::prepare_tick	half block offset by the sign toward the target
 RandomStroll.fly	inline	crates/sunrise-sim/src/mobs/animal_brain.rs::B::trigger	Stroll arm with fly set (ghastling); only without a walk target
 RandomStroll.strollFlyOrSwim	inline	crates/sunrise-sim/src/mobs/animal_brain.rs::B::trigger	Stroll arm: only without a walk target, walk target set or erased; the monster and warden brains have their own stroll arms

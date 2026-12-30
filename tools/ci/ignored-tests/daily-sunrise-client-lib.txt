@@ -227,8 +227,9 @@ sunrise-sim mobs::goals::peaceful_targets_tests::peaceful_mobs_never_target_the_
 sunrise-sim mobs::goals::visibility_hook_tests::a_mods_visibility_scales_the_targeting_range lib daily resources
 sunrise-sim mobs::goals::visibility_hook_tests::a_worn_head_hides_the_player_only_from_its_own_type lib daily resources
 sunrise-sim mobs::goat::goat_ram_tests::a_ram_angers_no_mob_but_a_plain_mob_attack_does lib daily resources
-sunrise-sim mobs::goat::ram_tests::a_fed_or_bred_goat_starts_no_ram lib daily resources
+sunrise-sim mobs::goat::ram_tests::a_finished_ram_draws_its_wait_from_the_level lib daily resources
 sunrise-sim mobs::goat::ram_tests::a_ram_posts_the_hits_damage_with_its_push lib daily resources
+sunrise-sim mobs::goat::ram_tests::the_cooldowns_and_the_food_choose_the_goats_activity lib daily resources
 sunrise-sim mobs::golem::created_golem_tests::a_golem_a_player_built_never_targets_one lib daily resources
 sunrise-sim mobs::golem::tests::a_creeper_that_hurts_an_iron_golem_is_never_fought_back lib daily resources
 sunrise-sim mobs::golem::tests::a_golem_hurt_by_a_player_forgets_its_target_once_under_universal_anger lib daily resources

@@ -560,6 +560,49 @@ def scenarios():
         'player 40.5 -60 0.5',
         'mob minecraft:wither 0.5 -58 0.5 0 42',
     ], 'difficulty=2 time=18000')
+    # GoatAi: idle with both cooldowns (stroll, looks), food, breeding, a calf behind an adult, panic, the ram
+    # at a player, a sheep and a log, a charge with no room, the long jump, and a herd doing all of it.
+    PEN = ['fill -9 -60 -9 9 -60 9 minecraft:oak_fence', 'fill -8 -60 -8 8 -60 8 minecraft:air']
+    LEDGES = [f'fill {x} -60 {z} {x + 1} {y} {z + 1} minecraft:stone'
+              for x, z, y in [(3, 0, -58), (-4, 1, -57), (0, 4, -58), (1, -5, -57), (-3, -4, -58), (4, 4, -57)]]
+    IDLE = 'persistent ramcd=5000 jumpcd=5000'
+    add('goat_idle', 600, ['player 4.5 -60 0.5'] + PEN + [
+        f'mob minecraft:goat {x} -60 {z} 0 {seed} {IDLE}' for x, z, seed in
+        [(0.5, 0.5, 501), (-3.5, 2.5, 502), (2.5, -4.5, 503), (5.5, 5.5, 504)]])
+    add('goat_tempted', 400, ['player 7.5 -60 0.5 hand=minecraft:wheat',
+                              f'mob minecraft:goat 0.5 -60 0.5 0 511 {IDLE}',
+                              f'mob minecraft:goat -1.5 -60 5.5 0 512 persistent',
+                              f'mob minecraft:goat 1.5 -60 -5.5 0 513 {IDLE} baby'])
+    add('goat_breed', 300, PEN + [f'mob minecraft:goat 0.5 -60 0.5 0 521 {IDLE} inlove',
+                                  f'mob minecraft:goat 4.5 -60 2.5 90 522 {IDLE} inlove',
+                                  f'mob minecraft:goat -4.5 -60 -3.5 90 523 {IDLE}'])
+    add('goat_calf', 500, PEN + [f'mob minecraft:goat 0.5 -60 0.5 0 531 {IDLE}',
+                                 f'mob minecraft:goat 7.5 -60 6.5 90 532 {IDLE} baby',
+                                 f'mob minecraft:goat -6.5 -60 -6.5 90 533 {IDLE} baby'])
+    add('goat_panic', 300, ['player 3.5 -60 0.5', f'mob minecraft:goat 0.5 -60 0.5 0 541 {IDLE}',
+                            f'mob minecraft:goat -2.5 -60 3.5 0 542 persistent ramcd=80 jumpcd=5000',
+                            'hurt 20 0', 'hurt 60 1', 'hurt 150 0'])
+    add('goat_panic_pool', 22, ['player 3.5 -60 0.5', 'fill -4 -61 2 -2 -61 4 minecraft:water',
+                                 'block 0 -60 0 minecraft:fire',
+                                 f'mob minecraft:goat 0.5 -60 0.5 0 545 {IDLE}'])
+    add('goat_ram_player', 500, ['player 6.5 -60 0.5', 'mob minecraft:goat 0.5 -60 0.5 0 551 persistent ramcd=30 jumpcd=5000',
+                                 'mob minecraft:goat -5.5 -60 3.5 0 552 persistent ramcd=90 jumpcd=5000 screaming',
+                                 'mob minecraft:goat 2.5 -60 -6.5 0 553 persistent ramcd=150 jumpcd=5000 baby'])
+    add('goat_ram_sheep', 400, PEN + ['mob minecraft:goat 0.5 -60 0.5 0 561 persistent ramcd=20 jumpcd=5000 screaming',
+                                      'mob minecraft:sheep 5.5 -60 0.5 0 562 persistent noai',
+                                      'mob minecraft:sheep -4.5 -60 4.5 0 563 persistent'])
+    add('goat_ram_log', 400, ['fill 7 -60 -8 7 -57 8 minecraft:oak_log', 'player 6.5 -60 0.5',
+                              'mob minecraft:goat 0.5 -60 0.5 0 571 persistent ramcd=20 jumpcd=5000 screaming',
+                              'mob minecraft:goat -1.5 -60 4.5 0 572 persistent ramcd=60 jumpcd=5000 screaming'])
+    add('goat_ram_no_room', 300, ['fill -3 -60 -3 3 -58 3 minecraft:glass', 'fill -2 -60 -2 2 -58 2 minecraft:air',
+                                  'player 1.5 -60 1.5', 'mob minecraft:goat -1.5 -60 -1.5 0 581 persistent ramcd=10 jumpcd=5000'])
+    add('goat_jump', 400, LEDGES + [f'mob minecraft:goat 0.5 -60 0.5 0 {591 + k} persistent ramcd=5000 jumpcd={20 + 90 * k}'
+                                    for k in range(3)])
+    add('goat_jump_flat', 300, ['mob minecraft:goat 0.5 -60 0.5 0 596 persistent ramcd=5000 jumpcd=20'])
+    add('goat_herd', 800, ['player 12.5 -60 0.5'] + LEDGES + [
+        f'mob minecraft:goat {(k % 5) * 3 - 10.5} -60 {(k // 5) * 4 - 6.5} {k * 40} {600 + k} persistent '
+        f'ramcd={40 + 97 * k} jumpcd={60 + 71 * (19 - k)}' + (' baby' if k % 6 == 5 else '') + (' screaming' if k % 7 == 3 else '')
+        for k in range(20)])
 
     return s
 
@@ -864,7 +907,7 @@ def main():
         jfr = build / 'writers.jfr'
         jfr.unlink(missing_ok=True)
         record = [f'-XX:StartFlightRecording:method-trace={writer_filter()},filename={jfr}'] if args.writers else []
-        oracle_harness.run_logged(['java', '-Xmx8g', '-Djava.awt.headless=true', *record, '-cp', str(classes) + os.pathsep + dependencies,
+        oracle_harness.run_logged(['java', '-Xmx8g', '-Djava.awt.headless=true', '--add-opens', 'java.base/java.util=ALL-UNNAMED', *record, '-cp', str(classes) + os.pathsep + dependencies,
                                    'dev.sunriselab.parity.VanillaMobAiOracle', inputs, build / 'vanilla.txt', world],
                                   build, 'vanilla', timeout=3600)
     if not args.java_only:
@@ -877,7 +920,8 @@ def main():
                        CARGO_PROFILE_RELEASE_LTO='false', CARGO_PROFILE_RELEASE_CODEGEN_UNITS='16')
         oracle_harness.run_logged(command, build, 'compile-rust', env=env)
         binary = target / 'fast/examples/client_probe'
-        oracle_harness.run_logged([binary, 'mob_ai_probe', lab.RESOURCES, inputs, build / 'sunrise.txt'], build, 'sunrise')
+        oracle_harness.run_logged([binary, 'mob_ai_probe', lab.RESOURCES, inputs, build / 'sunrise.txt'], build, 'sunrise',
+                                  env=dict(os.environ, SUNRISE_TEST_SEEDS='1'))
     if args.java_only:
         return
     names = {s[0] for _, s in chosen}

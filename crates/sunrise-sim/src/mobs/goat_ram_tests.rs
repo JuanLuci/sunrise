@@ -5,6 +5,7 @@
 //! starts. A plain `mob_attack` still angers its victim.
 use super::ram_tick;
 use crate::health::TestLevel;
+use crate::mobs::animal_brain::{Bx, ensure_brain};
 use crate::mobs::goals::Cx;
 use crate::mobs::world::with_test_world;
 use crate::mobs::{Damage, DamageKind, MobEvent, MobTypes, MobWorld, TestMob, Who};
@@ -84,15 +85,18 @@ fn a_ram_angers_no_mob_but_a_plain_mob_attack_does() {
             scene.others = &seen;
             let mut test_level = TestLevel::new(0);
             let mut events = Vec::new();
+            ensure_brain(&mut goat.mob, &goat.base);
             ram_tick(
                 &mut goat.mob,
-                &mut Cx {
+                &mut Bx {
                     w: &scene,
                     base: &mut goat.base,
                     synced: &mut goat.synced,
                     level: &mut test_level.level(),
                     events: &mut events,
+                    now: 0,
                 },
+                Vec3::ZERO,
             );
             let (amount, source) = events
                 .iter()

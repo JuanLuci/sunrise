@@ -1,14 +1,19 @@
 //! Goats (`Goat`, `GoatAi`): the lowered head (`lowerHeadTick`, entity
-//! events 58 and 59) and the ram activity: `PrepareRamNearestTarget` picks
-//! the nearest living thing it can see, walks to a spot four to seven
-//! blocks away in a straight line and waits there 20 ticks with its head
-//! down; `RamTarget` then charges at it, knocks it back, or breaks a horn
-//! on a log, stone or ore. Both are one goal here. The long jump activity is
-//! the frog's goal (frog.rs) with the goat's numbers.
+//! events 58 and 59) and the behaviours only a goat's brain has. The ram:
+//! `PrepareRamNearestTarget` picks the nearest living thing it can see, walks
+//! to a spot four to seven blocks away in a straight line and waits there 20
+//! ticks with its head down; `RamTarget` then charges at it, knocks it back,
+//! or breaks a horn on a log, stone or ore. The long jump:
+//! `LongJumpToRandomPos` picks a spot it cannot walk to, faces it for 40 ticks
+//! and leaps; `LongJumpMidJump` holds the pose until it lands. The rest of the
+//! brain is in animal_brain.rs.
 use super::{
     Damage, DamageKind, EntityBase, Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld, Who,
-    goals::{Cx, Goal, LOOK, MOVE, goal_clone},
+    animal_brain::{self, Bx, Tracker, WalkTarget, find_closest, mem, mem_ref},
+    brain::Timed,
+    frog, sync,
 };
+use crate::store::base::BaseFlags;
 use mod_api::SoundSource;
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 
@@ -21,79 +26,33 @@ const MAX_RAM_DISTANCE: i32 = 7;
 /// `PrepareRamNearestTarget.TIME_OUT_DURATION` and `RamTarget`'s.
 const PREPARE_TIME_OUT: i32 = 160;
 const RAM_TIME_OUT: i32 = 200;
-/// `NEAREST_VISIBLE_LIVING_ENTITIES` reaches 16 blocks.
-const SENSE_RANGE: f64 = 16.0;
+/// `GoatAi.TIME_BETWEEN_LONG_JUMPS`, `MAX_LONG_JUMP_WIDTH` and
+/// `MAX_LONG_JUMP_HEIGHT`.
+const LONG_JUMPS: (i32, i32) = (600, 1200);
+const JUMP_WIDTH: i32 = 5;
+const JUMP_HEIGHT: i32 = 5;
+/// `LongJumpToRandomPos.FIND_JUMP_TRIES`, `PREPARE_JUMP_DURATION` and its
+/// timeout, and `LongJumpMidJump.TIME_OUT_DURATION`.
+const FIND_JUMP_TRIES: i32 = 20;
+const PREPARE_JUMP_DURATION: i64 = 40;
+const JUMP_TIME_OUT: i32 = 200;
+const MID_JUMP_TIME_OUT: i32 = 100;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-enum Phase {
-    #[default]
-    Done,
-    Prepare,
-    /// `RAM_TARGET` is set; `RamTarget` starts on the next tick.
-    RamStart,
-    Ram,
-}
 #[derive(Clone, Copy, Debug)]
-struct Candidate {
+pub(super) struct Candidate {
     start: [i32; 3],
     target_pos: [i32; 3],
     target: Who,
 }
 
-/// The lowered head and the ram behaviours' state. `RAM_COOLDOWN_TICKS` is a
-/// brain memory (`ram_cooldown_ticks`), saved with the others.
+/// The lowered head. `RAM_COOLDOWN_TICKS` and `LONG_JUMP_COOLDOWN_TICKS` are
+/// brain memories kept with `finalizeSpawn`'s, saved with the others.
 #[derive(Clone, Debug, Default)]
 pub struct State {
     lower_head_tick: i32,
     lowering_head: bool,
-    phase: Phase,
-    candidate: Option<Candidate>,
-    reached_at: Option<i32>,
-    /// `RAM_TARGET`, and the direction of the charge.
-    ram_target: Option<Vec3>,
-    ram_direction: Vec3,
-    time: i32,
     /// `LivingEntity.discardFriction`, set through the long jump.
     pub discard_friction: bool,
-}
-
-pub fn register(m: &mut Mob) {
-    m.ai.goals.add(2, Ram);
-    // `GoatAi.initLongJumpActivity`: the long jump activity comes after the
-    // ram activity and before the idle one.
-    m.ai.goals.add(2, super::frog::LongJump::default());
-}
-/// The goat's long jump activity is the one in use: `GoatAi` tries the ram
-/// activity first, so the ram cooldown runs, and the long jump activity wants
-/// no tempting player, no breed target and no walk target (the navigation is
-/// idle).
-pub(super) fn long_jump_activity(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
-    ram_cooldown(m) > 0 && m.ai.nav.is_done() && !tempted(m, base, w) && !breeding(m, base, w)
-}
-/// `TemptingSensor.forAnimal`: a player within 10 blocks holds goat food.
-fn tempted(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
-    let holds = |item: &Option<std::sync::Arc<str>>| {
-        item.as_deref()
-            .is_some_and(|i| m.kind.food.iter().any(|f| f.as_str() == i))
-    };
-    w.selected_player().is_some_and(|p| {
-        p.alive
-            && !p.spectator
-            && m.distance_sqr(base, p.position) <= 100.0
-            && (holds(&p.main_hand) || holds(&p.off_hand))
-            && m.rider.is_none()
-    })
-}
-/// `AnimalMakeLove.checkExtraStartConditions`: the goat is in love and an
-/// adult goat in love is near, so `BREED_TARGET` is set or about to be.
-fn breeding(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
-    let id = base.id.get();
-    m.extra.in_love > 0
-        && w.nearby(base.position(), 8.0, move |s| {
-            s.id != id && s.species == super::Species::Goat && s.in_love && !s.baby
-        })
-        .next()
-        .is_some()
 }
 
 /// `Goat.handleEntityEvent`: 58 lowers the head, 59 raises it.
@@ -118,32 +77,25 @@ pub fn tick(m: &mut Mob) {
     let g = &mut m.extra.goat;
     g.lower_head_tick += if g.lowering_head { 1 } else { -2 };
     g.lower_head_tick = g.lower_head_tick.clamp(0, 20);
-    // `CountDownCooldownTicks(RAM_COOLDOWN_TICKS)`: one less each tick, erased
-    // once it runs out.
-    let cooldown = ram_cooldown(m);
-    if cooldown > 0 {
-        set_ram_cooldown(m, cooldown - 1);
-    }
-    // `CountDownCooldownTicks(LONG_JUMP_COOLDOWN_TICKS)` of the core activity.
-    super::frog::count_down_cooldown(m);
 }
-/// `RAM_COOLDOWN_TICKS`: 0 when absent.
-pub fn ram_cooldown(m: &Mob) -> i32 {
+/// `RAM_COOLDOWN_TICKS`.
+pub fn ram_cooldown(m: &Mob) -> Option<i32> {
     m.extra
         .memories
         .iter()
         .find(|x| x.0 == RAM_COOLDOWN)
-        .map_or(0, |x| x.1 as i32)
+        .map(|x| x.1 as i32)
 }
-fn set_ram_cooldown(m: &mut Mob, ticks: i32) {
+pub fn set_ram_cooldown(m: &mut Mob, ticks: Option<i32>) {
     let memories = &mut m.extra.memories;
-    match memories.iter().position(|x| x.0 == RAM_COOLDOWN) {
-        Some(i) if ticks > 0 => memories[i].1 = i64::from(ticks),
-        Some(i) => {
+    let at = memories.iter().position(|x| x.0 == RAM_COOLDOWN);
+    match (at, ticks) {
+        (Some(i), Some(t)) => memories[i] = (RAM_COOLDOWN, i64::from(t), i64::MAX),
+        (Some(i), None) => {
             memories.remove(i);
         }
-        None if ticks > 0 => memories.push((RAM_COOLDOWN, i64::from(ticks), i64::MAX)),
-        None => {}
+        (None, Some(t)) => memories.push((RAM_COOLDOWN, i64::from(t), i64::MAX)),
+        (None, None) => {}
     }
 }
 const RAM_COOLDOWN: &str = "ram_cooldown_ticks";
@@ -152,21 +104,21 @@ pub fn ramming_x_head_rot(m: &Mob) -> f32 {
     let max = if m.is_baby() { 52.5_f32 } else { 30.0 };
     m.extra.goat.lower_head_tick as f32 / 20.0 * max * (std::f32::consts::PI / 180.0)
 }
-/// A server's `level.broadcastEntityEvent(goat, 58 or 59)`, sent when it
-/// changes what the goat does.
+/// A server's `level.broadcastEntityEvent(goat, 58 or 59)`.
 fn lower_head(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>, lower: bool) {
-    if m.extra.goat.lowering_head != lower {
-        let event: i8 = if lower { 58 } else { 59 };
-        entity_event(m, event as u8);
-        events.push(MobEvent::EntityEvent {
-            mob: base.id.get(),
-            event,
-            at: base.position().components(),
-        });
-    }
+    let event: i8 = if lower { 58 } else { 59 };
+    entity_event(m, event as u8);
+    events.push(MobEvent::EntityEvent {
+        mob: base.id.get(),
+        event,
+        at: base.position().components(),
+    });
 }
-fn between(m: &mut Mob, (min, max): (i32, i32)) -> i32 {
-    m.random.next_int_between_inclusive(min, max).unwrap_or(min)
+/// `UniformInt.sample` of the level's random.
+fn sample(cx: &mut Bx, (min, max): (i32, i32)) -> i32 {
+    cx.level.random().map_or(min, |r| {
+        r.next_int_between_inclusive(min, max).unwrap_or(min)
+    })
 }
 /// `Goat.isScreamingGoat`.
 fn screaming(synced: MobSyncedRef<'_>) -> bool {
@@ -249,193 +201,90 @@ fn ramming_start(
     })
 }
 /// `PrepareRamNearestTarget.chooseRamPosition`.
-fn choose(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld, target: Who) {
-    let g = &mut m.extra.goat;
-    g.reached_at = None;
-    let Some(t) = w.target_info(target) else {
-        g.candidate = None;
-        return;
-    };
-    let target_pos = block_of(t.position);
-    m.extra.goat.candidate = ramming_start(m, base, synced, w, target_pos).map(|start| Candidate {
+fn choose(m: &mut Mob, cx: &mut Bx, target: Who) -> Option<Candidate> {
+    let target_pos = block_of(cx.w.target_info(target)?.position);
+    let start = ramming_start(m, cx.base, cx.synced.read(), cx.w, target_pos)?;
+    Some(Candidate {
         start,
         target_pos,
         target,
-    });
+    })
 }
-/// The nearest living thing the goat sees that `RAM_TARGET_CONDITIONS`
-/// allow: not a goat, a player who is not creative or a spectator.
-fn nearest_target(m: &mut Mob, base: &EntityBase, w: &MobWorld) -> Option<Who> {
-    let mut best: Option<(Who, f64)> = None;
-    if let Some(p) = w.selected_player()
-        && p.alive
-        && !p.creative
-        && !p.spectator
-        && !w
-            .selected_player_identity()
-            .is_some_and(|(_, pid)| w.teams.player_allied(base.id.get(), pid))
-        && m.distance_sqr(base, p.position) <= SENSE_RANGE * SENSE_RANGE
-        && m.sees(base, w, Who::Player)
-    {
-        best = Some((Who::Player, m.distance_sqr(base, p.position)));
-    }
+/// `GoatAi.RAM_TARGET_CONDITIONS`, a combat test with no range: anything but a
+/// goat, inside the world border, that can be attacked, is no ally and is in
+/// sight.
+fn may_ram(m: &mut Mob, base: &EntityBase, w: &MobWorld, who: Who) -> bool {
     let id = base.id.get();
-    let mobs: Vec<(u32, f64)> = w
-        .nearby(base.position(), SENSE_RANGE, |s| {
-            s.id != id && s.species != super::Species::Goat && s.seen_as_enemy()
-        })
-        .map(|s| (s.id, m.distance_sqr(base, s.position)))
-        .collect();
-    for (mob, d) in mobs {
-        if best.is_none_or(|b| d < b.1) && m.sees(base, w, Who::Mob(mob)) {
-            best = Some((Who::Mob(mob), d));
-        }
-    }
-    best.map(|b| b.0)
-}
-
-/// `PrepareRamNearestTarget` and `RamTarget` of the ram activity.
-#[derive(Clone, Debug)]
-struct Ram;
-impl Goal for Ram {
-    goal_clone!();
-    #[inline]
-    fn flags(&self) -> u8 {
-        MOVE | LOOK
-    }
-    #[inline]
-    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        // `GoatAi.initRamActivity`: the ram activity wants the cooldown over,
-        // no tempting player and no breed target, and `updateActivity` picks
-        // RAM before IDLE: a goat being fed or bred only follows.
-        ram_cooldown(m) <= 0 && !tempted(m, cx.base, cx.w) && !breeding(m, cx.base, cx.w)
-    }
-    #[inline]
-    fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        let phase = m.extra.goat.phase;
-        match phase {
-            Phase::Done => false,
-            Phase::Prepare => {
-                // `GoatAi.updateActivity` runs every tick: a player who starts
-                // feeding the goat, or a breed target that appears, switches the
-                // activity away and `PrepareRamNearestTarget.stop` starts the
-                // cooldown. (A charge under way keeps `RAM_TARGET`; only its own
-                // `canStillUse` ends that one.)
-                let g = &m.extra.goat;
-                !tempted(m, cx.base, cx.w)
-                    && !breeding(m, cx.base, cx.w)
-                    && g.time <= PREPARE_TIME_OUT
-                    && g.candidate
-                        .is_some_and(|c| cx.w.target_info(c.target).is_some_and(|t| t.alive))
+    let bounds = match who {
+        Who::Player => {
+            let Some(p) = w.selected_player() else {
+                return false;
+            };
+            let allied = w
+                .selected_player_identity()
+                .is_some_and(|(_, pid)| w.teams.player_allied(id, pid));
+            if !p.alive || p.creative || p.spectator || w.difficulty.id == 0 || allied {
+                return false;
             }
-            Phase::RamStart | Phase::Ram => {
-                let g = &m.extra.goat;
-                g.ram_target.is_some() && g.time <= RAM_TIME_OUT
+            p.bounds
+        }
+        Who::Mob(other) => {
+            let Some(s) = w.seen(other) else { return false };
+            if other == id
+                || !s.alive
+                || s.species == super::Species::Goat
+                || !s.seen_as_enemy()
+                || crate::scoreboard::teams_allied(w.teams.of(Who::Mob(id)), w.teams.of(who))
+            {
+                return false;
             }
+            s.bounds
         }
-    }
-    #[inline]
-    fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.extra.goat.phase = Phase::Prepare;
-        m.extra.goat.time = 0;
-        m.extra.goat.reached_at = None;
-        m.extra.goat.candidate = None;
-        if let Some(target) = nearest_target(m, cx.base, cx.w) {
-            choose(m, cx.base, cx.synced.read(), cx.w, target);
-        }
-    }
-    #[inline]
-    fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
-        match m.extra.goat.phase {
-            // PrepareRamNearestTarget.stop: no ram target, so the head comes
-            // up and the cooldown starts.
-            Phase::Prepare => {
-                lower_head(m, cx.base, cx.events, false);
-                let wait = rams(cx.synced.read()).0;
-                set_ram_cooldown(m, wait);
-            }
-            // RamTarget.finishRam (also what its timeout leaves undone).
-            Phase::RamStart | Phase::Ram => finish_ram(m, cx.base, cx.synced.read(), cx.events),
-            Phase::Done => {}
-        }
-        m.extra.goat.phase = Phase::Done;
-        m.extra.goat.candidate = None;
-    }
-    #[inline]
-    fn every_tick(&self) -> bool {
-        true
-    }
-    #[inline]
-    fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.extra.goat.time += 1;
-        match m.extra.goat.phase {
-            Phase::Prepare => prepare_tick(m, cx),
-            Phase::RamStart => {
-                // RamTarget.start: charge from here at the ram target.
-                let (Some(target), here) = (m.extra.goat.ram_target, block_of(cx.base.position()))
-                else {
-                    return;
-                };
-                let d = Vec3::new(
-                    f64::from(here[0]) - target.x,
-                    0.0,
-                    f64::from(here[2]) - target.z,
-                );
-                m.extra.goat.ram_direction = d.normalize();
-                m.extra.goat.phase = Phase::Ram;
-                m.extra.goat.time = 0;
-                m.nav_move_to_entity(
-                    cx.base,
-                    cx.synced.read(),
-                    cx.w,
-                    [target.x, target.y, target.z],
-                    0,
-                    3.0,
-                );
-                ram_tick(m, cx);
-            }
-            Phase::Ram => ram_tick(m, cx),
-            Phase::Done => {}
-        }
-    }
+    };
+    let inside = w.border.is_none_or(|border| {
+        let (lo, hi) = (bounds.min_position(), bounds.max_position());
+        border.is_within_bounds(lo.x, lo.z, 0.0)
+            && border.is_within_bounds(hi.x - 1.0e-5, hi.z - 1.0e-5, 0.0)
+    });
+    inside && m.sees(base, w, who)
 }
 /// `PrepareRamNearestTarget.tick`.
-fn prepare_tick(m: &mut Mob, cx: &mut Cx) {
-    let Some(c) = m.extra.goat.candidate else {
-        return;
-    };
+fn prepare_tick(
+    m: &mut Mob,
+    cx: &mut Bx,
+    candidate: &mut Option<Candidate>,
+    reached_at: &mut Option<i64>,
+) {
+    let Some(c) = *candidate else { return };
     let Some(t) = cx.w.target_info(c.target) else {
         return;
     };
-    m.look_at([t.position.x, t.eye_y, t.position.z]);
-    let now = cx.base.tick_count as i32;
-    let at = [
-        f64::from(c.start[0]) + 0.5,
-        f64::from(c.start[1]),
-        f64::from(c.start[2]) + 0.5,
-    ];
-    if m.ai.nav.is_done() && block_of(cx.base.position()) != c.start {
-        m.nav_move_to_entity(cx.base, cx.synced.read(), cx.w, at, 0, 1.25);
-    }
+    let mm = mem(m);
+    mm.walk_target.set(WalkTarget {
+        target: Tracker::Block(c.start),
+        speed: 1.25,
+        close: 0,
+    });
+    mm.look_target.set(Tracker::entity(c.target, true));
     if block_of(t.position) != c.target_pos {
         // The target moved: the head comes up and a new spot is chosen.
         lower_head(m, cx.base, cx.events, false);
         m.nav_stop();
-        choose(m, cx.base, cx.synced.read(), cx.w, c.target);
+        *reached_at = None;
+        *candidate = choose(m, cx, c.target);
     } else if block_of(cx.base.position()) == c.start {
         lower_head(m, cx.base, cx.events, true);
-        let since = *m.extra.goat.reached_at.get_or_insert(now);
-        if i64::from(now - since) >= RAM_PREPARE_TIME {
+        let since = *reached_at.get_or_insert(cx.now);
+        if cx.now - since >= RAM_PREPARE_TIME {
             // getEdgeOfBlock.
-            let (x, z) = (
-                f64::from(c.target_pos[0])
+            let edge = |i: usize| {
+                f64::from(c.target_pos[i])
                     + 0.5
-                    + 0.5 * f64::from(sign(c.target_pos[0] - c.start[0])),
-                f64::from(c.target_pos[2])
-                    + 0.5
-                    + 0.5 * f64::from(sign(c.target_pos[2] - c.start[2])),
-            );
-            m.extra.goat.ram_target = Some(Vec3::new(x, f64::from(c.target_pos[1]), z));
+                    + 0.5 * f64::from((c.target_pos[i] - c.start[i]).signum())
+            };
+            mem(m)
+                .ram_target
+                .set(Vec3::new(edge(0), f64::from(c.target_pos[1]), edge(2)));
             let sound = if screaming(cx.synced.read()) {
                 "entity.goat.screaming.prepare_ram"
             } else {
@@ -443,16 +292,12 @@ fn prepare_tick(m: &mut Mob, cx: &mut Cx) {
             };
             let pitch = m.voice_pitch();
             play(cx.base, cx.events, sound, pitch);
-            m.extra.goat.candidate = None;
-            m.extra.goat.phase = Phase::RamStart;
+            *candidate = None;
         }
     }
 }
-fn sign(v: i32) -> i32 {
-    v.signum()
-}
-/// `RamTarget.tick`.
-fn ram_tick(m: &mut Mob, cx: &mut Cx) {
+/// `RamTarget.tick`, charging along `direction`.
+fn ram_tick(m: &mut Mob, cx: &mut Bx, direction: Vec3) {
     let impact = if screaming(cx.synced.read()) {
         "entity.goat.screaming.ram_impact"
     } else {
@@ -497,13 +342,12 @@ fn ram_tick(m: &mut Mob, cx: &mut Cx) {
         // double) scales it.
         let force = if m.is_baby() { 1.0 } else { 2.5 };
         let power = f64::from(factor) * force;
-        let d = m.extra.goat.ram_direction;
         // The knockback's source is `mobAttack`, not the hurt's `noAggroMobAttack`.
         let event = MobEvent::Knockback {
             target,
             power,
-            x: d.x,
-            z: d.z,
+            x: direction.x,
+            z: direction.z,
             source: Damage::mob(self_id, from),
             apply_blocking: Some(amount),
         };
@@ -512,44 +356,35 @@ fn ram_tick(m: &mut Mob, cx: &mut Cx) {
         } else {
             event
         });
-        finish_ram(m, cx.base, cx.synced.read(), cx.events);
+        finish_ram(m, cx);
         play(cx.base, cx.events, impact, 1.0);
     } else if rammed_horn_block(m, cx.base, cx.w) {
         play(cx.base, cx.events, impact, 1.0);
         if drop_horn(m, cx.base, cx.synced, cx.events) {
             play(cx.base, cx.events, "entity.goat.horn_break", 1.0);
         }
-        finish_ram(m, cx.base, cx.synced.read(), cx.events);
-    } else if m.ai.nav.is_done() || m.extra.goat.ram_target.is_none() {
-        // The walk target is gone: the charge ended where it could.
-        finish_ram(m, cx.base, cx.synced.read(), cx.events);
+        finish_ram(m, cx);
+    } else if !mem(m).walk_target.present() || !mem(m).ram_target.present() {
+        // The walk target is gone: the charge ended where it could. (The walk
+        // target's block centre is never within a quarter block of the ram
+        // target, a point on a block's floor.)
+        finish_ram(m, cx);
     }
 }
 /// The first living thing in the goat's box that `RAM_TARGET_CONDITIONS`
 /// allow.
-fn rammed(m: &Mob, base: &EntityBase, w: &MobWorld) -> Option<Who> {
+fn rammed(m: &mut Mob, base: &EntityBase, w: &MobWorld) -> Option<Who> {
     let bounds = m.bounds(base);
-    let self_id = base.id.get();
-    if let Some(p) = w.selected_player()
-        && p.alive
-        && !p.creative
-        && !p.spectator
-        && !w
-            .selected_player_identity()
-            .is_some_and(|(_, pid)| w.teams.player_allied(self_id, pid))
-        && p.bounds.intersects(bounds)
+    if w.selected_player()
+        .is_some_and(|p| p.bounds.intersects(bounds))
+        && may_ram(m, base, w, Who::Player)
     {
         return Some(Who::Player);
     }
     w.others_near(bounds)
-        .find(|s| {
-            s.id != self_id
-                && s.alive
-                && s.species != super::Species::Goat
-                && s.seen_as_enemy()
-                && s.bounds.intersects(bounds)
-        })
+        .filter(|s| s.bounds.intersects(bounds))
         .map(|s| Who::Mob(s.id))
+        .find(|&who| may_ram(m, base, w, who))
 }
 /// `RamTarget.hasRammedHornBreakingBlock`: the block one step ahead, or the
 /// one above it, snaps a horn.
@@ -620,23 +455,349 @@ pub fn create_horn(uuid: [i32; 4], screaming: bool) -> &'static str {
     list[random.next_int_bound(list.len() as i32).unwrap_or(0) as usize]
 }
 /// `RamTarget.finishRam`.
-fn finish_ram(
-    m: &mut Mob,
-    base: &EntityBase,
-    synced: MobSyncedRef<'_>,
-    events: &mut Vec<MobEvent>,
-) {
-    lower_head(m, base, events, false);
-    let wait = rams(synced);
-    let cooldown = between(m, wait);
-    set_ram_cooldown(m, cooldown);
-    m.extra.goat.ram_target = None;
-    m.extra.goat.phase = Phase::Done;
+fn finish_ram(m: &mut Mob, cx: &mut Bx) {
+    lower_head(m, cx.base, cx.events, false);
+    let between = rams(cx.synced.read());
+    let wait = sample(cx, between);
+    set_ram_cooldown(m, Some(wait));
+    mem(m).ram_target.clear();
 }
 
-/// `Goat.addAdditionalSaveData` and the `GoatAi` brain memory Sunrise writes
-/// with it: the screaming flag, the missing horns and the long jump cooldown
-/// (`LONG_JUMP_COOLDOWN_TICKS`, an integer memory in the brain).
+/// The behaviours only `GoatAi` has.
+#[derive(Clone, Debug)]
+pub(super) enum Behavior {
+    /// `CountDownCooldownTicks(LONG_JUMP_COOLDOWN_TICKS)` and
+    /// `(RAM_COOLDOWN_TICKS)`.
+    CountDownJump(Timed),
+    CountDownRam(Timed),
+    /// `LongJumpMidJump`.
+    MidJump(Timed),
+    /// `LongJumpToRandomPos`.
+    Jump {
+        t: Timed,
+        candidates: Vec<([i32; 3], i32)>,
+        initial: Option<Vec3>,
+        /// The leap, and the game time it was chosen.
+        chosen: Option<(Vec3, i64)>,
+        tries: i32,
+    },
+    /// `RamTarget` and the direction of the charge.
+    Ram {
+        t: Timed,
+        direction: Vec3,
+    },
+    /// `PrepareRamNearestTarget`. The candidate outlives a stop, as there.
+    PrepareRam {
+        t: Timed,
+        candidate: Option<Candidate>,
+        reached_at: Option<i64>,
+    },
+}
+impl Behavior {
+    pub fn count_down_jump() -> Self {
+        Self::CountDownJump(Timed::new(60, 60))
+    }
+    pub fn count_down_ram() -> Self {
+        Self::CountDownRam(Timed::new(60, 60))
+    }
+    pub fn mid_jump() -> Self {
+        Self::MidJump(Timed::new(MID_JUMP_TIME_OUT, MID_JUMP_TIME_OUT))
+    }
+    pub fn jump() -> Self {
+        Self::Jump {
+            t: Timed::new(JUMP_TIME_OUT, JUMP_TIME_OUT),
+            candidates: Vec::new(),
+            initial: None,
+            chosen: None,
+            tries: 0,
+        }
+    }
+    pub fn ram() -> Self {
+        Self::Ram {
+            t: Timed::new(RAM_TIME_OUT, RAM_TIME_OUT),
+            direction: Vec3::ZERO,
+        }
+    }
+    pub fn prepare_ram() -> Self {
+        Self::PrepareRam {
+            t: Timed::new(PREPARE_TIME_OUT, PREPARE_TIME_OUT),
+            candidate: None,
+            reached_at: None,
+        }
+    }
+    fn timed(&self) -> &Timed {
+        match self {
+            Self::CountDownJump(t)
+            | Self::CountDownRam(t)
+            | Self::MidJump(t)
+            | Self::Jump { t, .. }
+            | Self::Ram { t, .. }
+            | Self::PrepareRam { t, .. } => t,
+        }
+    }
+    fn timed_mut(&mut self) -> &mut Timed {
+        match self {
+            Self::CountDownJump(t)
+            | Self::CountDownRam(t)
+            | Self::MidJump(t)
+            | Self::Jump { t, .. }
+            | Self::Ram { t, .. }
+            | Self::PrepareRam { t, .. } => t,
+        }
+    }
+    pub fn running(&self) -> bool {
+        self.timed().running
+    }
+    /// Stopped without its stop effects.
+    pub fn reset(&mut self) {
+        self.timed_mut().running = false;
+    }
+
+    /// `Behavior.tryStart`: the memories it asks for, its own check, the
+    /// duration draw, then `start`.
+    pub fn try_start(&mut self, m: &mut Mob, cx: &mut Bx) -> bool {
+        let jump_cooldown = frog::jump_cooldown(m).is_some();
+        let ram_cooldown = ram_cooldown(m).is_some();
+        let Some(mm) = mem_ref(m) else { return false };
+        let ready = match self {
+            Self::CountDownJump(_) => jump_cooldown,
+            Self::CountDownRam(_) => ram_cooldown,
+            Self::MidJump(_) => mm.long_jump_mid_jump.present(),
+            Self::Jump { .. } => {
+                !jump_cooldown && !mm.long_jump_mid_jump.present() && may_jump(m, cx)
+            }
+            Self::Ram { .. } => !ram_cooldown && mm.ram_target.present(),
+            Self::PrepareRam { .. } => {
+                !ram_cooldown && mm.visible_mobs.present() && !mm.ram_target.present()
+            }
+        };
+        if !ready || !cx.begin(self.timed_mut()) {
+            return false;
+        }
+        match self {
+            Self::CountDownJump(_) | Self::CountDownRam(_) => {}
+            Self::MidJump(_) => {
+                m.extra.goat.discard_friction = true;
+                set_pose(m, cx.base, cx.w, sync::LONG_JUMPING);
+            }
+            Self::Jump {
+                candidates,
+                initial,
+                chosen,
+                tries,
+                ..
+            } => {
+                let at = cx.base.position();
+                *candidates = frog::candidates(block_of(at), JUMP_WIDTH, JUMP_HEIGHT);
+                *initial = Some(at);
+                *chosen = None;
+                *tries = FIND_JUMP_TRIES;
+            }
+            Self::Ram { direction, .. } => {
+                let here = block_of(cx.base.position());
+                let Some(target) = mem(m).ram_target.value() else {
+                    return true;
+                };
+                *direction = Vec3::new(
+                    f64::from(here[0]) - target.x,
+                    0.0,
+                    f64::from(here[2]) - target.z,
+                )
+                .normalize();
+                mem(m).walk_target.set(WalkTarget {
+                    target: Tracker::Block(block_of(target)),
+                    speed: 3.0,
+                    close: 0,
+                });
+            }
+            Self::PrepareRam {
+                candidate,
+                reached_at,
+                ..
+            } => {
+                let w = cx.w;
+                let base = &*cx.base;
+                if let Some(target) = find_closest(m, base, w, |m, who| may_ram(m, base, w, who)) {
+                    *reached_at = None;
+                    *candidate = choose(m, cx, target);
+                }
+            }
+        }
+        true
+    }
+
+    /// `Behavior.canStillUse`.
+    fn can_still_use(&self, m: &mut Mob, cx: &mut Bx) -> bool {
+        match self {
+            Self::CountDownJump(_) => frog::jump_cooldown(m).is_some_and(|t| t > 0),
+            Self::CountDownRam(_) => ram_cooldown(m).is_some_and(|t| t > 0),
+            Self::MidJump(_) => !cx.base.flags.contains(BaseFlags::ON_GROUND),
+            Self::Jump {
+                candidates,
+                initial,
+                chosen,
+                tries,
+                ..
+            } => {
+                let valid = *initial == Some(cx.base.position())
+                    && *tries > 0
+                    && !cx.base.flags.contains(BaseFlags::IN_WATER)
+                    && (chosen.is_some() || !candidates.is_empty());
+                if !valid && !mem(m).long_jump_mid_jump.present() {
+                    let wait = sample(cx, LONG_JUMPS) / 2;
+                    frog::set_jump_cooldown(m, Some(i64::from(wait)));
+                    mem(m).look_target.clear();
+                }
+                valid
+            }
+            Self::Ram { .. } => mem(m).ram_target.present(),
+            Self::PrepareRam { candidate, .. } => {
+                candidate.is_some_and(|c| cx.w.target_info(c.target).is_some_and(|t| t.alive))
+            }
+        }
+    }
+
+    /// `Behavior.tickOrStop`.
+    pub fn tick_or_stop(&mut self, m: &mut Mob, cx: &mut Bx) {
+        // CountDownCooldownTicks never times out.
+        let counts = matches!(self, Self::CountDownJump(_) | Self::CountDownRam(_));
+        if !counts && self.timed().timed_out(cx.now) || !self.can_still_use(m, cx) {
+            self.do_stop(m, cx);
+            return;
+        }
+        match self {
+            Self::CountDownJump(_) => {
+                let left = frog::jump_cooldown(m).map(|t| t - 1);
+                frog::set_jump_cooldown(m, left);
+            }
+            Self::CountDownRam(_) => {
+                let left = ram_cooldown(m).map(|t| t - 1);
+                set_ram_cooldown(m, left);
+            }
+            Self::MidJump(_) => {}
+            Self::Jump {
+                candidates,
+                chosen: chosen @ None,
+                tries,
+                ..
+            } => {
+                *tries -= 1;
+                *chosen = pick_jump(m, cx, candidates).map(|jump| (jump, cx.now));
+            }
+            Self::Jump {
+                chosen: Some((jump, since)),
+                ..
+            } => {
+                if cx.now - *since >= PREPARE_JUMP_DURATION {
+                    leap(m, cx, *jump);
+                }
+            }
+            Self::Ram { direction, .. } => ram_tick(m, cx, *direction),
+            Self::PrepareRam {
+                candidate,
+                reached_at,
+                ..
+            } => prepare_tick(m, cx, candidate, reached_at),
+        }
+    }
+
+    /// `Behavior.doStop`.
+    pub fn do_stop(&mut self, m: &mut Mob, cx: &mut Bx) {
+        self.reset();
+        match self {
+            Self::CountDownJump(_) => frog::set_jump_cooldown(m, None),
+            Self::CountDownRam(_) => set_ram_cooldown(m, None),
+            Self::MidJump(_) => {
+                if cx.base.flags.contains(BaseFlags::ON_GROUND) {
+                    // multiply(0.1F, 1.0, 0.1F): the float widened.
+                    let slow = f64::from(0.1_f32);
+                    cx.base.velocity = cx.base.velocity.multiply(Vec3::new(slow, 1.0, slow));
+                    cx.events.push(MobEvent::bound_sound(
+                        cx.base,
+                        "entity.goat.step",
+                        SoundSource::Neutral,
+                        2.0,
+                        1.0,
+                    ));
+                }
+                m.extra.goat.discard_friction = false;
+                set_pose(m, cx.base, cx.w, sync::STANDING);
+                mem(m).long_jump_mid_jump.clear();
+                let wait = sample(cx, LONG_JUMPS);
+                frog::set_jump_cooldown(m, Some(i64::from(wait)));
+            }
+            // Neither has a stop of its own: a ram that times out keeps its
+            // target and charges again.
+            Self::Jump { .. } | Self::Ram { .. } => {}
+            Self::PrepareRam { .. } => {
+                if !mem(m).ram_target.present() {
+                    lower_head(m, cx.base, cx.events, false);
+                    let wait = rams(cx.synced.read()).0;
+                    set_ram_cooldown(m, Some(wait));
+                }
+            }
+        }
+    }
+}
+
+/// `LongJumpToRandomPos.checkExtraStartConditions`: on the ground, not in
+/// water or lava or on honey; else it waits half a cooldown.
+fn may_jump(m: &mut Mob, cx: &mut Bx) -> bool {
+    let [x, y, z] = block_of(cx.base.position());
+    let can = cx.base.flags.contains(BaseFlags::ON_GROUND)
+        && !cx.base.flags.contains(BaseFlags::IN_WATER)
+        && !cx.base.flags.contains(BaseFlags::IN_LAVA)
+        && cx.w.block_name(x, y, z) != "minecraft:honey_block";
+    if !can {
+        let wait = sample(cx, LONG_JUMPS) / 2;
+        frog::set_jump_cooldown(m, Some(i64::from(wait)));
+    }
+    can
+}
+/// `LongJumpToRandomPos.pickCandidate`: the first acceptable spot it can reach
+/// in an arc but not by an 8 block path. It looks at each one it tries.
+fn pick_jump(m: &mut Mob, cx: &mut Bx, candidates: &mut Vec<([i32; 3], i32)>) -> Option<Vec3> {
+    let here = block_of(cx.base.position());
+    while !candidates.is_empty() {
+        let drawn = frog::draw(candidates, cx.level.random().ok()?);
+        let Some((target, _)) = drawn else { continue };
+        if [here[0], here[2]] == [target[0], target[2]]
+            || !frog::default_acceptable_landing(m, cx.w, target)
+        {
+            continue;
+        }
+        let [x, y, z] = target.map(|v| f64::from(v) + 0.5);
+        let centre = Vec3::new(x, y, z);
+        let Some(jump) = frog::optimal_jump_vector(m, cx.base, cx.synced.read(), cx.w, centre)
+        else {
+            continue;
+        };
+        mem(m).look_target.set(Tracker::Block(target));
+        let walkable = m
+            .create_path_raw(cx.base, cx.synced.read(), cx.w, &[target], 0, 8.0)
+            .is_some_and(|p| p.reached);
+        if !walkable {
+            return Some(jump);
+        }
+    }
+    None
+}
+/// `LongJumpToRandomPos.tick` once prepared: the body's facing, no friction and
+/// the arc's velocity, lengthened by jump boost.
+fn leap(m: &mut Mob, cx: &mut Bx, jump: Vec3) {
+    cx.base.yaw = m.body_yaw;
+    m.extra.goat.discard_friction = true;
+    cx.base.velocity = frog::boosted(m, jump);
+    mem(m).long_jump_mid_jump.set(true);
+    let sound = if screaming(cx.synced.read()) {
+        "entity.goat.screaming.long_jump"
+    } else {
+        "entity.goat.long_jump"
+    };
+    play(cx.base, cx.events, sound, 1.0);
+}
+
+/// `Goat.addAdditionalSaveData` and the memories of its brain that have a codec.
 pub fn write_nbt(m: &Mob, synced: MobSyncedRef<'_>, map: &mut crate::entity_nbt::EntityTagWriter) {
     use sunrise_core::nbt::Tag;
     map.insert(
@@ -646,49 +807,34 @@ pub fn write_nbt(m: &Mob, synced: MobSyncedRef<'_>, map: &mut crate::entity_nbt:
     let [left, right] = horns(synced);
     map.insert("HasLeftHorn".into(), Tag::Byte(i8::from(left)));
     map.insert("HasRightHorn".into(), Tag::Byte(i8::from(right)));
-    let brain = map
-        .entry("Brain".into())
-        .or_insert_with(|| Tag::Compound(Default::default()));
-    if !matches!(brain, Tag::Compound(_)) {
-        *brain = Tag::Compound(Default::default());
-    }
-    let Tag::Compound(brain) = brain else { return };
-    let memories = brain
-        .entry("memories".into())
-        .or_insert_with(|| Tag::Compound(Default::default()));
-    if !matches!(memories, Tag::Compound(_)) {
-        *memories = Tag::Compound(Default::default());
-    }
-    let Tag::Compound(memories) = memories else {
+    let Some(memories) = animal_brain::saved_memories(map) else {
         return;
     };
-    match crate::mobs::frog::jump_cooldown(m) {
-        Some(ticks) => {
-            memories.insert(
-                "minecraft:long_jump_cooling_down".into(),
-                Tag::compound([("value", Tag::Int(ticks as i32))]),
-            );
-        }
-        None => {
-            memories.remove_str("minecraft:long_jump_cooling_down");
-        }
-    }
+    let jump = frog::jump_cooldown(m).map(|t| Tag::Int(t as i32));
+    animal_brain::save_memory(memories, JUMP_KEY, jump);
+    animal_brain::save_memory(memories, RAM_KEY, ram_cooldown(m).map(Tag::Int));
+    animal_brain::write_common_memories(m, memories);
 }
+const JUMP_KEY: &str = "minecraft:long_jump_cooling_down";
+const RAM_KEY: &str = "minecraft:ram_cooldown_ticks";
 
-/// `Goat.readAdditionalSaveData` and `Brain.Packed`'s memory: the three own
-/// fields and the ticks left of the long jump cooldown.
-pub fn read_nbt(m: &mut Mob, synced: &mut MobSyncedWork, tag: &sunrise_core::nbt::Tag) {
+/// `Goat.readAdditionalSaveData` and the memories [`write_nbt`] saves.
+pub fn read_nbt(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: &mut MobSyncedWork,
+    tag: &sunrise_core::nbt::Tag,
+) {
     if let Some(slots) = synced.species_mut() {
         slots.set_screaming(crate::entity_nbt::flag(tag, "IsScreamingGoat"));
         let horn = |key| crate::entity_nbt::flag_or(tag, key, true);
         slots.set_horns([horn("HasLeftHorn"), horn("HasRightHorn")]);
     }
-    let cooldown = tag
-        .get("Brain")
-        .and_then(|b| b.get("memories"))
-        .and_then(|b| b.get("minecraft:long_jump_cooling_down"))
-        .and_then(|m| crate::save::number(m.get("value")));
-    crate::mobs::frog::set_jump_cooldown(m, cooldown);
+    let memories = tag.get("Brain").and_then(|b| b.get("memories"));
+    let number = |key: &str| crate::save::number(memories?.get(key)?.get("value"));
+    frog::set_jump_cooldown(m, number(JUMP_KEY));
+    set_ram_cooldown(m, number(RAM_KEY).map(|t| t as i32));
+    animal_brain::read_common_memories(m, base, tag);
 }
 
 #[cfg(test)]
@@ -706,6 +852,19 @@ mod long_jump_save_tests {
         k.species = crate::mobs::Species::Goat;
         k.type_key = mod_api::__private::entity_types::GOAT;
         TestMob::new(7, kind, Vec3::new(0.5, 0.0, 0.5), 0.0)
+    }
+
+    fn save(m: &Mob, base: &EntityBase, synced: MobSyncedRef<'_>) -> Tag {
+        mob_to_nbt(m, base, synced, None, None, |_| None, &Default::default())
+    }
+    fn with_every_memory() -> TestMob {
+        let mut m = goat();
+        set_ram_cooldown(&mut m, Some(4321));
+        let TestMob { mob, base, .. } = &mut m;
+        crate::mobs::animal_brain::ensure_brain(mob, base);
+        mem(mob).temptation_cooldown_ticks.set(33);
+        mem(mob).is_panicking.set(true);
+        m
     }
 
     /// `GoatAi`'s `LONG_JUMP_COOLDOWN_TICKS` is a brain memory, and
@@ -742,6 +901,29 @@ mod long_jump_save_tests {
             Some(57),
             "the reloaded cooldown"
         );
+        // The ram's cooldown, the temptation's and the panic are saved too.
+        let mut m = with_every_memory();
+        let saved = save(&m.mob, &m.base, m.synced.read());
+        let value = |key: &str| {
+            let memories = saved.get("Brain")?.get("memories")?;
+            memories.get(key)?.get("value").cloned()
+        };
+        assert_eq!(value(RAM_KEY), Some(Tag::Int(4321)));
+        assert_eq!(
+            value("minecraft:temptation_cooldown_ticks"),
+            Some(Tag::Int(33))
+        );
+        assert_eq!(value("minecraft:is_panicking"), Some(Tag::Byte(1)));
+        let (_, back, _) = mob_from_nbt(&saved, &types, 3, None).unwrap();
+        assert_eq!(ram_cooldown(&back), Some(4321));
+        let mm = mem_ref(&back).expect("the brain holds the restored memories");
+        assert_eq!(mm.temptation_cooldown_ticks.value(), Some(33));
+        assert_eq!(mm.is_panicking.value(), Some(true));
+        // A cooldown at 0 is still a memory: it is erased the tick after.
+        set_ram_cooldown(&mut m, Some(0));
+        let saved = save(&m.mob, &m.base, m.synced.read());
+        let (_, back, _) = mob_from_nbt(&saved, &types, 4, None).unwrap();
+        assert_eq!(ram_cooldown(&back), Some(0));
         // No cooldown writes no memory, even over a compound that names one.
         let cooled_off = goat();
         let saved = mob_to_nbt(
@@ -817,54 +999,79 @@ mod ram_tests {
         kind
     }
 
-    /// `GoatAi.initRamActivity` wants `TEMPTING_PLAYER` and `BREED_TARGET`
-    /// absent, and `GoatAi.updateActivity` picks RAM before IDLE: a goat being
-    /// fed or bred only follows.
+    fn cool(goat: &mut TestMob, jump: Option<i64>, ram: Option<i32>) {
+        frog::set_jump_cooldown(goat, jump);
+        set_ram_cooldown(goat, ram);
+    }
+    fn think(goat: &mut TestMob, w: &MobWorld, level: &mut crate::health::TestLevel) -> String {
+        let TestMob { mob, base, synced } = goat;
+        let mut events = Vec::new();
+        crate::mobs::animal_brain::tick(mob, base, synced, w, &mut level.level(), &mut events);
+        crate::mobs::animal_brain::describe(mob).unwrap().0
+    }
+
+    /// `GoatAi.updateActivity`: RAM, then LONG_JUMP, then IDLE. A player with
+    /// goat food keeps the first two away, and idle asks for both cooldowns, so
+    /// a goat that is fed as one runs out stays in the activity it is in.
     #[test]
     #[ignore = "daily"]
-    fn a_fed_or_bred_goat_starts_no_ram() {
+    fn the_cooldowns_and_the_food_choose_the_goats_activity() {
         let kind = fake_goat();
-        let mut partner = TestMob::new(9, kind.clone(), Vec3::new(2.5, 64.0, 0.5), 0.0);
-        partner.extra.in_love = 600;
-        let others = [partner.seen(
-            &crate::mobs::EmptyRides,
-            None,
-            &crate::items::Items::empty(),
-        )];
-        let ran = with_test_world(&others, |w, _| {
-            let mut damage = crate::health::TestLevel::new(0);
-            let mut events = Vec::new();
+        let ran = with_test_world(&[], |w, _| {
+            let mut level = crate::health::TestLevel::new(0);
             let mut goat = TestMob::new(7, kind.clone(), Vec3::new(0.5, 64.0, 0.5), 0.0);
-            let mut due = |goat: &mut TestMob, w: &MobWorld| {
-                let TestMob { mob, base, synced } = goat;
-                Ram.can_use(
-                    mob,
-                    &mut Cx {
-                        w,
-                        base,
-                        synced,
-                        level: &mut damage.level(),
-                        events: &mut events,
-                    },
-                )
-            };
-            assert!(due(&mut goat, w), "a ram is due");
-            // `BREED_TARGET`: in love, with an adult goat in love nearby.
-            goat.extra.in_love = 600;
-            assert!(!due(&mut goat, w), "a goat being bred only follows");
-            goat.extra.in_love = 0;
-            // `TEMPTING_PLAYER`: a player within 10 blocks holding goat food.
+            goat.attrs.follow_range = 16.0;
+            cool(&mut goat, Some(900), Some(900));
+            assert_eq!(think(&mut goat, w, &mut level), "core|idle");
             let mut fed = w.clone();
             let mut p = test_player(Vec3::new(0.5, 64.0, 3.5));
             p.main_hand = Some("minecraft:wheat".into());
             fed.player = Some(p);
-            assert!(!due(&mut goat, &fed), "a goat being fed only follows");
-            // Any other item is no temptation.
-            let mut stone = w.clone();
-            let mut p = test_player(Vec3::new(0.5, 64.0, 3.5));
-            p.main_hand = Some("minecraft:stone".into());
-            stone.player = Some(p);
-            assert!(due(&mut goat, &stone));
+            for _ in 0..20 {
+                think(&mut goat, &fed, &mut level);
+            }
+            cool(&mut goat, Some(900), None);
+            assert_eq!(think(&mut goat, &fed, &mut level), "core|idle");
+            for _ in 0..20 {
+                think(&mut goat, w, &mut level);
+            }
+            cool(&mut goat, Some(900), None);
+            assert_eq!(think(&mut goat, w, &mut level), "core|ram");
+            cool(&mut goat, None, Some(900));
+            mem(&mut goat).walk_target.clear();
+            assert_eq!(think(&mut goat, w, &mut level), "core|long_jump");
+        });
+        assert!(ran, "vanilla data is missing");
+    }
+
+    /// `finishRam` samples the wait from the level's random, not the goat's.
+    #[test]
+    #[ignore = "daily"]
+    fn a_finished_ram_draws_its_wait_from_the_level() {
+        let kind = fake_goat();
+        let ran = with_test_world(&[], |w, _| {
+            let mut goat = TestMob::new(7, kind.clone(), Vec3::new(0.5, 64.0, 0.5), 0.0);
+            let mut level = crate::health::TestLevel::new(5);
+            let mut same = sunrise_core::random::LegacyRandom::new(5);
+            let wait = same.next_int_between_inclusive(600, 6000).ok();
+            think(&mut goat, w, &mut crate::health::TestLevel::new(0));
+            let mut own = goat.random.clone();
+            mem(&mut goat).ram_target.set(Vec3::ZERO);
+            let TestMob { mob, base, synced } = &mut goat;
+            finish_ram(
+                mob,
+                &mut Bx {
+                    w,
+                    base,
+                    synced,
+                    level: &mut level.level(),
+                    events: &mut Vec::new(),
+                    now: 0,
+                },
+            );
+            assert_eq!(ram_cooldown(&goat), wait);
+            assert!(!mem(&mut goat).ram_target.present());
+            assert_eq!(goat.random.next_long(), own.next_long());
         });
         assert!(ran, "vanilla data is missing");
     }
@@ -881,18 +1088,21 @@ mod ram_tests {
             let mut goat = TestMob::new(7, kind.clone(), Vec3::new(0.5, 64.0, 0.5), 0.0);
             goat.attrs.attack_damage = 2.0;
             goat.ai.speed = 3.0;
-            goat.extra.goat.ram_direction = Vec3::new(0.0, 0.0, 1.0);
+            let TestMob { mob, base, .. } = &mut goat;
+            crate::mobs::animal_brain::ensure_brain(mob, base);
             let mut damage = crate::health::TestLevel::new(0);
             let mut events = Vec::new();
             ram_tick(
                 &mut goat.mob,
-                &mut Cx {
+                &mut Bx {
                     w: &w,
                     base: &mut goat.base,
                     synced: &mut goat.synced,
                     level: &mut damage.level(),
                     events: &mut events,
+                    now: 0,
                 },
+                Vec3::new(0.0, 0.0, 1.0),
             );
             assert!(matches!(
                 events[0],

@@ -519,7 +519,7 @@ fn mob_from_nbt_at(
                 _ => 0,
             };
         }
-        crate::mobs::Species::Goat => crate::mobs::goat::read_nbt(&mut m, &mut synced, tag),
+        crate::mobs::Species::Goat => crate::mobs::goat::read_nbt(&mut m, base, &mut synced, tag),
         _ => {}
     }
     // `Rabbit.readAdditionalSaveData`.
