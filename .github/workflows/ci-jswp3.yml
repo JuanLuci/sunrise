@@ -1,0 +1,47 @@
+name: ci-jswp3
+on:
+  push:
+    branches: [ci-jswp3]
+permissions:
+  contents: read
+  actions: read
+env:
+  CARGO_INCREMENTAL: "0"
+  SUNRISE_TELEMETRY_URL: "off"
+  PYTHONUTF8: "1"
+  SUNRISE_HARNESS_TIMEOUT: "6000"
+jobs:
+  joga:
+
+    strategy:
+      fail-fast: false
+      matrix: { h: ['test_item_on_block_sweep_parity test_mob_item_click_sweep_parity', 'test_loot_block_events_sweep_parity test_item_use_sweep_parity test_mob_breed_sweep_parity', 'test_mob_effect_sweep_parity test_mob_projectile_block_sweep_parity test_mob_dressed_click_sweep_parity test_mob_world_sweep_parity'] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '25' }
+      - uses: actions/download-artifact@v4
+        with: { name: bins, path: bins, run-id: 52686544350, github-token: '${{ github.token }}' }
+      - run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2t64 libudev1 mesa-vulkan-drivers xvfb libx11-6 libxcursor1 libxi6 libxrandr2 libxkbcommon-x11-0
+      - run: |
+          set -o pipefail
+          chmod +x bins/*
+          python3 .ci-mc.py $HOME/mc
+          python3 tools/lab.py prepare --minecraft-dir $HOME/mc --server-jar $HOME/mc/server.jar 2>&1 | tail -5
+          mkdir -p .local/sunrise-client
+          bins/sunrise-prepare --prepare --minecraft-dir $HOME/mc --root $PWD --server-jar $HOME/mc/server.jar --output $PWD/.local/sunrise-client/26.3 2>&1 | tail -20
+      - run: |
+          mkdir -p out; r=0
+          for h in ${{ matrix.h }}; do echo "== $h"
+          timeout 5000 xvfb-run -a -s "-screen 0 1280x1024x24" python3 tools/$h.py --binary $PWD/bins/sunrise-client --work-dir $HOME/w/$h > out/$h.txt 2>&1 || r=1
+          grep -a "^total" out/$h.txt || tail -30 out/$h.txt | cut -c1-600
+          for l in java rust; do tail -c 20000 $HOME/w/$h/$l.log > out/$h.$l.log || true; done
+          cp $HOME/w/$h/mismatches.jsonl out/$h.mismatches.jsonl 2>/dev/null || true; done
+          exit $r
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'joga-jswp3-${{ strategy.job-index }}', path: out, retention-days: 5 }
