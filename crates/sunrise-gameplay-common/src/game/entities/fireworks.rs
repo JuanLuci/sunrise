@@ -9,8 +9,10 @@ use sunrise_core::{
     random::RandomSource,
 };
 use {
-    sunrise_items::firework::FireworkExplosion, sunrise_items::items::ItemStack,
-    sunrise_level::collisions::SceneCollisions, sunrise_sim::entity_nbt::RocketNbt,
+    sunrise_items::firework::FireworkExplosion,
+    sunrise_items::items::ItemStack,
+    sunrise_level::collisions::{PowderSnowSubject, SceneCollisions},
+    sunrise_sim::entity_nbt::RocketNbt,
     sunrise_sim::mobs::Who,
 };
 
@@ -394,7 +396,7 @@ impl Rocket {
                 movement: (wanted, moved),
                 authoritative,
                 context: sunrise_sim::motion::BodyMotion::entity_context(id, pos),
-                subject: None,
+                subject: Some(PowderSnowSubject::falling(self.fall_distance)),
             },
             &mut self.ground,
         );

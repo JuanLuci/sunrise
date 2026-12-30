@@ -44,8 +44,10 @@ use sunrise_world::loot::access::{LootFacts, LootOps, LootParam, LootStreams, Pa
 use sunrise_world::loot::kinds::EntityTarget;
 use sunrise_world::loot::{LootAbilityTool, LootToolAccess, eval};
 use {
-    sunrise_items::blocks::Fluid, sunrise_items::items::ItemStack,
-    sunrise_level::collisions::SceneCollisions, sunrise_level::particle_options::ParticleType,
+    sunrise_items::blocks::Fluid,
+    sunrise_items::items::ItemStack,
+    sunrise_level::collisions::{PowderSnowSubject, SceneCollisions},
+    sunrise_level::particle_options::ParticleType,
     sunrise_level::random_source,
 };
 
@@ -1374,7 +1376,9 @@ impl crate::game::ServerGame<'_> {
                 }
                 // checkCollision: find the first block and entity on the movement segment.
                 let to = pos.add_vector(*vel);
-                let block_hit = self.common.hook_block_hit(&lp.common, id, *pos, to);
+                let block_hit =
+                    self.common
+                        .hook_block_hit(&lp.common, (id, h.fall_distance), *pos, to);
                 let entity_end = block_hit.map_or(to, |hit| hit.location);
                 let margin = sunrise_sim::projectiles::compute_margin(ticks);
                 let search_area = bounds(*pos)
@@ -1557,7 +1561,7 @@ impl crate::game::ServerGame<'_> {
         let mut scene = SceneCollisions {
             world: &lp.common.lv.world,
             binding: self.common.collision,
-            subject: None,
+            subject: Some(PowderSnowSubject::falling(h.fall_distance)),
         };
         // Entity.move scales the move by a cobweb's or powder snow's multiplier once, then zeroes the motion.
         let mut movement = *vel;
@@ -1596,10 +1600,18 @@ impl crate::game::ServerGame<'_> {
             if sunrise_sim::entities::move_applies(wanted, moved) {
                 *pos = Vec3::new(pos.x + moved.x, pos.y + moved.y, pos.z + moved.z);
             }
-            self.server_move_bobber_response(lp, id, *pos, &mut h.ground, wanted, moved, &mut *vel);
             h.fall_distance =
                 self.common
                     .vehicle_fall_reset(&lp.common, h.fall_distance, from, moved);
+            self.server_move_bobber_response(
+                lp,
+                (id, h.fall_distance),
+                *pos,
+                &mut h.ground,
+                wanted,
+                moved,
+                &mut *vel,
+            );
             if !in_water && moved.y < 0.0 {
                 h.fall_distance -= f64::from(moved.y as f32);
             }
@@ -1688,7 +1700,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn server_move_bobber_response(
         &mut self,
         lp: &mut ServerTurn,
-        id: u32,
+        (id, fall_distance): (u32, f64),
         position: Vec3,
         ground: &mut sunrise_world::ground_support::GroundState,
         wanted: Vec3,
@@ -1705,7 +1717,7 @@ impl crate::game::ServerGame<'_> {
                 movement: (wanted, moved),
                 authoritative,
                 context: sunrise_sim::motion::BodyMotion::entity_context(id, position),
-                subject: None,
+                subject: Some(PowderSnowSubject::falling(fall_distance)),
             },
             ground,
         );

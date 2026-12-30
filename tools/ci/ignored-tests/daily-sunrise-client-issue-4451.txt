@@ -121,6 +121,7 @@ sunrise-client cut_layout::game::server_side::boats::below_world::tests::a_tick_
 sunrise-client cut_layout::game::server_side::boats::below_world::tests::saved_deep_end_boat_loads_then_is_discarded_and_extreme_scans_terminate lib daily resources
 sunrise-client cut_layout::game::server_side::boats::cobweb_tests::a_boat_leaving_a_cobweb_for_powder_snow_takes_the_powder_snow lib daily resources
 sunrise-client cut_layout::game::server_side::boats::cobweb_tests::a_cobweb_slows_a_boat_and_resets_its_fall lib daily resources
+sunrise-client cut_layout::game::server_side::boats::cobweb_tests::a_fallen_boat_lands_on_powder_snow lib daily resources
 sunrise-client cut_layout::game::server_side::boats::lifetime_tests::a_bound_boat_keeps_its_registration_through_ticks_until_discard lib daily resources
 sunrise-client cut_layout::game::server_side::boats::lifetime_tests::a_bound_ridden_boat_commits_the_server_leash_tick lib daily resources
 sunrise-client cut_layout::game::server_side::boats::paddle_tests::a_paddled_boat_accelerates_by_the_sine_table_at_its_turned_yaw lib daily resources
@@ -606,7 +607,9 @@ sunrise-client cut_layout::game::server_side::fishing::fishing_catch_tests::fish
 sunrise-client cut_layout::game::server_side::fishing::fishing_catch_tests::fishing_catch_noop_listener_preserves_randomness lib daily resources
 sunrise-client cut_layout::game::server_side::fishing::fishing_catch_tests::fishing_catch_replaces_rolled_stack lib daily resources
 sunrise-client cut_layout::game::server_side::fishing::fishing_medium_tests::a_client_keeps_only_the_surface_and_draws_the_bobber_floating lib daily resources
+sunrise-client cut_layout::game::server_side::fishing::fishing_medium_tests::a_fallen_bobber_lands_on_powder_snow lib daily resources
 sunrise-client cut_layout::game::server_side::fishing::fishing_medium_tests::a_mods_medium_floats_the_bobber_and_its_catch_rolls_the_checked_table lib daily child-process
+sunrise-client cut_layout::game::server_side::fishing::fishing_medium_tests::an_oblique_cast_brakes_over_powder_snow_as_vanillas lib daily resources
 sunrise-client cut_layout::game::server_side::fishing::fishing_medium_tests::the_first_mod_in_order_to_answer_wins lib daily resources
 sunrise-client cut_layout::game::server_side::fishing::fishing_medium_tests::with_no_listener_the_bobber_falls lib daily resources
 sunrise-client cut_layout::game::server_side::fishing::incoming_block_hit_tests::a_bobber_powers_a_target_block_and_counts_the_hit lib daily resources
@@ -951,6 +954,7 @@ sunrise-client cut_layout::game::minecarts::lifetime_tests::exploding_driven_car
 sunrise-client cut_layout::game::server_side::minecarts_server::lifetime_tests::terminal_vehicle_damage_and_native_removal_retire_residency lib daily resources
 sunrise-client cut_layout::game::minecarts::rejected_passenger_tests::cart_destruction_ejects_rejected_rider_and_snaps_frozen_descendant lib daily resources
 sunrise-client cut_layout::game::minecarts::rejected_passenger_tests::rejected_cart_passenger_occupies_capacity_physics_pickup_and_interaction lib daily resources
+sunrise-client cut_layout::game::minecarts::tests::a_fallen_cart_lands_on_powder_snow_under_both_physics lib daily resources
 sunrise-client cut_layout::game::minecarts::tests::a_furnace_cart_is_capped_at_half_the_rule_speed_under_the_new_physics lib daily resources
 sunrise-client cut_layout::game::minecarts::tests::an_old_behaviour_cart_writes_is_on_rails_each_tick lib daily resources
 sunrise-client cut_layout::game::minecarts::tests::cart_index_finds_the_mobs_a_scan_finds lib daily resources

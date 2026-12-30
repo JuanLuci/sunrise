@@ -8,7 +8,9 @@ use sunrise_core::{
     random::RandomSource,
 };
 use sunrise_items::{blocks::Fluid, items::ItemStack};
-use sunrise_level::collisions::{EntityCollisions, SceneCollisions, no_collision_with_context};
+use sunrise_level::collisions::{
+    EntityCollisions, PowderSnowSubject, SceneCollisions, no_collision_with_context,
+};
 use sunrise_sim::mobs::{
     leash::{Holder, Pending},
     riders,
@@ -306,6 +308,7 @@ impl crate::game::CommonGame<'_> {
 
     /// `Entity.makeStuckInBlock` from powder snow and cobweb cells a boat reaches into.
     pub fn boat_stuck_in_blocks(&self, lp: &crate::game::CommonTurn, b: &mut Boat, pos: Vec3) {
+        let bottom = b.bounds_at(pos).min_position().y;
         let mut cells = Vec::new();
         if b.previous != pos {
             cells.extend(reached_cells(b.bounds_at(b.previous), |_| true));
@@ -322,7 +325,11 @@ impl crate::game::CommonGame<'_> {
                 .get(lp.lv.world.block(cell[0], cell[1], cell[2]))
                 .name;
             b.stuck = match name {
-                "minecraft:powder_snow" => powder_snow_stuck(),
+                "minecraft:powder_snow"
+                    if !PowderSnowSubject::falls_above(b.fall_distance, bottom, cell[1]) =>
+                {
+                    powder_snow_stuck()
+                }
                 "minecraft:cobweb" => sunrise_sim::falling_block::web_multiplier(),
                 _ => continue,
             };
@@ -509,7 +516,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let mut scene = SceneCollisions {
             world: &lp.common.lv.world,
             binding: self.collision,
-            subject: None,
+            subject: Some(PowderSnowSubject::falling(b.fall_distance)),
         };
         if had_status
             && b.old_status == Status::InAir
@@ -605,13 +612,14 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             controlled,
         );
         let movement = gate.delta();
-        if let Ok(moved) = sunrise_sim::move_gate::entities_resolve(
+        if let Ok(moved) = sunrise_sim::move_gate::entities_resolve_with_context(
             &mut gate,
             &mut scene,
             b.bounds_at(*pos),
             movement,
             0.0,
             b.ground.on_ground,
+            sunrise_sim::motion::BodyMotion::entity_context(id, *pos),
         ) {
             b.fall_distance = self.vehicle_fall_reset(&lp.common, b.fall_distance, *pos, moved);
             let from = *pos;
@@ -636,7 +644,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                         movement: (movement, moved),
                         authoritative: true,
                         context: sunrise_sim::motion::BodyMotion::entity_context(id, *pos),
-                        subject: None,
+                        subject: Some(PowderSnowSubject::falling(b.fall_distance)),
                     },
                     &mut b.ground,
                 );

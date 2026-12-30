@@ -36,6 +36,7 @@ use sunrise_gameplay_common::game::{
     native_level_signals::ReadLevel,
 };
 use sunrise_items::items::ItemStack;
+use sunrise_level::collisions::PowderSnowSubject;
 use sunrise_level::containers::BlockEntity;
 use sunrise_sim::entity_rules::EntityRules;
 use sunrise_sim::mobs::seen_grid::SeenGrid;
@@ -780,17 +781,24 @@ impl crate::game::ServerGame<'_> {
             c.fall_distance = 0.0;
         }
         self.put_body_velocity(lp, key, velocity);
-        // WebBlock.entityInside: makeStuckInBlock(0.25, 0.05, 0.25) for every cobweb the box (deflated by 1.0E-5) is in; it resets the fall distance.
+        // `makeStuckInBlock` for every cobweb and powder snow the box (deflated by 1.0E-5) is in; it resets the fall distance.
         let b = bounds.deflate(Vec3::new(1e-5, 1e-5, 1e-5));
         let (lo, hi) = (b.min_position(), b.max_position());
         let facts = self.common.res.facts();
         for x in lo.x.floor() as i32..=hi.x.floor() as i32 {
             for y in lo.y.floor() as i32..=hi.y.floor() as i32 {
                 for z in lo.z.floor() as i32..=hi.z.floor() as i32 {
-                    if &*facts.get(lp.common.lv.world.block(x, y, z)).name == "minecraft:cobweb" {
-                        c.fall_distance = 0.0;
-                        c.stuck = Vec3::new(0.25, f64::from(0.05_f32), 0.25);
-                    }
+                    let stuck = match &*facts.get(lp.common.lv.world.block(x, y, z)).name {
+                        "minecraft:cobweb" => sunrise_sim::falling_block::web_multiplier(),
+                        "minecraft:powder_snow"
+                            if !PowderSnowSubject::falls_above(c.fall_distance, lo.y, y) =>
+                        {
+                            sunrise_sim::falling_block::powder_snow_multiplier()
+                        }
+                        _ => continue,
+                    };
+                    c.fall_distance = 0.0;
+                    c.stuck = stuck;
                 }
             }
         }
