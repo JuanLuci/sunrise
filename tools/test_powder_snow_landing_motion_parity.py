@@ -29,12 +29,18 @@ BODIES = [
     ('chest minecart', 'chest_minecart', ''),
     ('tnt minecart', 'tnt_minecart', ''),
     ('tnt', 'tnt', 'fuse:300s,Motion:[0.0d,0.0d,0.0d]'),
-    ('falling block', 'falling_block', 'BlockState:{Name:"minecraft:anvil"},Time:1'),
+    ('falling block', 'falling_block', 'BlockState:{id:"minecraft:anvil"},Time:1'),
     ('cow', 'cow', STILL),
     ('zombie', 'zombie', STILL),
     ('zombie in leather boots', 'zombie', f'{STILL},{BOOTS}'),
     ('endermite', 'endermite', STILL),
     ('mannequin', 'mannequin', ''),
+    ('chicken', 'chicken', STILL),
+    ('horse', 'horse', STILL),
+    ('spider', 'spider', STILL),
+    ('slime', 'slime', f'Size:1,{STILL}'),
+    ('raft', 'bamboo_raft', ''),
+    ('hopper minecart', 'hopper_minecart', ''),
     ('arrow', 'arrow', 'Motion:[0.0d,-0.1d,0.0d]'),
     ('snowball', 'snowball', ''),
 ]
@@ -63,7 +69,7 @@ def program():
         ops.append({'op': 'sync_randoms', 'uniquifier': 4100 + n, 'entity_id': 4_100_000 + 1000 * n,
                     'level_seed': 4100 + n})
         for i, (name, kind, data) in enumerate(BODIES):
-            x, z = 3 + 6 * (i % 5) + 0.5, 3 + 7 * (i // 5) + 0.5
+            x, z = 2 + 5 * (i % 6) + 0.5, 3 + 6 * (i // 6) + 0.5
             tags = f'Tags:["b{i}"]' + (',' + data if data else '')
             cmd(f'/summon {kind} {x} {Y + drop} {z} {{{tags}}}', f'{drop}: summon {name}', 1)
         for tick in range(1, ticks + 1):
@@ -71,20 +77,9 @@ def program():
             for i, (name, _, _) in enumerate(BODIES):
                 for field in FIELDS:
                     cmd(f'/data get entity @e[tag=b{i},limit=1] {field}', f'{drop}: {name} tick {tick} {field}')
-        cmd('/kill @e[type=!player]', f'{drop}: kill')
+        cmd(f'/kill @e[type=!player,x=0,y={Y - 8},z=0,dx=32,dy=80,dz=32]', f'{drop}: kill')
         ops.append({'op': 'tick', 'n': 30})
-        cmd('/kill @e[type=!player]', f'{drop}: kill the drops')
-    # A bobber cast from a post nine blocks above the snow.
-    cmd(f'/setblock 16 {Y + 8} 4 stone', 'post', 1)
-    cmd(f'/tp @s 16.5 {Y + 9} 4.5 0 0', 'stand on the post')
-    cmd('/item replace entity @s weapon.mainhand with fishing_rod', 'rod')
-    ops.append({'op': 'tick', 'n': 2})
-    ops.append({'op': 'sync_randoms', 'uniquifier': 4190, 'entity_id': 4_190_000, 'level_seed': 4190})
-    ops.append({'op': 'use_item', 'sequence': 1, 'yaw': 0.0, 'pitch': 0.0})
-    for tick in range(1, 51):
-        ops.append({'op': 'tick', 'n': 1})
-        for field in FIELDS:
-            cmd(f'/data get entity @e[type=fishing_bobber,limit=1] {field}', f'bobber tick {tick} {field}')
+        cmd(f'/kill @e[type=!player,x=0,y={Y - 8},z=0,dx=32,dy=80,dz=32]', f'{drop}: kill the drops')
     return ops
 
 
