@@ -1022,6 +1022,7 @@ public final class VanillaCommandExecOracle {
                         var action = switch (op.get("action").getAsString()) {
                             case "start_riding_jump" -> net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket.Action.START_RIDING_JUMP;
                             case "stop_riding_jump" -> net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket.Action.STOP_RIDING_JUMP;
+                            case "start_fall_flying" -> net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket.Action.START_FALL_FLYING;
                             default -> throw new IllegalStateException("player command: unknown action");
                         };
                         player.connection.handlePlayerCommand(new net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket(
