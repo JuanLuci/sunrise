@@ -1384,7 +1384,7 @@ impl crate::game::ServerGame<'_> {
             (extinguished, doused)
         };
         for (pos, state) in doused {
-            self.projectile_doused_at(lp, (owner, t.guest), pos, state);
+            self.projectile_doused_at(lp, (owner, t.owner_ref, t.guest), pos, state);
         }
         if extinguished {
             let random = trident_random(lp, key);
@@ -1468,7 +1468,6 @@ impl crate::game::ServerGame<'_> {
         hit_speed: f64,
         pos: [i32; 3],
     ) {
-        use sunrise_command::args::GameMode;
         if !self
             .common
             .ui
@@ -1477,22 +1476,14 @@ impl crate::game::ServerGame<'_> {
         {
             return;
         }
-        let shooter_may_break = if t.guest.is_some() {
-            lp.common.pl.mode != GameMode::Adventure
-        } else {
-            let at = crate::game::server_side::ServerAtRef { g: self, lp: &*lp };
-            !t.owner_ref.is_some_and(|owner| {
-                sunrise_sim::entities::arrows::OwnerLookup::non_player_entity(
-                    &at,
-                    sunrise_sim::lan::playerdata::uuid_ints(owner.uuid()),
-                )
-            })
-        };
-        if !shooter_may_break {
+        let owner = (t.guest.map(|_| Who::Player), t.owner_ref, t.guest);
+        let at = BlockPos::new(pos[0], pos[1], pos[2]);
+        if !self.projectile_owner_may_break(lp, owner, None, pos)
+            || !self.projectile_owner_may_interact(lp, owner, at)
+        {
             return;
         }
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
-        let at = BlockPos::new(pos[0], pos[1], pos[2]);
         let entity = match &*self.common.res.facts().get(state).name {
             "minecraft:chorus_flower" => Some(shot),
             "minecraft:pointed_dripstone" | "minecraft:sulfur_spike" if hit_speed > 0.6 => None,

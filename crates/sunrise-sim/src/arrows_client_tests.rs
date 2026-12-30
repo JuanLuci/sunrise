@@ -58,12 +58,10 @@ const WATER_CAULDRON: u32 = 21;
 const POWDER_SNOW: u32 = 22;
 #[derive(Clone, Copy)]
 struct Rules<'o> {
-    mob_griefing: bool,
     owners: &'o dyn OwnerLookup,
     server: bool,
 }
 const CLIENT: Rules<'static> = Rules {
-    mob_griefing: true,
     owners: &(),
     server: false,
 };
@@ -186,9 +184,7 @@ fn run_in(
         collision: &collision,
         fluids: &fluids,
         loop_context: crate::test_resources::server_loop_context(),
-        mob_hooks: None,
         raining: &|_| false,
-        mob_griefing: rules.mob_griefing,
         tnt_explodes: true,
         owners: rules.owners,
     };
@@ -254,52 +250,43 @@ fn first_water_tick_moves_before_water_inertia_and_keeps_synced_flames() {
     }
 }
 
-struct ArmorStand;
-impl OwnerLookup for ArmorStand {
-    fn non_player_entity(&self, uuid: [i32; 4]) -> bool {
-        uuid == [1, 2, 3, 4]
+/// An owner whose arrows may `(interact, prime TNT)`.
+struct Allows(bool, bool);
+impl OwnerLookup for Allows {
+    fn may_interact(&self, _: crate::projectiles::OwnerFields, _: BlockPos) -> bool {
+        self.0
     }
-    fn owner_present(&self, id: u32) -> bool {
-        id == 5
+    fn may_prime_tnt(
+        &self,
+        _: crate::projectiles::OwnerFields,
+        _: &crate::items::ItemStack,
+        _: BlockPos,
+    ) -> bool {
+        self.1
     }
-}
-fn primes_tnt(owner_uuid: Option<[i32; 4]>, mob_griefing: bool) -> bool {
-    primes_tnt_of(None, owner_uuid, mob_griefing)
-}
-fn primes_tnt_of(mob: Option<u32>, owner_uuid: Option<[i32; 4]>, mob_griefing: bool) -> bool {
-    let rules = Rules {
-        mob_griefing,
-        owners: &ArmorStand,
-        server: true,
-    };
-    let steps = run_in(&[([1, 18, 0], TNT)], 2, false, rules, |p, _| {
-        p.owner = mob.map(Who::Mob);
-        p.owner_ref = owner_uuid
-            .map(|u| crate::store::owner::EntityOwner::new(crate::store::base::uuid_to_u128(u)));
-    });
-    steps
-        .iter()
-        .flat_map(|p| &p.arrow.as_ref().unwrap().events)
-        .any(|e| {
-            matches!(
-                e,
-                ArrowEvent::Block {
-                    reaction: BlockReaction::PrimeTnt,
-                    ..
-                }
-            )
-        })
 }
 #[test]
-fn an_arrow_owned_by_an_armor_stand_needs_mob_griefing_to_prime_tnt() {
-    assert!(!primes_tnt(Some([1, 2, 3, 4]), false));
-    assert!(primes_tnt(Some([1, 2, 3, 4]), true));
-    // An owner that isn't loaded is no owner (getOwner is null).
-    assert!(primes_tnt(Some([9, 9, 9, 9]), false));
-    assert!(primes_tnt(None, false));
-    // Nor is a mob that is gone, but one that is there needs the rule.
-    assert!(primes_tnt_of(Some(6), Some([9, 9, 9, 9]), false));
-    assert!(!primes_tnt_of(Some(5), Some([9, 9, 9, 9]), false));
+fn a_burning_arrow_asks_its_owner_before_it_primes_tnt() {
+    for (interact, prime) in [(true, true), (true, false), (false, true)] {
+        let rules = Rules {
+            owners: &Allows(interact, prime),
+            server: true,
+        };
+        let steps = run_in(&[([1, 18, 0], TNT)], 2, false, rules, |_, _| {});
+        let primed = steps
+            .iter()
+            .flat_map(|p| &p.arrow.as_ref().unwrap().events)
+            .any(|e| {
+                matches!(
+                    e,
+                    ArrowEvent::Block {
+                        reaction: BlockReaction::PrimeTnt,
+                        ..
+                    }
+                )
+            });
+        assert_eq!(primed, interact && prime, "{interact} {prime}");
+    }
 }
 
 #[test]
@@ -568,8 +555,7 @@ fn a_burning_arrow_goes_out_in_a_cauldron_and_powder_snow() {
             let douse = ArrowEvent::Douse {
                 pos: BlockPos::new(1, 18, 0),
                 state: BlockStateId(block),
-                owner: Some(Who::Player),
-                guest: Some(7),
+                owner: (Some(Who::Player), None, Some(7)),
             };
             assert_eq!(events.len(), 2);
             assert_eq!(*events[0], douse);

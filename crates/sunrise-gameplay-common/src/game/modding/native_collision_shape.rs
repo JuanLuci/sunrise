@@ -550,9 +550,7 @@ mod tests {
                 fluids: &fluids,
                 loop_context: &context,
                 raining: &|_| false,
-                mob_griefing: false,
                 tnt_explodes: false,
-                mob_hooks: None,
                 owners: &(),
             };
             let mut arrow = Projectile::new(
@@ -888,9 +886,7 @@ mod tests {
                 fluids: &fluids,
                 loop_context: &context,
                 raining: &|_| false,
-                mob_griefing: false,
                 tnt_explodes: false,
-                mob_hooks: None,
                 owners: &(),
             };
 

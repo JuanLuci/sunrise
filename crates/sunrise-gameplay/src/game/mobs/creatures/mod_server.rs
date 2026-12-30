@@ -7490,12 +7490,9 @@ impl crate::game::ServerGame<'_> {
                     let _ = self.level_set(lp, [pos.x, pos.y, pos.z], lit);
                 }
             },
-            ArrowEvent::Douse {
-                pos,
-                state,
-                owner,
-                guest,
-            } => self.projectile_doused_at(lp, (owner, guest), pos, state),
+            ArrowEvent::Douse { pos, state, owner } => {
+                self.projectile_doused_at(lp, owner, pos, state)
+            }
             ArrowEvent::SplashEvent => {
                 self.projectile_event(lp, "minecraft:splash", None, [at.x, at.y, at.z]);
             }
@@ -9768,12 +9765,10 @@ impl crate::game::ServerGame<'_> {
     }
     /// `onProjectileHit` of chorus flowers, decorated pots and speleothems
     /// (pointed dripstone, sulfur spikes): an impact projectile
-    /// (`#impact_projectiles`) breaks the block when `Projectile.mayInteract`
-    /// and `Projectile.mayBreak` allow it, which takes the
-    /// `projectiles_can_break_blocks` rule and a shooter that may break blocks
-    /// (`canBreakBlockInAdventureMode`: a resolved mob's arrow needs its
-    /// actual projectile predicate and mob_griefing). Other owner/kind paths
-    /// retain their existing policy. A pot is cracked first (flags 260).
+    /// (`#impact_projectiles`) breaks the block when its owner may interact
+    /// there and it may break blocks, which takes the
+    /// `projectiles_can_break_blocks` rule and [`Self::projectile_owner_may_break`].
+    /// A pot is cracked first (flags 260).
     pub fn projectile_breaks_block(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -9781,7 +9776,6 @@ impl crate::game::ServerGame<'_> {
         p: &Projectile,
         pos: [i32; 3],
     ) {
-        use sunrise_command::args::GameMode;
         let impact = matches!(
             p.kind,
             ProjectileKind::Arrow { .. }
@@ -9796,37 +9790,9 @@ impl crate::game::ServerGame<'_> {
                 | ProjectileKind::BreezeWindCharge
         );
 
-        let shooter_may_break = match p.owner {
-            Some(Who::Player) => lp.common.pl.mode != GameMode::Adventure,
-            Some(Who::Mob(_)) => {
-                matches!(
-                    p.kind,
-                    ProjectileKind::Arrow { .. } | ProjectileKind::SpectralArrow { .. }
-                ) && self
-                    .common
-                    .ui
-                    .rules
-                    .bool_at(sunrise_game_data::gamerules::vanilla::MOB_GRIEFING)
-                    && p.arrow
-                        .as_ref()
-                        .and_then(|a| a.can_break.as_ref())
-                        .is_some_and(|predicate| {
-                            crate::game::game_mode::projectile_predicate_supported(predicate)
-                                && self.adventure_predicate_at(lp, predicate, pos)
-                        })
-            }
-            None => {
-                let at = crate::game::server_side::ServerAtRef { g: self, lp: &*lp };
-                !p.owner_ref.is_some_and(|owner| {
-                    sunrise_sim::entities::arrows::OwnerLookup::non_player_entity(
-                        &at,
-                        sunrise_sim::lan::playerdata::uuid_ints(owner.uuid()),
-                    )
-                })
-            }
-        };
+        let can_break = p.arrow.as_ref().and_then(|a| a.can_break.as_ref());
         if !impact
-            || !shooter_may_break
+            || !self.projectile_owner_may_break(lp, p.owner_fields(), can_break, pos)
             || !self
                 .common
                 .ui
@@ -9835,8 +9801,11 @@ impl crate::game::ServerGame<'_> {
         {
             return;
         }
-        let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         let at = BlockPos::new(pos[0], pos[1], pos[2]);
+        if !self.projectile_may_interact(lp, p, at) {
+            return;
+        }
+        let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         // `destroyBlock(pos, true, projectile)`; a speleothem's names no entity.
         let entity = Some(shot);
         match &*self.common.res.facts().get(state).name {
@@ -10483,33 +10452,22 @@ impl<'a> crate::game::server_side::ServerAtRef<'a, '_> {
     where
         'a: 's,
     {
-        self.g.common.arrow_scene_with(
-            &self.lp.common,
-            rain,
-            self.g
-                .grief_hooked()
-                .then_some(self as &dyn sunrise_sim::mobs::MobHooks),
-            self,
-        )
+        self.g.common.arrow_scene_with(&self.lp.common, rain, self)
     }
 }
 
 impl sunrise_sim::entities::arrows::OwnerLookup for crate::game::server_side::ServerAtRef<'_, '_> {
-    fn non_player_entity(&self, uuid: [i32; 4]) -> bool {
-        let found = self
-            .g
-            .target_by_uuid(self.lp, sunrise_sim::lan::playerdata::ints_uuid(uuid));
-        !matches!(
-            found,
-            None | Some(
-                crate::game::commands::Target::Player | crate::game::commands::Target::Guest(_)
-            )
-        )
+    fn may_interact(&self, owner: sunrise_sim::projectiles::OwnerFields, pos: BlockPos) -> bool {
+        self.g.projectile_owner_may_interact(self.lp, owner, pos)
     }
-    fn owner_present(&self, id: u32) -> bool {
+    fn may_prime_tnt(
+        &self,
+        owner: sunrise_sim::projectiles::OwnerFields,
+        item: &ItemStack,
+        pos: BlockPos,
+    ) -> bool {
         self.g
-            .resolved_projectile_owner(self.lp, Some(Who::Mob(id)), None)
-            .is_some()
+            .projectile_owner_may_prime(self.lp, owner, Some(item), pos)
     }
 }
 
