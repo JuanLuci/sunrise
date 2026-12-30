@@ -140,7 +140,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
                     && !b.liquid(self.above_state(pos))
             }
             Class::Carpet => !self.is_empty_block(below(pos)),
-            Class::CeilingHangingSign => self.sturdy_center(above(pos), Direction::Down),
+            Class::CeilingHangingSign => b.is_face_sturdy_center(self.above_state(pos), Direction::Down),
             Class::ChorusFlower => {
                 let below_pos = below(pos);
                 let below = self.state(below_pos);
