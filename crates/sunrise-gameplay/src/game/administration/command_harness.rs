@@ -461,6 +461,7 @@ impl ServerGame<'_> {
                     let command = op["cmd"].as_str().unwrap_or("");
                     self.server.chat_capture = Some(Vec::new());
                     self.server.cmds.0.results = Some(Vec::new());
+                    self.server.cmds.0.capture_public_chat = true;
                     let earlier = self.common.adv.announced.len();
                     self.server.cmds.0.broadcast_announced = earlier;
                     self.harness_owner(lp, |g, lp| {
@@ -505,6 +506,7 @@ impl ServerGame<'_> {
                     }
                     let mut messages = earned;
                     messages.extend(self.server.chat_capture.take().unwrap_or_default());
+                    self.server.cmds.0.capture_public_chat = false;
                     let results = self.server.cmds.0.results.take().unwrap_or_default();
                     if op["record"].as_bool() != Some(false) || op["trace"].as_bool() == Some(true)
                     {

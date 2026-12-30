@@ -129,6 +129,8 @@ pub struct CommandExtras {
     /// The `CommandResultCallback` results of the outermost source, when a
     /// harness records them.
     pub results: Option<Vec<(bool, i32)>>,
+    /// The command harness asks for public chat among the captured messages: its player reads both.
+    pub capture_public_chat: bool,
     /// How many of `adv.announced` a command's own `broadcastChanges` had
     /// made: the harness records those with the command, and leaves what
     /// `run_command`'s check after it earns for the next tick, as vanilla
