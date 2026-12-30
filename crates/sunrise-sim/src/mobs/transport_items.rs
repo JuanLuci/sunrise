@@ -941,3 +941,85 @@ mod target_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod hand_tests {
+    use super::*;
+    use crate::mobs::{MobSyncedWork, Species, drops, sensor_scan_tests::kind};
+    use std::sync::Arc;
+    use sunrise_core::nbt::Tag;
+
+    /// A golem read from a save (or a `/summon`) with this `equipment` and `drop_chances`.
+    fn load(equipment: Tag, drop_chances: Option<Tag>) -> Mob {
+        let mut kind = kind();
+        let k = Arc::make_mut(&mut kind);
+        k.id = "minecraft:copper_golem".into();
+        k.species = Species::CopperGolem;
+        let raw = Tag::compound(
+            [
+                ("id", Tag::String("minecraft:copper_golem".into())),
+                ("Pos", Tag::List(vec![Tag::Double(0.0_f64.to_bits()); 3])),
+                ("equipment", equipment),
+            ]
+            .into_iter()
+            .chain(drop_chances.map(|chances| ("drop_chances", chances))),
+        );
+        let types = [("minecraft:copper_golem".to_string(), kind)].into();
+        crate::entity_nbt::mob_from_nbt(&raw, &types, 1, None)
+            .unwrap()
+            .1
+    }
+    fn hand(item: &str, count: i32) -> Tag {
+        let stack = Tag::compound([("id", Tag::String(item.into())), ("count", Tag::Int(count))]);
+        Tag::compound([("mainhand", stack)])
+    }
+    fn save(m: &Mob) -> Tag {
+        crate::entity_nbt::mob_to_nbt(
+            m,
+            &crate::mobs::living::test_base(m, 1, Vec3::ZERO),
+            MobSyncedWork::for_mob(m, None).read(),
+            None,
+            None,
+            |_| None,
+            &Default::default(),
+        )
+    }
+
+    #[test]
+    fn a_loaded_golem_carries_the_stack_it_was_saved_with() {
+        let mut m = load(hand("minecraft:cobblestone", 16), None);
+        assert_eq!(held(&m), Some(&ItemStack::new("minecraft:cobblestone", 16)));
+        set_held(&mut m, None);
+        assert_eq!(held(&m), None);
+        assert_eq!(save(&m).get("equipment"), None);
+    }
+
+    #[test]
+    fn the_next_stack_does_not_get_the_enchantments_of_the_loaded_one() {
+        let mut sword = ItemStack::new("minecraft:diamond_sword", 1);
+        sword.set_crafting_enchantments(vec![("minecraft:sharpness".into(), 5)]);
+        let mut saved = load(hand("minecraft:stone", 1), None);
+        set_held(&mut saved, Some(sword.clone()));
+        let mut m = load(save(&saved).get("equipment").unwrap().clone(), None);
+        assert_eq!(held(&m).unwrap().enchantments(), sword.enchantments());
+        set_held(&mut m, None);
+        let iron = ItemStack::new("minecraft:iron_ingot", 16);
+        set_held(&mut m, Some(iron.clone()));
+        assert_eq!(drops::slot_item(&m, "mainhand"), Some(iron));
+    }
+
+    /// `CopperGolem.dropEquipment` and `turnToStatue` drop only a guaranteed stack, once.
+    #[test]
+    fn a_loaded_golem_drops_its_stack_by_the_saved_chance() {
+        let mut m = load(hand("minecraft:cobblestone", 16), None);
+        assert!(drops::drop_preserved_equipment(&mut m).is_empty());
+        let chances = Tag::compound([("mainhand", Tag::Float(2.0_f32.to_bits()))]);
+        let mut m = load(hand("minecraft:cobblestone", 16), Some(chances));
+        assert_eq!(
+            drops::drop_preserved_equipment(&mut m),
+            [ItemStack::new("minecraft:cobblestone", 16)]
+        );
+        assert_eq!(held(&m), None);
+        assert!(drops::drop_preserved_equipment(&mut m).is_empty());
+    }
+}
