@@ -152,14 +152,14 @@ impl crate::game::ServerGame<'_> {
                 let Some(t) = targets.first().copied() else {
                     return Ok(0);
                 };
-                let ty = self.target_type(lp, t);
+                let ty = self.target_type_in_own_level(lp, t);
                 // `EntityType.getDefaultLootTable`, in the type's namespace.
                 let table = sunrise_sim::mobs::drops::entity_type_loot_table(&ty);
                 if t == Target::Player || !world_items!(self).has_loot_table(&table) {
-                    return Err(err(
+                    return Err(CommandError::new(Text::translate(
                         "commands.drop.no_loot_table.entity",
-                        &[&self.target_name(lp, t).plain()],
-                    ));
+                        &[self.target_name_in_own_level(lp, t)],
+                    )));
                 }
                 // LootCommand.dropKillLoot: the source's entity is the killer and a connected player counts as last damage player.
                 let guest = match self.server.command_source.as_ref().map(|s| s.entity) {
@@ -180,22 +180,26 @@ impl crate::game::ServerGame<'_> {
                         self.slot_get(lp, &super::items::Slot::Inv(lp.common.pl.selected)),
                     ),
                 };
-                let drops = self.roll_kill_loot(
-                    lp,
-                    crate::game::loot_rolls::KillRoll {
-                        table: &table,
-                        target: t,
-                        killer: self
-                            .server
-                            .command_source
-                            .as_ref()
-                            .map(|s| s.entity)
-                            .unwrap_or(Some(Target::Player)),
-                        by_player,
-                        held: held.as_ref(),
-                        keep_empty,
-                    },
-                );
+                let kill = crate::game::loot_rolls::KillRoll {
+                    table: &table,
+                    target: t,
+                    killer: self
+                        .server
+                        .command_source
+                        .as_ref()
+                        .map(|s| s.entity)
+                        .unwrap_or(Some(Target::Player)),
+                    by_player,
+                    held: held.as_ref(),
+                    keep_empty,
+                };
+                // The rolls read the entity where it is.
+                let drops = if t.is_player() {
+                    self.roll_kill_loot(lp, kill)
+                } else {
+                    self.in_target_level(lp, t, |g, lp| g.roll_kill_loot(lp, kill))
+                        .unwrap_or_default()
+                };
                 (drops, Some(table))
             }
             _ => {
@@ -532,7 +536,7 @@ impl crate::game::ServerGame<'_> {
         if !entity.is_living() {
             return Err(CommandError::new(Text::translate(
                 "commands.drop.no_held_items",
-                &[self.target_name(lp, entity)],
+                &[self.target_name_in_own_level(lp, entity)],
             )));
         }
         let slot = if ctx.has("offhand") {
@@ -540,11 +544,16 @@ impl crate::game::ServerGame<'_> {
         } else {
             "weapon.mainhand"
         };
-        Ok(self
-            .slots_named(lp, &Owner::Entity(entity), slot)
-            .first()
-            .and_then(|s| self.slot_get(lp, s))
-            .unwrap_or_else(empty_stack))
+        let held = |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
+            let slot = g.slots_named(lp, &Owner::Entity(entity), slot);
+            slot.first().and_then(|s| g.slot_get(lp, s))
+        };
+        let held = if entity.is_player() {
+            held(self, lp)
+        } else {
+            self.in_target_level(lp, entity, held).flatten()
+        };
+        Ok(held.unwrap_or_else(empty_stack))
     }
 }
 
