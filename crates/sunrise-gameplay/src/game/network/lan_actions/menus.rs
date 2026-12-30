@@ -730,7 +730,7 @@ impl crate::game::ServerGame<'_> {
                 let Some(items) = items.cloned() else {
                     return MenuOpen::Stale;
                 };
-                let stand_in = BlockEntity::Chest(items);
+                let stand_in = BlockEntity::Chest(items.into());
                 lp.common.lv.world.block_entities.insert(pos, stand_in);
             }
             let players =
@@ -1405,7 +1405,7 @@ mod menu_close_unwind_tests {
                     .lv
                     .world
                     .block_entities
-                    .insert(pos, BlockEntity::Chest(vec![None; 27]));
+                    .insert(pos, BlockEntity::Chest(vec![None; 27].into()));
                 let (conn, key) = {
                     let host = game.server.lan.as_mut().unwrap();
                     let conn = host.hub.guests[0].conn;

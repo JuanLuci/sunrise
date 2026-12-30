@@ -2358,7 +2358,7 @@ impl<'g> crate::game::ServerGame<'g> {
                 continue;
             }
             match lp.common.lv.world.block_entities.get_mut(&at) {
-                Some(BlockEntity::Chest(items)) => *items = after,
+                Some(BlockEntity::Chest(items)) => items.items = after,
                 Some(BlockEntity::Mod(m)) => {
                     for (slot, stack) in m.items.iter_mut().zip(after) {
                         *slot = stack;

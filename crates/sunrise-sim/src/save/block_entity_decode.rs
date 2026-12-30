@@ -1,24 +1,5 @@
 use super::*;
 
-/// The block entity type ID for the block it sits in (a chest-like container
-/// is a chest, trapped chest or barrel).
-pub fn block_entity_id<'a>(e: &'a crate::containers::BlockEntity, block: &'a str) -> &'a str {
-    match e {
-        crate::containers::BlockEntity::Chest(_) => chest_backed_id(e.id(), block),
-        _ => e.id(),
-    }
-}
-/// The type ID of a chest-backed container whose own ID is `id`, for the block it sits in.
-pub fn chest_backed_id<'a>(id: &'a str, block: &'a str) -> &'a str {
-    match crate::block_entity_types::factory_block(block) {
-        block @ ("minecraft:trapped_chest"
-        | "minecraft:barrel"
-        | "minecraft:dropper"
-        | "minecraft:ender_chest") => block,
-        b if b.ends_with("shulker_box") => "minecraft:shulker_box",
-        _ => id,
-    }
-}
 /// A live block entity's `current` encoding over the `original` NBT it was loaded from:
 /// what the game left unchanged keeps its original form, what it changed or cleared takes the
 /// current value, and keys Sunrise never models (a stored `components` patch, a mod's
@@ -380,8 +361,6 @@ pub fn decode_block_entity_replacing(
         .flatten();
     let tag = loot_first.as_ref().unwrap_or(tag);
     let mut decoded = decode_block_entity_with_history(tag, previous, Some(block), items)?;
-    // Several vanilla types share a decoded representation (for example barrel
-    // and chest). Membership belongs to the saved type, not that representation.
     let saved_id = text(tag.get("id"))?;
     let valid = match &mut decoded.1 {
         crate::containers::BlockEntity::Mod(m) => {
@@ -526,7 +505,7 @@ pub(super) fn decode_block_entity_with_history(
                 .and_then(|id| sunrise_game_data::identifier::normalize_id(&id))
                 .is_some();
             if !has_table {
-                *slots = decode_items(tag.get("Items"), slots.len(), items);
+                slots.items = decode_items(tag.get("Items"), slots.len(), items);
             }
         }
         BlockEntity::Furnace(f) => {

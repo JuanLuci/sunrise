@@ -620,6 +620,107 @@ fn max_local_raw_brightness_is_full_outside_the_gate() {
     assert_eq!((at(0, -30_000_001), at(0, 30_000_000)), (15, 15));
 }
 
+/// A level that hears no neighbour update has the updates its blocks ignore passed over, and
+/// ends every write with the blocks and ticks of one that hears them all.
+#[test]
+#[ignore = "daily"]
+fn updates_blocks_ignore_change_nothing_when_passed_over() {
+    struct Listener {
+        inner: TestLevel,
+        hears: bool,
+        heard: u32,
+    }
+    impl crate::level::BlockEntityNeighbors for Listener {}
+    impl LevelAccess for Listener {
+        fn block_state(&self, pos: BlockPos) -> BlockStateId {
+            self.inner.block_state(pos)
+        }
+        fn set_raw(&mut self, pos: BlockPos, state: BlockStateId) -> Option<BlockStateId> {
+            self.inner.set_raw(pos, state)
+        }
+        fn is_loaded(&self, pos: BlockPos) -> bool {
+            self.inner.is_loaded(pos)
+        }
+        fn random(&mut self) -> &mut LevelRandom {
+            self.inner.random()
+        }
+        fn game_time(&self) -> i64 {
+            self.inner.game_time()
+        }
+        fn hears_neighbor_changed(&self, _: BlockStateId) -> bool {
+            self.hears
+        }
+        fn hears_shape_update(&self, _: BlockStateId) -> bool {
+            self.hears
+        }
+        fn observe_neighbor_changed(
+            &mut self,
+            _: &mut Ticks,
+            _: BlockPos,
+            _: BlockStateId,
+            _: BlockId,
+            _: bool,
+        ) {
+            self.heard += 1;
+        }
+    }
+    let f = fixture();
+    let b = &f.behaviours;
+    let states = [
+        "air",
+        "stone",
+        "barrier",
+        "oak_log",
+        "glass",
+        "diamond_ore",
+        "grass_block",
+        "snow_block",
+        "oak_fence",
+        "redstone_wire",
+        "redstone_block",
+        "torch",
+        "sand",
+        "water",
+    ]
+    .map(|name| {
+        f.registry
+            .default_state(&format!("minecraft:{name}"))
+            .unwrap()
+    });
+    let run = |hears| {
+        let mut level = Listener {
+            inner: TestLevel::new(b),
+            hears,
+            heard: 0,
+        };
+        let mut ticks = Ticks::new(0);
+        ticks
+            .add_empty_chunk(BlockPos::new(0, 64, 0).chunk())
+            .unwrap();
+        let mut random = LegacyRandom::new(7);
+        let mut roll = |bound| random.next_int_bound(bound).unwrap();
+        let mut seen = Vec::new();
+        for _ in 0..600 {
+            let pos = BlockPos::new(roll(4), 64 + roll(4), roll(4));
+            let state = states[roll(states.len() as i32) as usize];
+            b.set_block(&mut level, &mut ticks, pos, state, flags::UPDATE_ALL);
+            for cell in 0..64 {
+                let at = BlockPos::new(cell & 3, 64 + (cell >> 2 & 3), cell >> 4);
+                seen.push(level.block_state(at));
+            }
+            seen.push(BlockStateId(ticks.blocks.count() as u32));
+            seen.push(BlockStateId(ticks.fluids.count() as u32));
+        }
+        (seen, level.heard)
+    };
+    let ((all, heard_all), (fewer, heard_fewer)) = (run(true), run(false));
+    assert!(all == fewer);
+    assert!(
+        0 < heard_fewer && heard_fewer < heard_all,
+        "{heard_fewer} of {heard_all}"
+    );
+}
+
 #[test]
 #[ignore = "daily"]
 fn neighbor_observation_follows_dispatch_order() {

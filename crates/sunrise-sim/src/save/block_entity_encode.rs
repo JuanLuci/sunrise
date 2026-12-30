@@ -1,7 +1,7 @@
-use super::{block_entity_id, string, uuid_tag};
+use super::{string, uuid_tag};
 use crate::{
     beehive::BeehiveExt,
-    containers::{BlockEntity, ModBlockEntity},
+    containers::{BlockEntity, ItemContainerKind, ModBlockEntity},
     mobs::{spawner::SpawnerExt, trial_spawner::TrialSpawnerExt},
 };
 use sunrise_core::nbt::{Compound, Tag};
@@ -34,7 +34,7 @@ pub fn encode_with(
         save_additional,
         mod_items_path(block),
     );
-    crate::block_entity_nbt::write_metadata(&mut map, block_entity_id(e, block), [p.0, p.1, p.2]);
+    crate::block_entity_nbt::write_metadata(&mut map, e.id(), [p.0, p.1, p.2]);
     map.insert("keepPacked".into(), Tag::Byte(0));
     Tag::Compound(map)
 }
@@ -80,7 +80,7 @@ pub fn data_with(
     if matches!(e, BlockEntity::Mod(_)) {
         map.remove_str("keepPacked");
     }
-    crate::block_entity_nbt::write_metadata(&mut map, block_entity_id(e, block), [p.0, p.1, p.2]);
+    crate::block_entity_nbt::write_metadata(&mut map, e.id(), [p.0, p.1, p.2]);
     Tag::Compound(map)
 }
 
@@ -194,7 +194,7 @@ fn fields(
         }
         return map;
     }
-    let id = block_entity_id(e, block);
+    let id = e.id();
     let lock = lock.filter(|_| crate::block_entity_nbt::keeps_lock(id));
     let custom_name = custom_name.filter(|_| crate::block_entity_nbt::keeps_custom_name(id));
     let item_to_nbt =
@@ -218,7 +218,7 @@ fn fields(
     let mut entries = Vec::new();
     match e {
         // EnderChestBlockEntity saves nothing of its own: the items are the player's.
-        BlockEntity::Chest(_) if block == "minecraft:ender_chest" => {}
+        BlockEntity::Chest(container) if container.kind == ItemContainerKind::EnderChest => {}
         BlockEntity::Chest(items) => {
             // Pending loot normally suppresses Items, but preserve a live
             // nonempty modeled inventory just as the raw inspection boundary does.
@@ -226,7 +226,7 @@ fn fields(
                 let list = encode_items(items);
                 // ShulkerBoxBlockEntity.saveAdditional omits its empty list.
                 let empty = matches!(&list, Tag::List(l) if l.is_empty());
-                if !(empty && block.ends_with("shulker_box")) {
+                if !(empty && items.kind == ItemContainerKind::ShulkerBox) {
                     entries.push(("Items", list));
                 }
             }

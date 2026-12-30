@@ -4747,9 +4747,10 @@ mod tests {
         let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
         world.chunks.insert((0, 0), Arc::new(Chunk::empty(0, 0)));
         world.chunks.insert((1, 0), Arc::new(Chunk::empty(1, 0)));
-        world
-            .block_entities
-            .insert((0, 64, 0), crate::containers::BlockEntity::Chest(vec![]));
+        world.block_entities.insert(
+            (0, 64, 0),
+            crate::containers::BlockEntity::Chest(vec![].into()),
+        );
         let gone = [(0, 0), (2, 0)].into_iter().collect();
         let chunks = ChunkStreamer::take_remote_columns(&mut world, &gone);
         assert_eq!(chunks.len(), 1);

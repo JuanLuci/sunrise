@@ -1135,7 +1135,7 @@ impl crate::game::ServerGame<'_> {
                 .world
                 .block_entities
                 .get_or_insert_with(key, || {
-                    BlockEntity::for_block(&name).unwrap_or(BlockEntity::Chest(Vec::new()))
+                    BlockEntity::for_block(&name).unwrap_or(BlockEntity::Chest(Vec::new().into()))
                 });
         } else if sunrise_gameplay_common::chests::is_shulker_box(&name)
             && !self.shulker_can_open(lp, pos)
@@ -3089,18 +3089,9 @@ impl crate::game::ServerGame<'_> {
         let [x, y, z] = pos;
         let at = BlockPos::new(x, y, z);
         let previous = lp.common.lv.world.block(x, y, z);
-        let b = self.common.res.behaviours();
-        let server_removal = flags & level_flags::UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS == 0
-            && b.block(previous) != b.block(state)
-            && !b.keeps_block_entity(previous, state)
-            && (self.common.res.facts().get(previous).block_entity
-                || lp
-                    .common
-                    .lv
-                    .world
-                    .block_entities
-                    .stateful_entity(previous.0)
-                || lp.common.lv.world.block_entities.get(&(x, y, z)).is_some());
+        let (b, facts) = (self.common.res.behaviours(), self.common.res.facts());
+        let server_removal =
+            removes_block_entity_live(b, facts, &lp.common.lv.world, pos, state, flags);
         if !server_removal {
             return self.with_level(lp, |b, level, ticks| {
                 let changed = b.set_block(level, ticks, at, state, flags);
@@ -3134,16 +3125,40 @@ impl crate::game::ServerGame<'_> {
         self.with_level(lp, |b, level, ticks| {
             let removal_updates =
                 removal.map(|removal| level.finish_remove_entity(at, previous, removal));
-            let changed =
-                b.finish_block_write(level, ticks, write, removal_updates, |level, at, state| {
-                    level.ensure_block_entity(at, state)
-                });
+            let changed = b.finish_block_write(
+                level,
+                ticks,
+                write,
+                removal_updates,
+                |level, at, old, state| level.ensure_block_entity(at, old, state),
+            );
             if create_entity {
                 level.finish_native_block(pos, previous, state, changed);
             }
             changed
         })
     }
+}
+
+/// Whether `Level.setBlock` of `state` at `pos` runs a block entity's `preRemoveSideEffects`,
+/// which needs the server at hand.
+pub(in crate::game) fn removes_block_entity_live(
+    b: &Behaviours,
+    facts: &sunrise_items::blocks::BlockFacts,
+    world: &sunrise_level::world::World,
+    [x, y, z]: [i32; 3],
+    state: BlockStateId,
+    flags: i32,
+) -> bool {
+    if flags & level_flags::UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS != 0 {
+        return false;
+    }
+    let previous = world.block(x, y, z);
+    b.block(previous) != b.block(state)
+        && !b.keeps_block_entity(previous, state)
+        && (facts.get(previous).block_entity
+            || world.block_entities.stateful_entity(previous.0)
+            || world.block_entities.get(&(x, y, z)).is_some())
 }
 
 /// Which snapshot inputs [`crate::game::ServerGame::with_level_access_mode`] populates.
@@ -3847,7 +3862,7 @@ mod tests {
                 crate::game::native_entity_refs::tests::bind_local_player(game, lp, 5, 5);
                 lp.common.lv.world.block_entities.insert(
                     (4, 64, 4),
-                    sunrise_level::containers::BlockEntity::Chest(vec![None; 27]),
+                    sunrise_level::containers::BlockEntity::Chest(vec![None; 27].into()),
                 );
                 game.record_open_container(lp, (4, 64, 4));
                 lp.common

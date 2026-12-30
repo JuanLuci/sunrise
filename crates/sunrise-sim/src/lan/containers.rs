@@ -2120,7 +2120,7 @@ mod tests {
             for pos in [first, second] {
                 world
                     .block_entities
-                    .insert(pos, BlockEntity::Chest(vec![None; 27]));
+                    .insert(pos, BlockEntity::Chest(vec![None; 27].into()));
             }
             hub.open_menu_window(
                 &world,
@@ -2143,7 +2143,7 @@ mod tests {
 
             world
                 .block_entities
-                .replace(replaced, BlockEntity::Chest(vec![None; 27]));
+                .replace(replaced, BlockEntity::Chest(vec![None; 27].into()));
             assert!(!menu.backing_valid(&world));
             assert_eq!(
                 menu.live_opener_positions(&world).collect::<Vec<_>>(),

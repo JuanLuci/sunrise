@@ -3097,6 +3097,62 @@ fn a_replacing_mod_tag_reaches_the_root() {
     let _ = fs::remove_dir_all(&scratch);
 }
 
+/// A `keep_block_entity_from` tag nobody has is a warning that a reused root repeats.
+#[test]
+#[ignore = "daily"]
+fn a_keep_block_entity_from_tag_nobody_has_warns_and_still_loads() {
+    let base = crate::prepared_test_root::prepared_root(&[
+        CONTENT_PLAN_INPUTS,
+        &["data/minecraft/tags/block/copper_chests.json"],
+    ]);
+    let scratch = std::env::temp_dir().join(format!("sunrise-mod-keep-tag-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&scratch);
+    let block = |tag: &str| {
+        format!(r#"{{"template": "minecraft:iron_block", "keep_block_entity_from": "{tag}"}}"#)
+    };
+    let keeper = folder_mod(
+        &scratch.join("keeper"),
+        &[
+            ("sunrise-mod.toml", &manifest("keeper", "")),
+            (
+                "data/keeper/sunrise/block/own.json",
+                &block("#keeper:stages"),
+            ),
+            (
+                "data/keeper/sunrise/block/vanilla.json",
+                &block("#minecraft:copper_chests"),
+            ),
+            (
+                "data/keeper/sunrise/block/convention.json",
+                &block("#c:chests"),
+            ),
+            (
+                "data/keeper/sunrise/block/typo.json",
+                &block("#keeper:stagse"),
+            ),
+            (
+                "data/keeper/sunrise/block/vanilla_typo.json",
+                &block("#minecraft:coper_chests"),
+            ),
+            (
+                "data/keeper/tags/block/stages.json",
+                r#"{"values": ["keeper:own"]}"#,
+            ),
+        ],
+    );
+    let root = resource_root_fixture(&base, Path::new(""), &[keeper], &scratch.join("cache"))
+        .expect("the mod still loads");
+    let warnings = fs::read_to_string(root.join(WARNINGS)).unwrap();
+    assert_eq!(
+        warnings.lines().collect::<Vec<_>>(),
+        [
+            "mod keeper: block keeper:typo: keep_block_entity_from #keeper:stagse: no such tag in the base or installed mods",
+            "mod keeper: block keeper:vanilla_typo: keep_block_entity_from #minecraft:coper_chests: no such tag in the base or installed mods",
+        ]
+    );
+    let _ = fs::remove_dir_all(&scratch);
+}
+
 /// `StructureCheck.onStructureLoad`: the references a chunk saved for its start
 /// count, so a map skips a start a vanilla map already pointed at.
 #[test]

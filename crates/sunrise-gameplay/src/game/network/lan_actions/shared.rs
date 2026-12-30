@@ -139,7 +139,7 @@ pub mod tests {
                                 },
                             )))
                         } else {
-                            BlockEntity::Chest(vec![None; 27])
+                            BlockEntity::Chest(vec![None; 27].into())
                         },
                     );
                     let host = game.server.lan.as_mut().unwrap();
