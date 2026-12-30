@@ -242,6 +242,7 @@ mod tests {
                             &[],
                             &game.loop_context,
                             &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp },
+                            None,
                         )
                         .unwrap();
                     lent.stand
