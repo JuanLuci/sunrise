@@ -283,20 +283,16 @@ fn visible(m: &mut Mob, base: &EntityBase, w: &MobWorld, who: Who) -> bool {
 /// `PiglinAi.isPlayerHoldingLovedItem`: gold or anything else in
 /// `#piglin_loved`, in either hand.
 fn holds_loved(w: &MobWorld, p: &super::PlayerView) -> bool {
-    let Some(items) = w.items else {
+    let Some(tag) = w
+        .items
+        .and_then(|i| i.item_tags.get("minecraft:piglin_loved"))
+    else {
         return false;
     };
     [&p.main_hand, &p.off_hand]
         .into_iter()
         .flatten()
-        .any(|item| loved(items, item))
-}
-/// `PiglinAi.isLovedItem`.
-fn loved(items: &crate::items::Items, item: &str) -> bool {
-    items
-        .item_tags
-        .get("minecraft:piglin_loved")
-        .is_some_and(|tag| tag.contains(item))
+        .any(|item| tag.contains(&**item))
 }
 /// `Brain.<init>` for a piglin, brute or hoglin, which `LivingEntity.<init>` makes right after
 /// its yaw draw: each sensor of the brain provider's list, in order, draws its first wait from
@@ -2045,7 +2041,7 @@ impl Goal for AdmireSeen {
     }
     #[inline]
     fn can_use(&mut self, m: &mut Mob, _: &mut Cx) -> bool {
-        m.extra.piglin.seen_admire.present()
+        m.extra.piglin.seen_admire.present() && m.extra.off_hand_id().is_none()
     }
     #[inline]
     fn every_tick(&self) -> bool {
@@ -2816,7 +2812,7 @@ pub(crate) fn hoglin_anim(m: &Mob, s: &State, p: &mut Poses) {
 pub(crate) fn write_memories(m: &Mob, map: &mut crate::entity_nbt::EntityTagWriter) {
     use sunrise_core::nbt::{Compound, Tag};
     let b = &m.extra.piglin;
-    // One memory in vanilla: `seen_admire` is it while the off hand has nothing loved.
+    // One memory in vanilla: `seen_admire` is it while the off hand is still empty.
     let admiring = b.held_admire.save_flag().or(b.seen_admire.save_flag());
     let brain = map
         .entry("Brain".into())
@@ -2864,17 +2860,12 @@ pub(crate) fn write_memories(m: &Mob, map: &mut crate::entity_nbt::EntityTagWrit
     }
 }
 
-/// `Piglin.readAdditionalSaveData` through `Brain.Packed`: `ADMIRING_ITEM`, of the loved item
-/// already read into the off hand or of one only seen (a piglin with a shield still walks to
-/// it), `ADMIRING_DISABLED`, and the guarded-block
+/// `Piglin.readAdditionalSaveData` through `Brain.Packed`: `ADMIRING_ITEM`, of the item
+/// already read into the off hand or of one only seen, `ADMIRING_DISABLED`, and the guarded-block
 /// `ANGRY_AT` entry, which is an entity UUID with the ticks left as its TTL. Vanilla
 /// reads the memory with the brain, and an expired one no longer angers the
 /// piglin; the counter is what Sunrise's goals ask.
-pub(crate) fn read_memories(
-    m: &mut Mob,
-    tag: &sunrise_core::nbt::Tag,
-    items: &crate::items::Items,
-) {
+pub(crate) fn read_memories(m: &mut Mob, tag: &sunrise_core::nbt::Tag) {
     use sunrise_core::nbt::Tag;
     m.extra.piglin.cannot_hunt = matches!(tag.get("CannotHunt"), Some(Tag::Byte(b)) if *b != 0)
         || matches!(tag.get("CannotHunt"), Some(Tag::Int(i)) if *i != 0);
@@ -2882,7 +2873,7 @@ pub(crate) fn read_memories(
         return;
     };
     let admiring = Ttl::read_flag(memories.get("minecraft:admiring_item"));
-    if m.extra.off_hand_id().is_some_and(|item| loved(items, item)) {
+    if m.extra.off_hand_id().is_some() {
         m.extra.piglin.held_admire = admiring;
     } else {
         m.extra.piglin.seen_admire = admiring;

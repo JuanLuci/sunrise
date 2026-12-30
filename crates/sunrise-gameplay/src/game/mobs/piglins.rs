@@ -327,7 +327,9 @@ impl ServerGame<'_> {
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::MOB_GRIEFING);
-        let may_grief = griefing || self.grief_hooked();
+        if !griefing && !self.grief_hooked() {
+            return;
+        }
         let keys: Vec<EntityKey> = lp.common.lv.bodies.mobs.species_keys(Species::Piglin);
         for key in keys {
             let Some((m, base)) = piglin_row(lp, key) else {
@@ -345,14 +347,7 @@ impl ServerGame<'_> {
                 continue;
             }
             // `Piglin.wantsToPickUp`: NeoForge's `canEntityGrief` for the piglin.
-            if !may_grief || !self.entity_grief(lp, id, griefing) {
-                // It wants no item, so an admired one it only saw is forgotten too.
-                if !no_ai {
-                    self.admire_seen_item(lp, key, None, false);
-                    if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
-                        m.extra.point = None;
-                    }
-                }
+            if !self.entity_grief(lp, id, griefing) {
                 continue;
             }
             let pos = base.position();
