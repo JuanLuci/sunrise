@@ -223,7 +223,7 @@ impl crate::game::ServerGame<'_> {
                 self.native_player_sleep_write(lp, target, |game, lp| {
                     let slept = lp.common.pl.sleeping.is_some();
                     if slept {
-                        game.get_up_now(lp);
+                        game.wake_up(lp, true, true);
                     }
                     slept
                 })
