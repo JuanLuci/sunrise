@@ -1757,6 +1757,15 @@ mod follow_mommy_tests {
         foal: (bool, bool, bool),
         others: &[(&str, f64, bool)],
     ) -> Option<Option<[i32; 3]>> {
+        target_pos_of("minecraft:horse", 0, foal, others)
+    }
+    /// The same for a foal of `kind` that follows `head` in a caravan (0 for none).
+    fn target_pos_of(
+        kind: &str,
+        head: i32,
+        foal: (bool, bool, bool),
+        others: &[(&str, f64, bool)],
+    ) -> Option<Option<[i32; 3]>> {
         let (bred, baby, eating) = foal;
         let mut built = None;
         with_test_world(&[], |_, types| {
@@ -1779,7 +1788,8 @@ mod follow_mommy_tests {
                     )
                 })
                 .collect();
-            let mut foal = mob(1, "minecraft:horse", Vec3::new(0.5, 1.0, 0.5));
+            let mut foal = mob(1, kind, Vec3::new(0.5, 1.0, 0.5));
+            foal.extra.ints[1] = head;
             foal.extra.bred = bred;
             foal.extra.age = if baby { -24_000 } else { 0 };
             foal.extra.flag = eating;
@@ -1820,6 +1830,16 @@ mod follow_mommy_tests {
             },
         );
         out
+    }
+
+    /// `Llama.followMommy`: a foal in a caravan leaves its mother alone.
+    #[test]
+    #[ignore = "daily"]
+    fn a_llama_foal_in_a_caravan_does_not_follow_its_mother() {
+        let mother = [("minecraft:llama", 6.5, true)];
+        let foal = |head| target_pos_of("minecraft:llama", head, (true, true, false), &mother);
+        assert_eq!(foal(0).expect("vanilla data"), Some([6, 1, 0]));
+        assert_eq!(foal(9).expect("vanilla data"), None);
     }
 
     /// `AbstractHorse.followMommy`: a bred foal that is not eating keeps a path
