@@ -1872,10 +1872,7 @@ fn ai_and_finish_tick_at(
             super::tame::update_persistent_anger(m, base, synced.read(), w);
         }
         // AbstractHorse.aiStep (it overrides LivingEntity.aiStep, which NoAI doesn't skip) and AbstractHorse.tick: a NoAI horse still swishes its tail before super.aiStep, then heals, grazes and runs its stand counter and animations.
-        let horse = super::equine::is_equine(m.species())
-            && !super::camel::is_camel(m.species())
-            && !super::llama::is_llama(m.species());
-        if horse {
+        if super::equine::is_equine(m.species()) {
             super::equine::tail_tick(m);
         }
         // Guardian.aiStep keeps the air and flops on land before its super.aiStep.
@@ -2157,10 +2154,7 @@ fn continue_ai_tail(
                         super::allay::update_duplication_cooldown(m);
                     }
                     // AbstractHorse.aiStep, Camel.tick, Bee.aiStep and WanderingTrader.aiStep have steps without AI.
-                    if super::camel::is_camel(m.species())
-                        || (super::equine::is_equine(m.species())
-                            && !super::llama::is_llama(m.species()))
-                    {
+                    if super::equine::is_equine(m.species()) {
                         super::equine::ai_step(m, base, synced, w, events);
                     }
                     if m.species() == Species::Bee {
@@ -2195,9 +2189,6 @@ fn continue_ai_tail(
                     }
                     if m.species() == Species::Shulker {
                         super::shulker::shell_tick(m, base, synced, w, events);
-                    }
-                    if m.species() == Species::TraderLlama {
-                        super::caravan::trader_llama_tick(m, synced, w);
                     }
                     if m.species() == Species::Fox {
                         super::fox::finish_ai_step(m, base, synced.read(), w, events);

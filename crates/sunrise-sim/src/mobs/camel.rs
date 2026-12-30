@@ -450,8 +450,9 @@ impl Goal for RandomSitting {
         }
     }
 }
-/// `Camel.tick`: the dash clock, water stands it up; keyframe states. The
-/// move that stops a sitting camel lives in `Mob::travel` (`Camel.travel`).
+/// `Camel.tick`: the dash clock, and water stands it up. Only a client sets
+/// the keyframe states up (`client_tick`): they draw from the camel's random.
+/// The move that stops a sitting camel lives in `Mob::travel` (`Camel.travel`).
 pub fn ai_step(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
     let on_ground = base.flags.contains(BaseFlags::ON_GROUND);
     let in_water = base.flags.contains(BaseFlags::IN_WATER);
@@ -467,7 +468,6 @@ pub fn ai_step(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
     if sitting(m) && in_water {
         stand_up_instantly(m, base);
     }
-    animation_states(m, base, pose_time(m, base), sitting(m));
 }
 /// `Camel.tick` on a client that is not the server: the dash cooldown, which
 /// the dash flag starts, and the keyframe states from the synced pose tick.
