@@ -19,7 +19,7 @@ PLACED = ['lava_bucket', 'powder_snow_bucket', 'wheat_seeds', 'torch', 'oak_slab
           'string', 'dried_ghast', 'copper_golem_statue', 'acacia_shelf', 'trial_key', 'honey_bottle', 'milk_bucket', 'bowl']
 
 
-def used(cases, first):
+def used(cases, first, off_hand=False):
     for index, cells in sweep.rounds(cases):
         ops = sweep.clear()
         for n, (x, z), (block, item) in cells:
@@ -27,9 +27,9 @@ def used(cases, first):
         ops += sweep.tick(1) + sweep.sent('', False)
         for n, (x, z), (block, item) in cells:
             label = f'{item} on {block}'
-            ops += sweep.sync(first + n) + sweep.quiet(f'/item replace entity @s weapon.mainhand with {item}{"" if item == "air" else " 1"}')
-            ops += [{'op': 'use_block', 'pos': [x, 200, z], 'face': 1, 'sequence': first + n}, {'op': 'close_menu'}]
-            ops += sweep.shown(label, '/data get entity @s Inventory') + sweep.quiet('/clear @s')
+            ops += sweep.sync(first + n) + sweep.quiet(f'/item replace entity @s weapon.{"offhand" if off_hand else "mainhand"} with {item}{"" if item == "air" else " 1"}')
+            ops += [{'op': 'use_block', 'pos': [x, 200, z], 'face': 1, 'sequence': first + n, **({'off_hand': True} if off_hand else {})}, {'op': 'close_menu'}]
+            ops += sweep.shown(label, '/data get entity @s Inventory', *['/data get entity @s equipment'] * off_hand) + sweep.quiet('/clear @s')
         names = f'round {first + cells[0][0]}: ' + '; '.join(f'{x},{z} {item} on {block}' for _, (x, z), (block, item) in cells)
         ops += sweep.dump(names) + sweep.tick(1) + sweep.dump('+1 ' + names) + sweep.entities(names) + sweep.sent(names)
         yield ops

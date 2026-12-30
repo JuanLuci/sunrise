@@ -1304,8 +1304,8 @@ public final class VanillaCommandExecOracle {
                         var hit = new net.minecraft.world.phys.BlockHitResult(
                             new net.minecraft.world.phys.Vec3(pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5),
                             net.minecraft.core.Direction.from3DDataValue(face), pos, false);
-                        player.gameMode.useItemOn(player, player.level(), player.getMainHandItem(),
-                            net.minecraft.world.InteractionHand.MAIN_HAND, hit);
+                        var hand = op.has("off_hand") ? net.minecraft.world.InteractionHand.OFF_HAND : net.minecraft.world.InteractionHand.MAIN_HAND;
+                        player.gameMode.useItemOn(player, player.level(), player.getItemInHand(hand), hand, hit);
                     }
                     case "blocks" -> {
                         // Every block that is not air in a box, as BlockStateParser.serialize writes it.

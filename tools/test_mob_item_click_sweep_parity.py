@@ -20,7 +20,7 @@ TAMED = ['wolf', 'cat', 'parrot', 'horse', 'donkey', 'mule', 'llama', 'trader_ll
          'nautilus', 'zombie_nautilus', 'fox', 'ocelot', 'happy_ghast']
 
 
-def clicked(cases, first):
+def clicked(cases, first, off_hand=False):
     for index, batch in sweep.rounds(cases, sweep.WIDE):
         ops = sweep.clear()
         for n, (x, z), (mob, nbt, item) in batch:
@@ -29,9 +29,10 @@ def clicked(cases, first):
         ops += sweep.tick(1) + sweep.sent('', False)
         for n, (x, z), (mob, nbt, item) in batch:
             label = f'{item} on {mob}{{{nbt}}}'
-            ops += sweep.sync(first + n) + sweep.quiet(f'/item replace entity @s weapon.mainhand with {item}{"" if item == "air" else " 2"}')
-            ops += [{'op': 'mob_interact', 'uuid': f'00000007-0000-0000-0000-{first + n:012x}'}, {'op': 'close_menu'}]
-            ops += sweep.shown(label, '/data get entity @s Inventory', '/execute on vehicle run data get entity @s Pos')
+            ops += sweep.sync(first + n) + sweep.quiet(f'/item replace entity @s weapon.{"offhand" if off_hand else "mainhand"} with {item}{"" if item == "air" else " 2"}')
+            click = {'op': 'entity_interact', 'off_hand': True} if off_hand else {'op': 'mob_interact'}
+            ops += [{**click, 'uuid': f'00000007-0000-0000-0000-{first + n:012x}'}, {'op': 'close_menu'}]
+            ops += sweep.shown(label, '/data get entity @s Inventory', *['/data get entity @s equipment'] * off_hand, '/execute on vehicle run data get entity @s Pos')
             ops += sweep.quiet('/ride @s dismount', '/tp @s 8.5 211 8.5 0 0', '/clear @s')
         names = f'round {first + batch[0][0]}: ' + '; '.join(f'{x},{z} {item} on {mob}{{{nbt}}}' for _, (x, z), (mob, nbt, item) in batch)
         yield ops + sweep.entities(names) + sweep.tick(1) + sweep.entities('+1 ' + names) + sweep.sent(names)

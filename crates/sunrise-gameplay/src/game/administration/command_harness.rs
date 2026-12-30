@@ -1614,7 +1614,7 @@ impl ServerGame<'_> {
                             conn,
                             sunrise_protocol::packets::play::Serverbound::UseItemOn(
                                 sunrise_protocol::packets::play::UseItemOn {
-                                    hand: 0,
+                                    hand: i32::from(op["off_hand"] == true),
                                     pos,
                                     face,
                                     cursor: [0.5, 1.0, 0.5],
