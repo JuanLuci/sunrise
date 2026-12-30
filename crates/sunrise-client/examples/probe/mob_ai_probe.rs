@@ -1405,7 +1405,29 @@ pub fn main() -> sunrise_client::Result<()> {
                         m.extra.owner = Some(PLAYER_UUID);
                     }
                     x if x.starts_with("age=") => m.extra.age = x[4..].parse().unwrap(),
+                    "screaming" => {
+                        if let Some(slots) = synced.species_mut() {
+                            slots.set_screaming(true);
+                        }
+                    }
+                    // A goat's two cooldowns, which finalizeSpawn draws.
+                    x if x.starts_with("ramcd=") => sunrise_client::mobs::goat::set_ram_cooldown(
+                        &mut m,
+                        Some(x[6..].parse().unwrap()),
+                    ),
+                    x if x.starts_with("jumpcd=") => sunrise_client::mobs::frog::set_jump_cooldown(
+                        &mut m,
+                        Some(x[7..].parse().unwrap()),
+                    ),
                     x if x.starts_with("strength=") => m.extra.variant2 = x[9..].parse().unwrap(),
+                    // A camel standing (pose) or sitting (posesit) for N ticks.
+                    x if x.starts_with("pose=") => {
+                        m.extra.egg_time = -x[5..].parse::<i32>().unwrap()
+                    }
+                    x if x.starts_with("posesit=") => {
+                        m.extra.egg_time = -x[8..].parse::<i32>().unwrap();
+                        m.extra.camel_sitting = true;
+                    }
                     x if x.starts_with("hand=") => {
                         let (id, count) = x[5..].split_once('*').unwrap();
                         let stack =
@@ -1785,6 +1807,8 @@ pub fn main() -> sunrise_client::Result<()> {
                     gone,
                 );
                 let from = events.len();
+                // The seeds of the unseeded randoms start over, as the oracle's do.
+                let _ = sunrise_level::random_source::set_thread_uniquifier(1);
                 #[cfg(feature = "rng-trace")]
                 sunrise_core::random::trace::set(true);
                 // The stabs land inside the attacker's tick, before its `aiStep`.
@@ -1870,6 +1894,32 @@ pub fn main() -> sunrise_client::Result<()> {
                 // (LivingEntity.hurtServer), with the sounds they raise.
                 let mut k = from;
                 while k < events.len() {
+                    // A ram's push, after its hit whether or not that one landed.
+                    if let MobEvent::Knockback {
+                        target: Who::Mob(target),
+                        power,
+                        x,
+                        z,
+                        source,
+                        ..
+                    } = events[k]
+                        && let Some((t, tb, ts)) =
+                            mobs.0.iter_mut().find(|row| row.1.id.get() == target)
+                    {
+                        t.knockback(
+                            tb,
+                            ts,
+                            &mut test_level
+                                .level()
+                                .with_variants(&variants)
+                                .attacked_by(&mob_attack(&source)),
+                            power,
+                            x,
+                            z,
+                            &source,
+                            0.0,
+                        );
+                    }
                     let (hit, toss) = match events[k] {
                         MobEvent::AttackMob {
                             target,

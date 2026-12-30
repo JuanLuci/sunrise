@@ -731,7 +731,7 @@ pub(crate) fn jump_cooldown(m: &Mob) -> Option<i64> {
         .find(|x| x.0 == LONG_JUMP_COOLDOWN)
         .map(|x| x.1)
 }
-pub(crate) fn set_jump_cooldown(m: &mut Mob, ticks: Option<i64>) {
+pub fn set_jump_cooldown(m: &mut Mob, ticks: Option<i64>) {
     let memories = &mut m.extra.memories;
     let at = memories.iter().position(|x| x.0 == LONG_JUMP_COOLDOWN);
     match (at, ticks) {

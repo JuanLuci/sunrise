@@ -273,6 +273,9 @@ public final class VanillaMobAiOracle {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
         Util.startTimerHackThread();
+        Field shuffles = java.util.Collections.class.getDeclaredField("r");
+        shuffles.setAccessible(true);
+        shuffles.set(null, SHUFFLES);
         // The harness passes an empty world directory under its build directory.
         Path universe = args.length > 2 ? Path.of(args[2]) : Files.createTempDirectory("sunrise-mob-ai");
         Files.createDirectories(universe);
@@ -290,6 +293,24 @@ public final class VanillaMobAiOracle {
 
     static String d(double v) { return Long.toHexString(Double.doubleToRawLongBits(v)); }
     static String f(float v) { return Integer.toHexString(Float.floatToRawIntBits(v)); }
+
+    /** What Collections.shuffle(list) draws from: a new seed for each list, starting over with every mob's tick,
+     * as the probe's unseeded randoms do. */
+    static final class Shuffles extends java.util.Random {
+        private static final long STEP = 1181783497276652981L;
+        private long next;
+        void restart() { this.next = 1L; }
+        @Override public int nextInt(int bound) {
+            if (bound >= this.last) {
+                this.next *= STEP;
+                this.setSeed(this.next);
+            }
+            this.last = bound == 2 ? 0 : bound;
+            return super.nextInt(bound);
+        }
+        private int last;
+    }
+    static final Shuffles SHUFFLES = new Shuffles();
 
     static Field field(Class<?> c, String name) throws Exception {
         for (Class<?> k = c; k != null; k = k.getSuperclass()) {
@@ -643,9 +664,21 @@ public final class VanillaMobAiOracle {
                             pet.setTame(true, true);
                             pet.setOwnerReference(net.minecraft.world.entity.EntityReference.of(PLAYER_UUID));
                         }
+                        case "screaming" -> ((net.minecraft.world.entity.animal.goat.Goat) mob).setScreamingGoat(true);
+                        // A goat's two cooldowns, which finalizeSpawn draws.
+                        case "ramcd" -> afterAdd.add(() -> mob.getBrain().setMemory(MemoryModuleType.RAM_COOLDOWN_TICKS, Integer.parseInt(v)));
+                        case "jumpcd" -> afterAdd.add(() -> mob.getBrain().setMemory(MemoryModuleType.LONG_JUMP_COOLDOWN_TICKS, Integer.parseInt(v)));
                         case "strength" -> method(net.minecraft.world.entity.animal.equine.Llama.class, "setStrength", int.class)
                             .invoke(mob, Integer.parseInt(v));
                         case "dead" -> mob.setHealth(0.0F);
+                        // A camel standing (pose) or sitting (posesit) for N ticks.
+                        case "pose", "posesit" -> {
+                            var camel = (net.minecraft.world.entity.animal.camel.Camel) mob;
+                            long since = level.getGameTime() - Long.parseLong(v);
+                            boolean sits = kv[0].equals("posesit");
+                            if (sits) camel.setPose(net.minecraft.world.entity.Pose.SITTING);
+                            camel.resetLastPoseChangeTick(sits ? -since : since);
+                        }
                         // effect=<name>:<amplifier>, never running out.
                         case "effect" -> {
                             String[] ea = v.split(":");
@@ -818,6 +851,7 @@ public final class VanillaMobAiOracle {
                     if (e.isRemoved()) continue;
                     e.checkDespawn();
                     if (e.isRemoved()) continue;
+                    SHUFFLES.restart();
                     level.tickNonPassenger(e);
                 }
                 if (s.blocks.stream().anyMatch(Server::isHive)) {
@@ -1054,6 +1088,7 @@ public final class VanillaMobAiOracle {
 
         static String value(Object v) {
             if (v == null) return "null";
+            if (v instanceof Vec3 p) return d(p.x) + "," + d(p.y) + "," + d(p.z);
             if (v instanceof Entity e) return who(e);
             if (v instanceof BlockPos p) return pos(p);
             if (v instanceof GlobalPos g) return pos(g.pos());

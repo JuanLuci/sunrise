@@ -122,7 +122,7 @@ pub fn tick(m: &mut Mob) {
     // once it runs out.
     let cooldown = ram_cooldown(m);
     if cooldown > 0 {
-        set_ram_cooldown(m, cooldown - 1);
+        put_ram_cooldown(m, cooldown - 1);
     }
     // `CountDownCooldownTicks(LONG_JUMP_COOLDOWN_TICKS)` of the core activity.
     super::frog::count_down_cooldown(m);
@@ -135,7 +135,10 @@ pub fn ram_cooldown(m: &Mob) -> i32 {
         .find(|x| x.0 == RAM_COOLDOWN)
         .map_or(0, |x| x.1 as i32)
 }
-fn set_ram_cooldown(m: &mut Mob, ticks: i32) {
+pub fn set_ram_cooldown(m: &mut Mob, ticks: Option<i32>) {
+    put_ram_cooldown(m, ticks.unwrap_or(0));
+}
+fn put_ram_cooldown(m: &mut Mob, ticks: i32) {
     let memories = &mut m.extra.memories;
     match memories.iter().position(|x| x.0 == RAM_COOLDOWN) {
         Some(i) if ticks > 0 => memories[i].1 = i64::from(ticks),
@@ -352,7 +355,7 @@ impl Goal for Ram {
             Phase::Prepare => {
                 lower_head(m, cx.base, cx.events, false);
                 let wait = rams(cx.synced.read()).0;
-                set_ram_cooldown(m, wait);
+                put_ram_cooldown(m, wait);
             }
             // RamTarget.finishRam (also what its timeout leaves undone).
             Phase::RamStart | Phase::Ram => finish_ram(m, cx.base, cx.synced.read(), cx.events),
@@ -629,7 +632,7 @@ fn finish_ram(
     lower_head(m, base, events, false);
     let wait = rams(synced);
     let cooldown = between(m, wait);
-    set_ram_cooldown(m, cooldown);
+    put_ram_cooldown(m, cooldown);
     m.extra.goat.ram_target = None;
     m.extra.goat.phase = Phase::Done;
 }
