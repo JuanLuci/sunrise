@@ -1,0 +1,1000 @@
+diff --git a/crates/sunrise-command/src/entity_field_names.rs b/crates/sunrise-command/src/entity_field_names.rs
+new file mode 100644
+index 0000000000..28e05b2ab5
+--- /dev/null
++++ b/crates/sunrise-command/src/entity_field_names.rs
+@@ -0,0 +1,502 @@
++//! The names of the fields each type of entity reads of its data: the common ones and what the types
++//! add. A name it doesn't read is not in its next save.
++use sunrise_core::nbt::JavaString;
++
++/// Those of every entity, the common ones first.
++const EVERY: &[&str] = &[
++    "id",
++    "Pos",
++    "Motion",
++    "Rotation",
++    "fall_distance",
++    "Fire",
++    "Air",
++    "OnGround",
++    "Invulnerable",
++    "invulnerable_time",
++    "PortalCooldown",
++    "UUID",
++    "CustomName",
++    "CustomNameVisible",
++    "Silent",
++    "NoGravity",
++    "Glowing",
++    "TicksFrozen",
++    "HasVisualFire",
++    "data",
++    "Tags",
++    "Team",
++    "Passengers",
++];
++const LIVING: &[&str] = &[
++    "AbsorptionAmount",
++    "attributes",
++    "active_effects",
++    "Health",
++    "HurtTime",
++    "DeathTime",
++    "FallFlying",
++    "sleeping_pos",
++    "Brain",
++    "last_hurt_by_player",
++    "last_hurt_by_player_memory_time",
++    "last_hurt_by_mob",
++    "ticks_since_last_hurt_by_mob",
++    "equipment",
++    "locator_bar_icon",
++    "current_impulse_context_reset_grace_time",
++    "current_explosion_impact_pos",
++];
++const MOB: &[&str] = &[
++    "CanPickUpLoot",
++    "PersistenceRequired",
++    "drop_chances",
++    "home_radius",
++    "home_pos",
++    "LeftHanded",
++    "DeathLootTable",
++    "DeathLootTableSeed",
++    "NoAI",
++    "leash",
++];
++const AGEABLE: &[&str] = &["Age", "ForcedAge", "AgeLocked"];
++const ANIMAL: &[&str] = &["InLove", "LoveCause"];
++const HORSE: &[&str] = &["EatingHaystack", "Bred", "Temper", "Tame", "Owner"];
++const CHESTED: &[&str] = &["ChestedHorse", "Items"];
++const LLAMA: &[&str] = &["Strength", "Variant"];
++const CAMEL: &[&str] = &["LastPoseTick"];
++const TAMED: &[&str] = &["Owner", "Sitting"];
++const ANGRY: &[&str] = &["anger_end_time", "AngerTime", "angry_at"];
++const PATROL: &[&str] = &["patrol_target", "PatrolLeader", "Patrolling"];
++const RAIDER: &[&str] = &["Wave", "CanJoinRaid", "RaidId"];
++const CASTER: &[&str] = &["SpellTicks"];
++const FISH: &[&str] = &["FromBucket"];
++const ZOMBIE: &[&str] = &[
++    "IsBaby",
++    "CanBreakDoors",
++    "InWaterTime",
++    "DrownedConversionTime",
++];
++const PIGLIN: &[&str] = &[
++    "CanPickUpLoot",
++    "IsImmuneToZombification",
++    "TimeInOverworld",
++];
++const CARRIER: &[&str] = &["Inventory"];
++const TRADER: &[&str] = &["Offers"];
++const PROJECTILE: &[&str] = &["Owner", "LeftOwner", "HasBeenShot", "can_break"];
++const ARROW: &[&str] = &[
++    "life",
++    "inBlockState",
++    "shake",
++    "inGround",
++    "damage",
++    "pickup",
++    "crit",
++    "PierceLevel",
++    "SoundEvent",
++    "item",
++    "weapon",
++];
++const HURTING: &[&str] = &["acceleration_power"];
++const DISPLAY: &[&str] = &[
++    "transformation",
++    "interpolation_duration",
++    "start_interpolation",
++    "teleport_duration",
++    "billboard",
++    "view_range",
++    "shadow_radius",
++    "shadow_strength",
++    "width",
++    "height",
++    "glow_color_override",
++    "brightness",
++];
++const CART: &[&str] = &[
++    "DisplayState",
++    "DisplayOffset",
++    "FlippedRotation",
++    "HasTicked",
++];
++const CONTAINER: &[&str] = &["LootTable", "LootTableSeed", "Items"];
++const LEASHED: &[&str] = &["leash"];
++const ATTACHED: &[&str] = &["block_pos"];
++const CUBE: &[&str] = &["Size", "wasOnGround"];
++const THROWN: &[&str] = &["Item"];
++
++/// What a type reads beside [`EVERY`]; none for a type that isn't vanilla's or has no saved data.
++fn own(kind: &str) -> Option<&'static [&'static [&'static str]]> {
++    let kind = kind.strip_prefix("minecraft:")?;
++    Some(match kind {
++        "area_effect_cloud" => &[&[
++            "Age",
++            "Duration",
++            "WaitTime",
++            "ReapplicationDelay",
++            "DurationOnUse",
++            "RadiusOnUse",
++            "RadiusPerTick",
++            "Radius",
++            "Owner",
++            "custom_particle",
++            "potion_contents",
++            "potion_duration_scale",
++        ]],
++        "end_crystal" => &[&["beam_target", "ShowBottom"]],
++        "evoker_fangs" => &[&["Warmup", "Owner"]],
++        "experience_orb" => &[&["Health", "Age", "Value", "Count"]],
++        "eye_of_ender" => &[&["Item"]],
++        "falling_block" => &[&[
++            "BlockState",
++            "Time",
++            "HurtEntities",
++            "FallHurtAmount",
++            "FallHurtMax",
++            "DropItem",
++            "TileEntityData",
++            "CancelDrop",
++        ]],
++        "interaction" => &[&["width", "height", "attack", "interaction", "response"]],
++        "item" => &[&["Health", "Age", "PickupDelay", "Owner", "Thrower", "Item"]],
++        "leash_knot" | "lightning_bolt" | "marker" => &[],
++        "ominous_item_spawner" => &[&["item", "spawn_item_after_ticks"]],
++        "tnt" => &[&["fuse", "block_state", "explosion_power", "owner"]],
++        "cushion" => &[ATTACHED, &["color"]],
++        "glow_item_frame" | "item_frame" => &[
++            ATTACHED,
++            &[
++                "Item",
++                "ItemRotation",
++                "ItemDropChance",
++                "Facing",
++                "Invisible",
++                "Fixed",
++            ],
++        ],
++        "painting" => &[ATTACHED, &["facing", "variant"]],
++        "command_block_minecart" => &[
++            CART,
++            &[
++                "Command",
++                "SuccessCount",
++                "TrackOutput",
++                "LastOutput",
++                "UpdateLastExecution",
++                "LastExecution",
++            ],
++        ],
++        "furnace_minecart" => &[CART, &["PushX", "PushZ", "Fuel"]],
++        "minecart" => &[CART],
++        "spawner_minecart" => &[
++            CART,
++            &[
++                "Delay",
++                "MinSpawnDelay",
++                "MaxSpawnDelay",
++                "SpawnData",
++                "SpawnPotentials",
++                "SpawnCount",
++                "SpawnRange",
++                "MaxNearbyEntities",
++                "RequiredPlayerRange",
++            ],
++        ],
++        "tnt_minecart" => &[CART, &["fuse", "explosion_power", "explosion_speed_factor"]],
++        "chest_minecart" => &[CART, CONTAINER],
++        "hopper_minecart" => &[CART, CONTAINER, &["Enabled"]],
++        "block_display" => &[DISPLAY, &["block_state"]],
++        "item_display" => &[DISPLAY, &["item", "item_display"]],
++        "text_display" => &[
++            DISPLAY,
++            &[
++                "line_width",
++                "text_opacity",
++                "background",
++                "shadow",
++                "see_through",
++                "default_background",
++                "alignment",
++                "text",
++            ],
++        ],
++        "armor_stand" => &[
++            LIVING,
++            &[
++                "Invisible",
++                "Small",
++                "ShowArms",
++                "DisabledSlots",
++                "NoBasePlate",
++                "Marker",
++                "Pose",
++            ],
++        ],
++        "mannequin" => &[
++            LIVING,
++            &[
++                "profile",
++                "hidden_layers",
++                "main_hand",
++                "pose",
++                "immovable",
++                "hide_description",
++                "description",
++            ],
++        ],
++        "bat" => &[LIVING, MOB, &["BatFlags"]],
++        "blaze" | "breeze" | "cave_spider" | "elder_guardian" | "giant" | "guardian"
++        | "parched" | "silverfish" | "spider" | "stray" | "wither_skeleton" => &[LIVING, MOB],
++        "bogged" => &[LIVING, MOB, &["sheared"]],
++        "copper_golem" => &[LIVING, MOB, &["next_weather_age", "weather_state"]],
++        "creaking" => &[LIVING, MOB, &["home_pos"]],
++        "creeper" => &[
++            LIVING,
++            MOB,
++            &["powered", "Fuse", "ExplosionRadius", "ignited"],
++        ],
++        "ender_dragon" => &[
++            LIVING,
++            MOB,
++            &["DragonPhase", "DragonDeathTime", "sitting_damage_received"],
++        ],
++        "endermite" => &[LIVING, MOB, &["Lifetime"]],
++        "ghast" => &[LIVING, MOB, &["ExplosionPower"]],
++        "phantom" => &[LIVING, MOB, &["anchor_pos", "size"]],
++        "shulker" => &[LIVING, MOB, &["AttachFace", "Peek", "Color"]],
++        "skeleton" => &[LIVING, MOB, &["FreezingTime", "StrayConversionTime"]],
++        "snow_golem" => &[LIVING, MOB, &["Pumpkin"]],
++        "vex" => &[LIVING, MOB, &["bound_pos", "life_ticks", "owner"]],
++        "warden" => &[LIVING, MOB, &["anger", "listener"]],
++        "wither" => &[LIVING, MOB, &["Invul"]],
++        "zoglin" => &[LIVING, MOB, &["IsBaby"]],
++        "dolphin" => &[LIVING, MOB, AGEABLE, &["GotFish", "Moistness"]],
++        "glow_squid" => &[LIVING, MOB, AGEABLE, &["DarkTicksRemaining"]],
++        "squid" => &[LIVING, MOB, AGEABLE],
++        "armadillo" => &[LIVING, MOB, AGEABLE, ANIMAL, &["state", "scute_time"]],
++        "axolotl" => &[LIVING, MOB, AGEABLE, ANIMAL, &["Variant", "FromBucket"]],
++        "chicken" => &[
++            LIVING,
++            MOB,
++            AGEABLE,
++            ANIMAL,
++            &["IsChickenJockey", "EggLayTime", "sound_variant", "variant"],
++        ],
++        "cow" | "pig" => &[LIVING, MOB, AGEABLE, ANIMAL, &["sound_variant", "variant"]],
++        "fox" => &[
++            LIVING,
++            MOB,
++            AGEABLE,
++            ANIMAL,
++            &["Trusted", "Sleeping", "Type", "Sitting", "Crouching"],
++        ],
++        "frog" => &[LIVING, MOB, AGEABLE, ANIMAL, &["variant"]],
++        "goat" => &[
++            LIVING,
++            MOB,
++            AGEABLE,
++            ANIMAL,
++            &["IsScreamingGoat", "HasLeftHorn", "HasRightHorn"],
++        ],
++        "happy_ghast" => &[LIVING, MOB, AGEABLE, ANIMAL, &["still_timeout"]],
++        "hoglin" => &[
++            LIVING,
++            MOB,
++            AGEABLE,
++            ANIMAL,
++            &[
++                "IsImmuneToZombification",
++                "TimeInOverworld",
++                "CannotBeHunted",
++            ],
++        ],
++        "mooshroom" => &[LIVING, MOB, AGEABLE, ANIMAL, &["Type", "stew_effects"]],
++        "ocelot" => &[LIVING, MOB, AGEABLE, ANIMAL, &["Trusting"]],
++        "panda" => &[LIVING, MOB, AGEABLE, ANIMAL, &["MainGene", "HiddenGene"]],
++        "rabbit" => &[
++            LIVING,
++            MOB,
++            AGEABLE,
++            ANIMAL,
++            &["RabbitType", "MoreCarrotTicks"],
++        ],
++        "sheep" => &[LIVING, MOB, AGEABLE, ANIMAL, &["Sheared", "Color"]],
++        "sniffer" | "strider" => &[LIVING, MOB, AGEABLE, ANIMAL],
++        "turtle" => &[LIVING, MOB, AGEABLE, ANIMAL, &["home_pos", "has_egg"]],
++        "bee" => &[
++            LIVING,
++            MOB,
++            AGEABLE,
++            ANIMAL,
++            ANGRY,
++            &[
++                "HasNectar",
++                "HasStung",
++                "TicksSincePollination",
++                "CannotEnterHiveTicks",
++                "CropsGrownSincePollination",
++                "hive_pos",
++                "flower_pos",
++            ],
++        ],
++        "polar_bear" => &[LIVING, MOB, AGEABLE, ANIMAL, ANGRY],
++        "horse" => &[LIVING, MOB, AGEABLE, ANIMAL, HORSE, &["Variant"]],
++        "skeleton_horse" => &[
++            LIVING,
++            MOB,
++            AGEABLE,
++            ANIMAL,
++            HORSE,
++            &["SkeletonTrap", "SkeletonTrapTime"],
++        ],
++        "zombie_horse" => &[LIVING, MOB, AGEABLE, ANIMAL, HORSE],
++        "camel" | "camel_husk" => &[LIVING, MOB, AGEABLE, ANIMAL, HORSE, CAMEL],
++        "donkey" | "mule" => &[LIVING, MOB, AGEABLE, ANIMAL, HORSE, CHESTED],
++        "llama" => &[LIVING, MOB, AGEABLE, ANIMAL, HORSE, CHESTED, LLAMA],
++        "trader_llama" => &[
++            LIVING,
++            MOB,
++            AGEABLE,
++            ANIMAL,
++            HORSE,
++            CHESTED,
++            LLAMA,
++            &["DespawnDelay"],
++        ],
++        "cat" => &[
++            LIVING,
++            MOB,
++            AGEABLE,
++            ANIMAL,
++            TAMED,
++            &["sound_variant", "CollarColor", "variant"],
++        ],
++        "nautilus" => &[LIVING, MOB, AGEABLE, ANIMAL, TAMED],
++        "parrot" => &[LIVING, MOB, AGEABLE, ANIMAL, TAMED, &["Variant"]],
++        "zombie_nautilus" => &[LIVING, MOB, AGEABLE, ANIMAL, TAMED, &["variant"]],
++        "wolf" => &[
++            LIVING,
++            MOB,
++            AGEABLE,
++            ANIMAL,
++            TAMED,
++            ANGRY,
++            &["CollarColor", "sound_variant", "variant"],
++        ],
++        "villager" => &[
++            LIVING,
++            MOB,
++            AGEABLE,
++            CARRIER,
++            TRADER,
++            &[
++                "VillagerData",
++                "VillagerDataFinalized",
++                "FoodLevel",
++                "Gossips",
++                "Xp",
++                "LastRestock",
++                "LastGossipDecay",
++                "RestocksToday",
++            ],
++        ],
++        "wandering_trader" => &[
++            LIVING,
++            MOB,
++            AGEABLE,
++            CARRIER,
++            TRADER,
++            &["DespawnDelay", "wander_target"],
++        ],
++        "magma_cube" | "slime" => &[LIVING, MOB, AGEABLE, CUBE],
++        "sulfur_cube" => &[
++            LIVING,
++            MOB,
++            AGEABLE,
++            CUBE,
++            &["pickup_timer", "from_bucket", "fuse"],
++        ],
++        "enderman" => &[LIVING, MOB, ANGRY, &["carriedBlockState"]],
++        "iron_golem" => &[LIVING, MOB, ANGRY, &["PlayerCreated"]],
++        "allay" => &[LIVING, MOB, CARRIER, &["listener", "DuplicationCooldown"]],
++        "cod" => &[LIVING, MOB, FISH],
++        "pufferfish" => &[LIVING, MOB, FISH, &["PuffState"]],
++        "salmon" => &[LIVING, MOB, FISH, &["type"]],
++        "tadpole" => &[LIVING, MOB, FISH, &["Age", "AgeLocked"]],
++        "tropical_fish" => &[LIVING, MOB, FISH, &["Variant"]],
++        "ravager" => &[
++            LIVING,
++            MOB,
++            PATROL,
++            RAIDER,
++            &["AttackTick", "StunTick", "RoarTick"],
++        ],
++        "vindicator" => &[LIVING, MOB, PATROL, RAIDER, &["Johnny"]],
++        "witch" => &[LIVING, MOB, PATROL, RAIDER],
++        "pillager" => &[LIVING, MOB, PATROL, RAIDER, CARRIER],
++        "evoker" | "illusioner" => &[LIVING, MOB, PATROL, RAIDER, CASTER],
++        "piglin_brute" => &[LIVING, MOB, PIGLIN],
++        "piglin" => &[LIVING, MOB, PIGLIN, CARRIER, &["IsBaby", "CannotHunt"]],
++        "drowned" | "husk" | "zombie" => &[LIVING, MOB, ZOMBIE],
++        "zombie_villager" => &[
++            LIVING,
++            MOB,
++            ZOMBIE,
++            &[
++                "VillagerData",
++                "VillagerDataFinalized",
++                "Offers",
++                "Gossips",
++                "ConversionTime",
++                "ConversionPlayer",
++                "Xp",
++            ],
++        ],
++        "zombified_piglin" => &[LIVING, MOB, ZOMBIE, ANGRY],
++        "firework_rocket" => &[
++            PROJECTILE,
++            &["Life", "LifeTime", "FireworksItem", "ShotAtAngle"],
++        ],
++        "llama_spit" => &[PROJECTILE],
++        "shulker_bullet" => &[PROJECTILE, &["Steps", "TXD", "TYD", "TZD", "Dir", "Target"]],
++        "arrow" => &[PROJECTILE, ARROW],
++        "spectral_arrow" => &[PROJECTILE, ARROW, &["Duration"]],
++        "trident" => &[PROJECTILE, ARROW, &["DealtDamage"]],
++        "breeze_wind_charge" | "dragon_fireball" | "wind_charge" => &[PROJECTILE, HURTING],
++        "fireball" => &[PROJECTILE, HURTING, &["Item", "ExplosionPower"]],
++        "small_fireball" => &[PROJECTILE, HURTING, &["Item"]],
++        "wither_skull" => &[PROJECTILE, HURTING, &["dangerous"]],
++        "egg" | "ender_pearl" | "experience_bottle" | "lingering_potion" | "snowball"
++        | "splash_potion" => &[PROJECTILE, THROWN],
++        "acacia_chest_boat"
++        | "birch_chest_boat"
++        | "cherry_chest_boat"
++        | "dark_oak_chest_boat"
++        | "jungle_chest_boat"
++        | "mangrove_chest_boat"
++        | "oak_chest_boat"
++        | "pale_oak_chest_boat"
++        | "poplar_chest_boat"
++        | "spruce_chest_boat"
++        | "bamboo_chest_raft" => &[LEASHED, CONTAINER],
++        "acacia_boat" | "birch_boat" | "cherry_boat" | "dark_oak_boat" | "jungle_boat"
++        | "mangrove_boat" | "oak_boat" | "pale_oak_boat" | "poplar_boat" | "spruce_boat"
++        | "bamboo_raft" => &[LEASHED],
++        _ => return None,
++    })
++}
++
++/// The fields an entity type reads.
++pub(super) struct Read(&'static [&'static [&'static str]]);
++
++impl Read {
++    pub(super) fn of(kind: &str) -> Option<Self> {
++        own(kind).map(Self)
++    }
++
++    /// Every field of every entity a chunk loads is asked for, so nothing is allocated.
++    pub(super) fn has(&self, name: &JavaString) -> bool {
++        let is = |known: &&str| name.eq_ascii(known);
++        EVERY.iter().any(is) || self.0.iter().any(|names| names.iter().any(is))
++    }
++}
+diff --git a/crates/sunrise-command/src/entity_fields.rs b/crates/sunrise-command/src/entity_fields.rs
+index 23671ed7e6..9a3cbaa199 100644
+--- a/crates/sunrise-command/src/entity_fields.rs
++++ b/crates/sunrise-command/src/entity_fields.rs
+@@ -1,10 +1,11 @@
+-//! What a vanilla entity reads of the items in the NBT it is given. A field whose items can be read
+-//! whole is left as it is written.
++//! What a vanilla entity reads of the NBT it is given: the fields its type has, and of their items
++//! the readable part. A field whose items can be read whole is left as it is written.
+ use super::args::Registries;
+ use super::block_fields::{codec, stack, stacks};
+ use super::codec::get;
++use super::entity_field_names::Read;
+ use super::item_tests::{COMPONENTS, Check, component_as_read, entries, entry, named};
+-use sunrise_core::nbt::{Compound, Tag, numeric_int};
++use sunrise_core::nbt::{Compound, JavaString, Tag, numeric_int};
+ 
+ /// The registries an item is read with, and whether an item id is one of them.
+ pub struct Known<'a> {
+@@ -16,6 +17,8 @@ pub struct Known<'a> {
+     pub had: &'a dyn Fn(&str, &Tag) -> bool,
+     /// The namespaces, and single names, of the mods the world was saved with that aren't loaded.
+     pub away: &'a [String],
++    /// Whether a namespaced name is of a mod that is loaded.
++    pub owned: &'a dyn Fn(&str) -> bool,
+ }
+ 
+ /// Whether `t` names, at any depth, something of a mod that is away.
+@@ -47,6 +50,40 @@ fn kept(name: &str, t: &Tag, known: &Known<'_>) -> bool {
+     !known.away.is_empty() && absent(t, known) && (known.had)(name, t)
+ }
+ 
++/// Drops the fields of `tag` that a vanilla type `kind` doesn't read, as its next save would. What a
++/// mod may have put there stays: a field named after a mod that is loaded or away, and, while one is
++/// away, any other the entity already had, as nothing tells whose it is.
++pub fn drop_unread(kind: &str, tag: &mut Tag, known: &Known<'_>) {
++    let (Some(read), Tag::Compound(map)) = (Read::of(kind), tag) else {
++        return;
++    };
++    let stays = |name: &JavaString, value: &Tag| {
++        read.has(name) || {
++            let name = name.to_string_lossy();
++            let ours = extra(kind, &name);
++            ours || of_a_mod(&name, known) || !known.away.is_empty() && (known.had)(&name, value)
++        }
++    };
++    if !map.iter().all(|(name, value)| stays(name, value)) {
++        map.retain(|name, value| stays(name, value));
++    }
++}
++
++/// A field that Sunrise keeps in an entity's save and vanilla doesn't know: the lifetime a mod gave
++/// a dropped item. The others are named `sunrise:…`.
++fn extra(kind: &str, name: &str) -> bool {
++    kind == "minecraft:item" && name == "Lifespan"
++}
++
++fn of_a_mod(name: &str, known: &Known<'_>) -> bool {
++    name.split_once(':').is_some_and(|(space, _)| match space {
++        "minecraft" => false,
++        // The second is where a NeoForge world has its mods' data.
++        "sunrise" | "neoforge" => true,
++        _ => known.away.iter().any(|away| away == space || away == name) || (known.owned)(name),
++    })
++}
++
+ /// The fields with one stack of an entity type.
+ fn single(kind: &str) -> &'static [&'static str] {
+     match kind.strip_prefix("minecraft:").unwrap_or(kind) {
+diff --git a/crates/sunrise-command/src/entity_fields_tests.rs b/crates/sunrise-command/src/entity_fields_tests.rs
+index a0787b30fa..829293518d 100644
+--- a/crates/sunrise-command/src/entity_fields_tests.rs
++++ b/crates/sunrise-command/src/entity_fields_tests.rs
+@@ -24,6 +24,7 @@ fn settled_from(had: bool, kind: &str, living: bool, given: &str) -> (Tag, Vec<S
+         item: &|id| items.iter().any(|item| item == id),
+         had: &|_, _| had,
+         away: &["gone".into(), "shared:one".into()],
++        owned: &|_| false,
+     };
+     let mut tag = parse_snbt(given).unwrap().0;
+     let errors = settle(&format!("minecraft:{kind}"), living, &mut tag, &known);
+@@ -110,6 +111,7 @@ fn a_plain_component_is_one_its_codec_reads_as_written() {
+         item: &|id| id == "minecraft:stick",
+         had: &|_, _| false,
+         away: &[],
++        owned: &|_| false,
+     };
+     for (id, value, short) in [
+         ("damage", "3", true),
+@@ -226,3 +228,84 @@ fn a_whole_stack_stays_as_it_is_written() {
+     assert_eq!(tag, parse_snbt(given).unwrap().0);
+     assert_eq!(errors, Vec::<String>::new());
+ }
++
++/// What `drop_unread` leaves of `given`, in a world that misses the mods `away`.
++fn read(kind: &str, had: bool, away: &[&str], given: &str) -> Tag {
++    let away: Vec<String> = away.iter().map(|name| (*name).into()).collect();
++    let registries = Registries::default();
++    let known = Known {
++        registries: &registries,
++        item: &|_| true,
++        had: &|_, _| had,
++        away: &away,
++        owned: &|name| name.starts_with("here:"),
++    };
++    let mut tag = parse_snbt(given).unwrap().0;
++    drop_unread(kind, &mut tag, &known);
++    tag
++}
++
++#[test]
++fn a_vanilla_entity_keeps_only_the_fields_it_reads() {
++    let given = r#"{id:"a",Pos:[0d,0d,0d],data:{a:1},Tags:["t"],Passengers:[],zz:1b,"other:x":1,"minecraft:x":1,Age:3,Color:2b,Items:[],"é":1}"#;
++    let common = r#"id:"a",Pos:[0d,0d,0d],data:{a:1},Tags:["t"],Passengers:[]"#;
++    for (kind, own) in [
++        ("marker", ""),
++        ("cow", ",Age:3"),
++        ("sheep", ",Age:3,Color:2b"),
++        ("oak_chest_boat", ",Items:[]"),
++        ("bamboo_raft", ""),
++        ("item", ",Age:3"),
++    ] {
++        let whole = parse_snbt(&format!("{{{common}{own}}}")).unwrap().0;
++        // Not even from the world's files.
++        for had in [false, true] {
++            assert_eq!(
++                read(&format!("minecraft:{kind}"), had, &[], given),
++                whole,
++                "{kind}"
++            );
++        }
++    }
++}
++
++#[test]
++fn a_field_of_a_mod_or_of_sunrises_own_stays() {
++    for given in [
++        r#"{"here:level":3}"#,
++        r#"{"gone:level":3}"#,
++        r#"{"sunrise:attachments":{},"neoforge:attachments":{},"sunrise:finalize":1b}"#,
++    ] {
++        let whole = parse_snbt(given).unwrap().0;
++        assert_eq!(read("minecraft:cow", false, &["gone"], given), whole);
++    }
++    let lifetime = parse_snbt("{Lifespan:9}").unwrap().0;
++    assert_eq!(read("minecraft:item", false, &[], "{Lifespan:9}"), lifetime);
++    let nothing = parse_snbt("{}").unwrap().0;
++    assert_eq!(read("minecraft:cow", false, &[], "{Lifespan:9}"), nothing);
++    // Once the mod is no longer missed, nor is its field kept.
++    assert_eq!(
++        read("minecraft:cow", true, &[], r#"{"gone:level":3}"#),
++        nothing
++    );
++}
++
++/// While a mod is away, a field without a namespace may be its own; one given now is nobody's.
++#[test]
++fn a_saved_field_nobody_can_place_waits_for_the_mod_that_is_away() {
++    let given = "{Level:3}";
++    let whole = parse_snbt(given).unwrap().0;
++    assert_eq!(read("minecraft:cow", true, &["gone"], given), whole);
++    let nothing = parse_snbt("{}").unwrap().0;
++    assert_eq!(read("minecraft:cow", false, &["gone"], given), nothing);
++}
++
++/// Only its mod knows what a mod's own type reads.
++#[test]
++fn an_entity_of_a_mod_keeps_every_field() {
++    let given = "{zz:1b,Level:3}";
++    let whole = parse_snbt(given).unwrap().0;
++    for kind in ["here:wolf", "gone:wolf", "minecraft:not_a_type"] {
++        assert_eq!(read(kind, false, &[], given), whole, "{kind}");
++    }
++}
+diff --git a/crates/sunrise-command/src/lib.rs b/crates/sunrise-command/src/lib.rs
+index 83a63318fa..2a47b046d1 100644
+--- a/crates/sunrise-command/src/lib.rs
++++ b/crates/sunrise-command/src/lib.rs
+@@ -11,6 +11,7 @@ pub mod block_fields;
+ pub mod codec;
+ pub mod component;
+ mod component_parts;
++mod entity_field_names;
+ pub mod entity_fields;
+ pub mod item;
+ pub mod item_tests;
+diff --git a/crates/sunrise-core/src/nbt.rs b/crates/sunrise-core/src/nbt.rs
+index 28fda581c1..33289714d5 100644
+--- a/crates/sunrise-core/src/nbt.rs
++++ b/crates/sunrise-core/src/nbt.rs
+@@ -37,6 +37,10 @@ impl JavaString {
+     pub fn to_string_lossy(&self) -> String {
+         String::from_utf16_lossy(&self.0)
+     }
++    /// Whether it is `name`, which is ASCII.
++    pub fn eq_ascii(&self, name: &str) -> bool {
++        name.len() == self.0.len() && name.bytes().map(u16::from).eq(self.0.iter().copied())
++    }
+     /// Encoded byte length for Java's `DataOutput.writeUTF`, including each surrogate separately.
+     pub fn modified_utf8_len(&self) -> usize {
+         modified_utf8::encoded_len(&self.0)
+diff --git a/crates/sunrise-gameplay/src/game/administration/commands/data_server.rs b/crates/sunrise-gameplay/src/game/administration/commands/data_server.rs
+index 52ef48c8c0..86b105c32b 100644
+--- a/crates/sunrise-gameplay/src/game/administration/commands/data_server.rs
++++ b/crates/sunrise-gameplay/src/game/administration/commands/data_server.rs
+@@ -190,20 +190,19 @@ impl crate::game::ServerGame<'_> {
+         strip_finalize_tree(&mut tag);
+         let kind = self.target_type(lp, t);
+         // What the write left alone is not read anew from here, though a mod it names be away.
+-        let old = self
+-            .names_an_absent_mod(&tag)
++        let old = (!self.common.level.away_namespaces.is_empty())
+             .then(|| self.entity_tag_in_level(lp, t, false))
+             .flatten();
+-        self.settle_entity_items(&kind, &mut tag, &|name, given| match old
++        self.settle_entity_fields(&kind, &mut tag, &|name, given| match old
+             .as_ref()
+             .and_then(|old| old.get(name))
+         {
++            Some(field) if field == given => true,
+             Some(Tag::List(stacks)) => stacks.contains(given),
+             Some(Tag::Compound(slots)) if name == "equipment" => {
+                 slots.iter().any(|(_, stack)| stack == given)
+             }
+-            Some(stack) => stack == given,
+-            None => false,
++            _ => false,
+         });
+         // `Entity.load`'s `setPos` moves the entity in its section storage like any other write.
+         let before = self.target_position(lp, t);
+diff --git a/crates/sunrise-gameplay/src/game/mobs/beehives_client.rs b/crates/sunrise-gameplay/src/game/mobs/beehives_client.rs
+index e45732719f..63efff5536 100644
+--- a/crates/sunrise-gameplay/src/game/mobs/beehives_client.rs
++++ b/crates/sunrise-gameplay/src/game/mobs/beehives_client.rs
+@@ -52,7 +52,9 @@ impl HiveHost for GameHive<'_, '_> {
+         ) {
+             return None;
+         }
+-        let id = self.game.load_mob(&mut *self.lp, tag.clone(), None)?;
++        let mut tag = tag.clone();
++        self.game.settle_entity_tree(&mut tag, true);
++        let id = self.game.load_mob(&mut *self.lp, tag, None)?;
+         let key = self.game.mob_key_by_id(&*self.lp, id)?;
+         let base = *self.lp.common.lv.store.base(key)?;
+         let synced = lend_mob_synced(&self.lp.common.lv.store, key)?;
+diff --git a/crates/sunrise-gameplay/src/game/mobs/shoulders.rs b/crates/sunrise-gameplay/src/game/mobs/shoulders.rs
+index f4b8b067ef..64416c796b 100644
+--- a/crates/sunrise-gameplay/src/game/mobs/shoulders.rs
++++ b/crates/sunrise-gameplay/src/game/mobs/shoulders.rs
+@@ -223,6 +223,7 @@ impl ServerGame<'_> {
+                 Tag::List(pos.iter().map(|v| Tag::Double(v.to_bits())).collect()),
+             );
+             c.insert("Owner".into(), Tag::IntArray(uuid.to_vec()));
++            self.settle_entity_tree(&mut tag, true);
+             self.load_mob(lp, tag, None);
+         }
+     }
+diff --git a/crates/sunrise-gameplay/src/game/world/entity_io.rs b/crates/sunrise-gameplay/src/game/world/entity_io.rs
+index f289b146a1..689a147adf 100644
+--- a/crates/sunrise-gameplay/src/game/world/entity_io.rs
++++ b/crates/sunrise-gameplay/src/game/world/entity_io.rs
+@@ -30,10 +30,10 @@ use sunrise_sim::{
+         base::{BaseFlags, EntityBase, SHARED_FLAG_ON_FIRE},
+         classes_generated::{EntityC, ExperienceOrbC},
+         codec::{
+-            Anchor, BASE_KNOWN_KEYS, FamilyCodec as _, NESTED_TOP, NodeOutcome, Occurrence,
+-            PlanRoot, PlanState, Provenance, RecordPlan, RetainedBranch, SavePurpose,
+-            SectionLedger, TopEncode, UnknownNbtView, capture_unknown_top_level,
+-            merge_passenger_order, write_tags, write_unknown_overlay,
++            Anchor, FamilyCodec as _, NESTED_TOP, NodeOutcome, Occurrence, PlanRoot, PlanState,
++            Provenance, RecordPlan, RetainedBranch, SavePurpose, SectionLedger, TopEncode,
++            UnknownNbtView, capture_unknown_top_level, merge_passenger_order, write_tags,
++            write_unknown_overlay,
+         },
+         cold::ColdBase,
+         entity_store::{EntityStore, FamilyBody},
+@@ -222,9 +222,7 @@ pub(in crate::game) fn capture_unknown_on_load(
+     let Tag::Compound(fields) = tag else {
+         return;
+     };
+-    let mut unknown = capture_unknown_top_level(fields, known_keys);
+-    unknown.retain(|(key, _)| !BASE_KNOWN_KEYS.contains(&key.as_str()));
+-    cold.unknown_nbt = unknown;
++    cold.unknown_nbt = capture_unknown_top_level(fields, known_keys);
+ }
+ 
+ /// Writes preserved unknown top-level keys from `unknown` after modelled keys without overwriting them.
+diff --git a/crates/sunrise-gameplay/src/game/world/persist/loaded_pass.rs b/crates/sunrise-gameplay/src/game/world/persist/loaded_pass.rs
+index 5ce8b150e9..dfe6e9bc13 100644
+--- a/crates/sunrise-gameplay/src/game/world/persist/loaded_pass.rs
++++ b/crates/sunrise-gameplay/src/game/world/persist/loaded_pass.rs
+@@ -198,19 +198,20 @@ impl crate::game::ServerGame<'_> {
+         Some(StagedEntityTree(tag))
+     }
+ 
+-    /// Leaves of the items of an entity and its passengers what vanilla reads, and logs the rest.
+-    fn settle_entity_tree(&self, tag: &mut Tag, saved: bool) {
++    /// Leaves of the fields of an entity and its passengers what vanilla reads, and logs the items
++    /// it can't. `saved` as in [`Self::stage_tree`].
++    pub(in crate::game) fn settle_entity_tree(&self, tag: &mut Tag, saved: bool) {
+         if let Some(kind) = sunrise_sim::entity_nbt::kind(tag) {
+             // As in `retain_spawnable_entity_tree`: the record of a mod that isn't installed stays
+             // intact, with its passengers.
+             use sunrise_gameplay_common::game::general::{general_type_catalog, quarantined_kind};
+-            if general_type_catalog().slot(&kind).is_none()
+-                && quarantined_kind(&kind)
++            if quarantined_kind(&kind)
++                && general_type_catalog().slot(&kind).is_none()
+                 && self.res.mob_types().get(&kind).is_none()
+             {
+                 return;
+             }
+-            self.settle_entity_items(&kind, tag, &|_, _| saved);
++            self.settle_entity_fields(&kind, tag, &|_, _| saved);
+         }
+         if let Tag::Compound(map) = tag
+             && let Some(Tag::List(riders)) = map.get_str_mut("Passengers")
+@@ -221,32 +222,24 @@ impl crate::game::ServerGame<'_> {
+         }
+     }
+ 
+-    pub(in crate::game) fn names_an_absent_mod(&self, tag: &Tag) -> bool {
+-        use sunrise_command::entity_fields::{Known, absent};
+-        let known = Known {
+-            registries: &self.common.ui.registries,
+-            item: &|id| self.res.items().get(id).is_some(),
+-            had: &|_, _| false,
+-            away: &self.common.level.away_namespaces,
+-        };
+-        !known.away.is_empty() && absent(tag, &known)
+-    }
+-
+     /// `had` as in [`sunrise_command::entity_fields::Known`].
+-    pub(in crate::game) fn settle_entity_items(
++    pub(in crate::game) fn settle_entity_fields(
+         &self,
+         kind: &str,
+         tag: &mut Tag,
+         had: &dyn Fn(&str, &Tag) -> bool,
+     ) {
+-        use sunrise_command::entity_fields::{Known, settle};
++        use sunrise_command::entity_fields::{Known, drop_unread, settle};
+         let living = kind == "minecraft:armor_stand" || self.res.mob_types().get(kind).is_some();
+         let known = Known {
+             registries: &self.common.ui.registries,
+             item: &|id| self.res.items().get(id).is_some(),
+             had,
+             away: &self.common.level.away_namespaces,
++            owned: &sunrise_sim::save::level_mods::is_of_a_loaded_mod,
+         };
++        // A type of a mod's own keeps every field: only the mod knows what it reads.
++        drop_unread(kind, tag, &known);
+         // A mod's type reads what the type it is made of reads.
+         let templates = sunrise_sim::lan::track::templates();
+         let kind = match templates.binary_search_by(|(id, _)| (*id).cmp(kind)) {
+diff --git a/crates/sunrise-gameplay/src/game/world/persist/object_memory.rs b/crates/sunrise-gameplay/src/game/world/persist/object_memory.rs
+index 2e2171aa83..7a5e85e989 100644
+--- a/crates/sunrise-gameplay/src/game/world/persist/object_memory.rs
++++ b/crates/sunrise-gameplay/src/game/world/persist/object_memory.rs
+@@ -138,24 +138,12 @@ impl crate::game::ServerGame<'_> {
+         let Tag::Compound(compound) = tag else {
+             return None;
+         };
+-        let mut posed = compound.clone();
+-        let (at, velocity) = (base.position(), base.velocity);
+-        let doubles = |v: [f64; 3]| Tag::List(v.map(|d| Tag::Double(d.to_bits())).to_vec());
+-        posed.insert("Pos".into(), doubles([at.x, at.y, at.z]));
+-        posed.insert(
+-            "Motion".into(),
+-            doubles([velocity.x, velocity.y, velocity.z]),
+-        );
+-        posed.insert(
+-            "Rotation".into(),
+-            Tag::List(vec![
+-                Tag::Float(base.yaw.to_bits()),
+-                Tag::Float(base.pitch.to_bits()),
+-            ]),
+-        );
++        let (at, velocity, rotation) = (base.position(), base.velocity, [base.yaw, base.pitch]);
+         base.id = EntityId::new(id)?;
+         let mut parts = (base, ColdBase::with_random(random));
+-        EntityBaseCodec.read_base(&posed, &mut parts).ok()?;
++        EntityBaseCodec
++            .read_base_at(compound, at, velocity, rotation, &mut parts)
++            .ok()?;
+         parts.0.uuid = uuid;
+         Some(parts)
+     }
+diff --git a/crates/sunrise-sim/src/save/level_mods.rs b/crates/sunrise-sim/src/save/level_mods.rs
+index 22b0f171dd..8b95372f4d 100644
+--- a/crates/sunrise-sim/src/save/level_mods.rs
++++ b/crates/sunrise-sim/src/save/level_mods.rs
+@@ -188,6 +188,19 @@ fn namespaces() -> Option<Vec<String>> {
+     USED.read().unwrap_or_else(|e| e.into_inner()).clone()
+ }
+ 
++/// Whether `name`, with its namespace, is of a mod loaded now: [`set_namespaces`]' names and the
++/// code mods' ids.
++pub fn is_of_a_loaded_mod(name: &str) -> bool {
++    let space = name.split_once(':').map_or(name, |(space, _)| space);
++    let used = USED.read().unwrap_or_else(|e| e.into_inner());
++    if used.iter().flatten().any(|of| of == space || of == name) {
++        return true;
++    }
++    drop(used);
++    let loaded = LOADED.read().unwrap_or_else(|e| e.into_inner());
++    loaded.iter().flatten().any(|m| m.id == space)
++}
++
+ /// The content-only mods loaded now, each with its version (`""` when unknown): what every
+ /// `level.dat` written from here on records. Returns the list it replaced, for a test to put back.
+ pub fn set_content_mods(mods: Option<Vec<ModRecord>>) -> Option<Vec<ModRecord>> {
+diff --git a/crates/sunrise-sim/src/store/codec.rs b/crates/sunrise-sim/src/store/codec.rs
+index 4023eb6855..e45ece42b9 100644
+--- a/crates/sunrise-sim/src/store/codec.rs
++++ b/crates/sunrise-sim/src/store/codec.rs
+@@ -433,13 +433,17 @@ pub const BASE_KNOWN_KEYS: &[&str] = &[
+     "neoforge:attachments",
+ ];
+ 
+-/// Every top-level entry whose key is not in `known_keys`, in compound traversal order; a key that is not valid UTF-8 has no `String` form and is not captured.
++/// Whether the base codec or the family's owns `key`.
++fn is_known(key: &JavaString, family_known_keys: &[&str]) -> bool {
++    let mut names = BASE_KNOWN_KEYS.iter().chain(family_known_keys);
++    names.any(|name| key.eq_ascii(name))
++}
++
++/// Every top-level entry whose key is neither the base's nor in `known_keys`, in compound traversal order; a key that is not valid UTF-8 has no `String` form and is not captured.
+ pub fn capture_unknown_top_level(tag: &Compound, known_keys: &[&str]) -> Vec<(String, Tag)> {
+     tag.iter()
+-        .filter_map(|(key, value)| {
+-            let key = key.to_string().ok()?;
+-            (!known_keys.contains(&key.as_str())).then(|| (key, clone_tag(value)))
+-        })
++        .filter(|(key, _)| !is_known(key, known_keys))
++        .filter_map(|(key, value)| Some((key.to_string().ok()?, clone_tag(value))))
+         .collect()
+ }
+ 
+@@ -466,12 +470,7 @@ pub fn write_unknown_from_raw(raw: &Tag, family_known_keys: &[&str], out: &mut C
+         return;
+     };
+     for (key, value) in fields.iter() {
+-        if key.to_string().ok().is_some_and(|name| {
+-            BASE_KNOWN_KEYS.contains(&name.as_str()) || family_known_keys.contains(&name.as_str())
+-        }) {
+-            continue;
+-        }
+-        if !out.contains_key(key) {
++        if !is_known(key, family_known_keys) && !out.contains_key(key) {
+             out.insert(key.clone(), clone_tag(value));
+         }
+     }
+@@ -599,18 +598,32 @@ impl BaseCodec for EntityBaseCodec {
+     }
+ 
+     fn read_base(&self, tag: &Compound, body: &mut Self::Body) -> Result<(), ()> {
+-        let (base, cold) = body;
+         let [x, y, z] = read_doubles::<3>(tag.get_str("Pos")).ok_or(())?;
+-        let position = clamp_loaded_position(Vec3::new(x, y, z));
++        let motion = read_doubles::<3>(tag.get_str("Motion"))
++            .map_or(Vec3::ZERO, |m| Vec3::new(m[0], m[1], m[2]));
++        let rotation = read_doubles::<2>(tag.get_str("Rotation"))
++            .map_or([0.0; 2], |r| [r[0] as f32, r[1] as f32]);
++        self.read_base_at(tag, Vec3::new(x, y, z), motion, rotation, body)
++    }
++}
++
++impl EntityBaseCodec {
++    /// `read_base` with the place, the motion and the rotation given apart from `tag`.
++    pub fn read_base_at(
++        &self,
++        tag: &Compound,
++        position: Vec3,
++        motion: Vec3,
++        rotation: [f32; 2],
++        body: &mut (EntityBase, ColdBase),
++    ) -> Result<(), ()> {
++        let (base, cold) = body;
++        let position = clamp_loaded_position(position);
+         if !position.is_finite() {
+             return Err(());
+         }
+         base.set_position_raw(position);
+-        let motion = read_doubles::<3>(tag.get_str("Motion"))
+-            .map_or(Vec3::ZERO, |m| Vec3::new(m[0], m[1], m[2]));
+         base.velocity = clamp_loaded_motion(motion);
+-        let rotation = read_doubles::<2>(tag.get_str("Rotation"))
+-            .map_or([0.0; 2], |r| [r[0] as f32, r[1] as f32]);
+         [base.yaw, base.pitch] = clamp_loaded_rotation(rotation);
+         base.fall_distance = float(tag.get_str("fall_distance")).unwrap_or(0.0);
+         base.fire_ticks = short_value(tag.get_str("Fire"), 0);
