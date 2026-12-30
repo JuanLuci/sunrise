@@ -208,11 +208,7 @@ impl crate::game::ServerGame<'_> {
         let Some(at) = at else {
             return;
         };
-        // ServerPlayer.teleportTo gets a sleeper up and resets the camera before traveling.
-        self.wake_teleported(lp, Target::Guest(conn));
-        let Some(gi) = self.guest_index(conn) else {
-            return;
-        };
+        // ServerPlayer.teleportTo resets the spectator's camera before traveling.
         self.guest_set_camera(lp, gi, None);
         if from != Some(dim) {
             if !self.server_player_travel_allowed(
