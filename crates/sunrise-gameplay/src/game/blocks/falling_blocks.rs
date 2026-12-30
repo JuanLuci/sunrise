@@ -1,6 +1,8 @@
 //! Falling block entities (`FallingBlockEntity.tick`): the move (`fall_step`), its landing's end (`finish_falling_step`) and the drop (`drop_falling_block`).
 use super::*;
 use crate::game::deflect::with_flag;
+use sunrise_core::position::BlockPos;
+use sunrise_gameplay_common::game::collider_rays::ColliderRays;
 use sunrise_sim::store::{
     base::{BaseFlags, EntityBase, RemovalReason, SHARED_FLAG_ON_FIRE},
     classes_generated::{EntityC, FallingBlockEntityC},
@@ -10,6 +12,7 @@ use sunrise_sim::store::{
     key::EntityKey,
     occupant::ServerOccupant,
 };
+use sunrise_world::world_ray::{RayBlockMode, RayFluidMode};
 
 /// `FallingBlockEntity.teleport`'s `fromOrToEnd`: the source and destination differ and one is the End.
 fn crosses_end(source: Dim, destination: Dim) -> bool {
@@ -347,9 +350,12 @@ impl crate::game::ServerGame<'_> {
                 self.drop_falling_block(lp, owner.state, at);
                 None
             }
-            FallStep::Landed(pos) => {
+            FallStep::Landed {
+                pos,
+                stuck_in_water,
+            } => {
                 let _span = sunrise_level::spans::guard("falling_landing");
-                self.finish_falling_block(lp, key, owner, pos)
+                self.finish_falling_block(lp, key, owner, pos, stuck_in_water)
             }
             FallStep::Falling => unreachable!(),
         }
@@ -640,7 +646,9 @@ impl crate::game::ServerGame<'_> {
     ) -> FallStep {
         let y = next.y.floor() as i32;
         let outside = y <= lp.common.lv.world.bottom_y() || y >= lp.common.lv.world.top_y();
-        if !f.ground.on_ground && (f.age > 100 && outside || f.age > 600) {
+        let water = self.concrete_in_water(lp, f, *velocity, next);
+        let landed = f.ground.on_ground || water.is_some();
+        if !landed && (f.age > 100 && outside || f.age > 600) {
             let entity_drops = self
                 .common
                 .ui
@@ -652,22 +660,87 @@ impl crate::game::ServerGame<'_> {
                 FallStep::Gone
             };
         }
-        if f.ground.on_ground {
-            let pos = [
-                next.x.floor() as i32,
-                next.y.floor() as i32,
-                next.z.floor() as i32,
-            ];
-            // On the ground, before the landing decision.
+        if landed {
+            let at = water.unwrap_or_else(|| BlockPos::containing(next));
+            let pos = [at.x, at.y, at.z];
+            // On the ground or in the water, before the landing decision.
             *velocity = velocity.multiply(Vec3::new(0.7, -0.5, 0.7));
             let at = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
             if &*self.common.res.facts().get(at).name != "minecraft:moving_piston" {
-                return FallStep::Landed(pos);
+                return FallStep::Landed {
+                    pos,
+                    stuck_in_water: water.is_some(),
+                };
             }
         }
         // Entity.scale(getAirDrag()): 0.98F, widened before it scales motion.
         *velocity = sunrise_sim::entity_rules::scale_air_drag(*velocity);
         FallStep::Falling
+    }
+
+    /// Where concrete powder that moved to `next` meets water: its own block, or, moving faster
+    /// than a block a tick, the first one its move crossed when that holds a water source.
+    fn concrete_in_water(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        f: &FallingBlock,
+        velocity: Vec3,
+        next: Vec3,
+    ) -> Option<BlockPos> {
+        let behaviours = self.common.res.behaviours();
+        if !behaviours.is_concrete_powder(f.state) {
+            return None;
+        }
+        let world = &lp.common.lv.world;
+        let fluids = &self.common.res.motion().fluids;
+        let water = |p: BlockPos| behaviours.holds_water(world.block(p.x, p.y, p.z));
+        let mut met = Some(BlockPos::containing(next)).filter(|p| water(*p));
+        if velocity.length_squared() > 1.0 {
+            let rays = ColliderRays {
+                scene: collisions::SceneCollisions {
+                    world,
+                    binding: self.common.collision,
+                    subject: Some(collisions::PowderSnowSubject {
+                        fall_distance: f.fall_distance,
+                        falling_block: true,
+                        ..Default::default()
+                    }),
+                },
+                context: CollisionContext::for_entity(
+                    CollisionEntity {
+                        identity: EntityIdentity(0),
+                        kind: sunrise_world::collision_context::EntityContextKind::Other,
+                        y: next.y,
+                        descending: false,
+                        main_hand: None,
+                    },
+                    false,
+                ),
+                clip_data: None,
+                report_unloaded: false,
+            };
+            let hit = sunrise_sim::motion::clip_world_with_fluids(
+                rays,
+                world,
+                f.previous,
+                next,
+                RayBlockMode::Collider,
+                RayFluidMode::SourceOnly,
+                4096,
+                || sunrise_sim::motion::FluidClip {
+                    states: fluids.states(),
+                    items: self.common.res.items(),
+                    shapes: &fluids.shapes,
+                },
+            );
+            if let Ok(hit) = hit
+                && !hit.miss
+                && water(hit.hit.block)
+            {
+                met = Some(hit.hit.block);
+            }
+        }
+        met
     }
 
     /// `Entity.spawnAtLocation`: an item entity where the block was.
@@ -701,7 +774,6 @@ mod tests {
         nether_portal::{PendingPortal, Plan},
         server_travel::TravelCause,
     };
-    use sunrise_core::position::BlockPos;
 
     fn resting_sand(state: BlockStateId, at: Vec3) -> FallingBlock {
         let mut block = FallingBlock {
@@ -779,6 +851,55 @@ mod tests {
     #[ignore = "daily"]
     fn a_block_crossing_through_a_nether_portal_does_not_land_in_its_source() {
         assert_eq!(crossing_lands(Dim::Nether), (false, true));
+    }
+
+    /// Concrete powder off the ground lands in its own block's water, flowing or not, or at the
+    /// first source a move of over a block crossed; sand and dry powder keep falling.
+    #[test]
+    #[ignore = "daily"]
+    fn concrete_powder_lands_where_it_meets_water() {
+        crate::game::native_entity_refs::tests::with_game(|game| {
+            game.with_turn(|game, lp| {
+                lp.common.lv.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                );
+                let registry = game.pack.assets.registry;
+                let named = |name: &str| registry.default_state(name).unwrap();
+                let (powder, sand) = (
+                    named("minecraft:white_concrete_powder"),
+                    named("minecraft:sand"),
+                );
+                let water = named("minecraft:water");
+                let flowing = BlockStateId(water.0 + 2);
+                let at = |y: f64| Vec3::new(0.5, y, 0.5);
+                // The block, the water at y 64, the move's start, its end and its speed, and the landing.
+                for (state, pool, from, to, speed, lands) in [
+                    (powder, Some(water), 65.2, 64.7, -0.5, true),
+                    (powder, Some(flowing), 65.2, 64.7, -0.5, true),
+                    (powder, Some(water), 65.9, 63.7, -2.2, true),
+                    (powder, Some(flowing), 65.9, 63.7, -2.2, false),
+                    (powder, Some(water), 65.9, 65.2, -0.7, false),
+                    (powder, None, 65.2, 64.7, -0.5, false),
+                    (sand, Some(water), 65.2, 64.7, -0.5, false),
+                ] {
+                    let fill = pool.unwrap_or(named("minecraft:air"));
+                    lp.common.lv.world.set(0, 64, 0, fill).unwrap();
+                    let mut body = resting_sand(state, at(from));
+                    body.ground.on_ground = false;
+                    let mut velocity = Vec3::new(0.0, speed, 0.0);
+                    let step = game.fall_landing(lp, &mut body, &mut velocity, at(to));
+                    let landed = matches!(
+                        step,
+                        FallStep::Landed {
+                            pos: [0, 64, 0],
+                            stuck_in_water: true
+                        }
+                    );
+                    assert_eq!(landed, lands, "{state:?} over {pool:?} from {from} to {to}");
+                }
+            });
+        });
     }
 
     #[test]

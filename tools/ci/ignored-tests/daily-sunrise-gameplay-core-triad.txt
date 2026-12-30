@@ -24,6 +24,7 @@ sunrise-gameplay game::server_side::creatures_server::seen_cache::tests::a_reins
 sunrise-gameplay game::server_side::creatures_server::unregistered_kind_tests::an_unregistered_mob_kind_is_admitted_as_a_mob_whose_synced_write_reaches_the_wire lib daily resources
 sunrise-gameplay game::server_side::falling_blocks::tests::a_block_crossing_into_the_end_lands_in_its_source_and_stays_for_its_copy lib daily resources
 sunrise-gameplay game::server_side::falling_blocks::tests::a_block_crossing_through_a_nether_portal_does_not_land_in_its_source lib daily resources
+sunrise-gameplay game::server_side::falling_blocks::tests::concrete_powder_lands_where_it_meets_water lib daily resources
 sunrise-gameplay game::server_side::falling_blocks::tests::only_a_block_waiting_on_an_end_crossing_holds_still lib daily resources
 sunrise-gameplay game::server_side::ghasts::tests::getting_off_starts_the_still_timeout_through_its_edge lib daily resources
 sunrise-gameplay game::server_side::infiniburn::tests::boat_and_store_writes_share_one_turn_changes_feed lib daily resources

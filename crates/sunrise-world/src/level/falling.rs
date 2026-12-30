@@ -95,6 +95,14 @@ pub(crate) fn landing_replace_context(pos: BlockPos) -> super::place::PlacementC
 }
 
 impl Behaviours {
+    /// Whether the block of `state` lands as soon as it meets water, off the ground too.
+    pub fn is_concrete_powder(&self, state: BlockStateId) -> bool {
+        self.instance_of(state, Class::ConcretePowder)
+    }
+    /// Whether the fluid of `state` is in the water tag, a mod's too: what concrete powder meets.
+    pub fn holds_water(&self, state: BlockStateId) -> bool {
+        self.is_water_fluid(self.fluid(state).kind())
+    }
     /// The landing branch of `FallingBlockEntity.tick`, called by the caller's
     /// falling-block entity once it is on the ground (or stuck in water as
     /// concrete powder). `state` is the carried block state.
@@ -134,7 +142,7 @@ impl Behaviours {
         }
         // Fallable.onLand
         if concrete {
-            if (self.is_water_fluid(self.fluid(current).kind()) || sim.concrete_touches_liquid(pos))
+            if (self.holds_water(current) || sim.concrete_touches_liquid(pos))
                 && let Some(solid) = self.data(state).link
             {
                 sim.set_block_and_update(pos, self.default_of(solid));
