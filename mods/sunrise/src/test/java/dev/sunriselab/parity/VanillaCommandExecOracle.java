@@ -1145,6 +1145,12 @@ public final class VanillaCommandExecOracle {
                         record.add("state", state); record.add("messages", new JsonArray()); record.add("results", new JsonArray());
                         out.append(gson.toJson(record)).append('\n');
                     }
+                    case "move_in_world" -> {
+                        Path world = this.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT);
+                        Path target = world.resolve(op.get("to").getAsString());
+                        Files.createDirectories(target.getParent());
+                        Files.move(world.resolve(op.get("from").getAsString()), target);
+                    }
                     case "map_files" -> {
                         this.getDataStorage().saveAndJoin();
                         Path directory = this.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("data/minecraft/maps");
