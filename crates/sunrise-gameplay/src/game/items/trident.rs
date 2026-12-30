@@ -1535,4 +1535,94 @@ mod tests {
             ARROW_FLAG_NO_PHYSICS | 4
         );
     }
+
+    /// A trident of guest 12's or nobody's hits the west face of `block` at (3, 64, 1); its key.
+    fn throw_at(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        block: &sunrise_world::chunk::BlockState,
+        owner: Option<u128>,
+    ) -> EntityKey {
+        let chunk = sunrise_level::chunk::Chunk::empty(0, 0);
+        let world = &mut lp.common.lv.world;
+        world.chunks.insert((0, 0), std::sync::Arc::new(chunk));
+        let state = game.common.pack.assets.registry.resolve(block).unwrap();
+        world.set(3, 64, 1, state).unwrap();
+        let at = Vec3::new(1.5, 64.5, 1.5);
+        let mut base = sunrise_sim::store::base::EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            mod_api::__private::entity_types::TRIDENT,
+            [0, 0, 0, id as i32],
+            at,
+            sunrise_sim::store::base::DEFAULT_MAX_AIR,
+        );
+        base.velocity = Vec3::new(4.0, 0.0, 0.0);
+        let mut trident = ThrownTrident::remote(at, 0.0, 0.0);
+        trident.set_owner_uuid(owner.map(sunrise_sim::store::base::u128_to_uuid));
+        let random =
+            sunrise_core::random::EntityRandom::own(sunrise_core::random::LegacyRandom::new(0));
+        let key = game.spawn_trident(lp, base, trident, random).unwrap();
+        game.tick_trident_body(lp, key).unwrap();
+        key
+    }
+
+    fn block(
+        game: &crate::game::ServerGame<'_>,
+        name: &str,
+        facing: Option<&str>,
+    ) -> sunrise_world::chunk::BlockState {
+        let registry = game.common.pack.assets.registry;
+        let state = registry.default_state(name).unwrap();
+        let mut state = registry.state(state).unwrap().clone();
+        if let Some(facing) = facing {
+            state.properties.insert("facing".into(), facing.into());
+        }
+        state
+    }
+
+    /// `TargetBlock` and `BellBlock` count the hit for the guest who threw the trident, not for the host.
+    #[test]
+    #[ignore = "daily"]
+    fn a_guests_trident_powers_a_target_and_rings_a_bell_for_the_guest() {
+        crate::game::native_guest_turn_tests::with_guests(|game| {
+            game.with_turn(|game, lp| {
+                for (id, name, facing, stat) in [
+                    (401, "minecraft:target", None, "minecraft:target_hit"),
+                    (402, "minecraft:bell", Some("east"), "minecraft:bell_ring"),
+                ] {
+                    let hit = block(game, name, facing);
+                    throw_at(game, lp, id, &hit, Some(12));
+                    if name == "minecraft:target" {
+                        let state = lp.common.lv.world.block(3, 64, 1);
+                        let state = game.common.pack.assets.registry.state(state).unwrap();
+                        assert_eq!(state.properties.get("power").unwrap(), "15");
+                    }
+                    let host = game.server.lan.as_ref().unwrap();
+                    let guest = game.server.players.by_conn(host, 12).unwrap();
+                    assert_eq!(guest.common.stats.get("custom", stat), 1, "{name}");
+                    assert_eq!(lp.common.pl.stats.get("custom", stat), 0, "{name}");
+                }
+            });
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn a_trident_falls_the_tick_after_it_breaks_its_block() {
+        crate::game::native_guest_turn_tests::with_guests(|game| {
+            game.with_turn(|game, lp| {
+                let flower = block(game, "minecraft:chorus_flower", None);
+                let key = throw_at(game, lp, 403, &flower, None);
+                let stuck = |lp: &crate::game::server_side::ServerTurn| {
+                    lp.common.lv.bodies.tridents.get(key).unwrap().in_ground
+                };
+                let state = lp.common.lv.world.block(3, 64, 1);
+                assert_eq!(&*game.common.res.facts().get(state).name, "minecraft:air");
+                assert!(stuck(lp));
+                game.tick_trident_body(lp, key).unwrap();
+                assert!(!stuck(lp));
+            });
+        });
+    }
 }
