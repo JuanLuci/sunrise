@@ -557,6 +557,11 @@ impl crate::block_contact::InsideWalk for MobInside<'_, '_, '_> {
             .registry
             .state(state)
             .map_or(crate::block_contact::InsideShape::Full, |def| {
+                if self.base.fall_distance > 2.5 && def.name == "minecraft:powder_snow" {
+                    return crate::block_contact::InsideShape::Fixed(
+                        crate::block_contact::fallen_powder_snow_shape(),
+                    );
+                }
                 crate::block_contact::cauldron_inside_shape(self.w.collision, state, def, at)
             })
     }

@@ -239,6 +239,42 @@ pub(crate) mod cobweb_tests {
             );
         });
     }
+
+    /// A boat that fell more than 2.5 blocks lands on powder snow's 0.9 high top.
+    #[test]
+    #[ignore = "daily"]
+    fn a_fallen_boat_lands_on_powder_snow() {
+        let mut resources = None;
+        let mut fixture = server_game(&mut resources);
+        let game = fixture.game_mut();
+        game.with_turn(|game, lp| {
+            let snow = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:powder_snow")
+                .unwrap();
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            for x in 6..=10 {
+                for z in 6..=10 {
+                    lp.common.lv.world.set(x, 64, z, snow).unwrap();
+                }
+            }
+            for (id, fallen, lands) in [(1, 3.0, true), (2, 2.0, false)] {
+                let (mut pos, mut vel) = (Vec3::new(8.5, 65.125, 8.5), Vec3::new(0.0, -0.4, 0.0));
+                let mut boat = Boat::new(Arc::from("oak"), pos, 0.0);
+                boat.fall_distance = fallen;
+                let key = super::admit_test_boat(game, lp, id, &boat, pos);
+                game.tick_boat(lp, key, &mut boat, &mut pos, &mut vel, false);
+                assert_eq!(boat.ground.on_ground, lands, "after {fallen} blocks");
+                assert_eq!(pos.y == 64.0 + f64::from(0.9_f32), lands, "y={}", pos.y);
+            }
+        });
+    }
 }
 #[cfg(test)]
 use sunrise_gameplay_common::game::boats_common::BoatsCommonGameExt1 as _;
