@@ -2,13 +2,15 @@
 """The order of a saved chunk's block entities, in vanilla and in Sunrise.
 
 Both dedicated servers get the same console commands over one flat world: each chunk's block entities are put, replaced and
-taken out in another order and number. Every chunk's `block_entities` is read back from the region files after a save, and
-again after a restart, more changes and another save.
+taken out in another order and number, some with comparators that have an output and pistons that push. Every chunk's
+`block_entities` is read back from the region files after a save, and again after a restart, more changes and another save.
+The last save is made with blocks still on their way.
 """
 import os
 import random
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,7 +22,7 @@ ROW = 2  # The chunks of the scenes are at z 2, away from the spawn.
 KINDS = ['barrel', 'chest', 'furnace', 'hopper', 'oak_sign', 'jukebox', 'player_head', 'white_banner', 'bell', 'lectern', 'campfire',
          'ender_chest', 'enchanting_table', 'daylight_detector', 'beehive', 'sculk_sensor', 'conduit',
          'chiseled_bookshelf', 'oak_shelf', 'spawner', 'brewing_stand', 'beacon', 'command_block', 'copper_golem_statue']
-# No comparator or decorated pot: Sunrise lists one only once it has data.
+# No comparator or decorated pot here: Sunrise lists one only once it has data.
 # HashSet doubles past 12, 24, 48 and 96 keys; the chunk's own map past 24, 48 and 96.
 SIZES = [2, 5, 8, 12, 13, 18, 24, 25, 40, 48, 49, 96, 97, 140]
 
@@ -32,17 +34,17 @@ def places(rng, count, low=0, high=40):
 
 
 def scenes():
-    """The commands of each chunk before the first save, and after the restart."""
+    """The commands of each chunk before the first save, after the restart, and in the last tick before the last save."""
     out = []
 
-    def scene(name, first, then=()):
+    def scene(name, first, then=(), last=()):
         x = 16 * (2 + len(out))
         z = 16 * ROW
 
         def line(op):
             (a, b, c), block = op
             return f'setblock {x + a} {b} {z + c} {block}'
-        out.append((name, [line(op) for op in first], [line(op) for op in then]))
+        out.append((name, [line(op) for op in first], [line(op) for op in then], [line(op) for op in last]))
 
     def put(cells, block='barrel'):
         return [(cell, block) for cell in cells]
@@ -75,6 +77,37 @@ def scenes():
         rng = random.Random(seed)
         cells = places(rng, 24)
         scene(f'{block} for {other}', put(cells, block) + put(rng.sample(cells, 12), other), put(cells[:4], block))
+
+    # Above the rest: comparators that read a barrel, each over its own block.
+    def comparators(count, facing='west'):
+        side = -1 if facing == 'west' else 1
+        spots = [(2 + 4 * (i % 4), 42 + 2 * (i // 12), 1 + 5 * (i // 4 % 3)) for i in range(count)]
+        return [op for i, (x, y, z) in enumerate(spots) for op in (
+            ((x, y - 1, z), 'stone'), ((x, y, z), f'comparator[facing={facing}]'), ((x + side, y, z), f'barrel{{Items:[{{Slot:0b,id:"minecraft:stone",count:{1 + 9 * i % 64}}}]}}'))], spots
+
+    for barrels, count in ((6, 2), (8, 2), (20, 2), (21, 2), (22, 1), (24, 4), (40, 5), (90, 6), (12, 12)):
+        for facing in ('west', 'east'):
+            cells = places(random.Random(5000 + barrels + count), barrels)
+            ops, spots = comparators(count, facing)
+            # Before the barrels in one, after them in the other.
+            first = ops + put(cells) if facing == 'west' else put(cells) + ops
+            scene(f'{barrels} barrels, {count} comparators {facing}', first, put(spots[:1], 'air') + put(cells[:3], 'air') + put(cells[1:3]))
+
+    # Pistons at the top. A push puts a moving block for each pushed one and for the head.
+    def piston(length, x=1, y=60, z=1):
+        return [((x + 1 + i, y, z), 'stone') for i in range(length)] + [((x, y, z), 'piston[facing=east]')], ((x - 1, y, z), 'redstone_block')
+
+    for barrels, length in ((9, 1), (21, 1), (22, 1), (23, 1), (24, 1), (24, 0), (25, 1), (40, 12), (47, 1), (90, 8)):
+        cells = places(random.Random(6000 + barrels), barrels)
+        blocks, power = piston(length)
+        off = (power[0], 'air')
+        scene(f'{barrels} barrels, a push of {length}', put(cells) + blocks + [power], [off] + put(cells[:2], 'air') + put(cells[:1]), [power])
+    # Both in one chunk.
+    for barrels in (10, 18, 20):
+        cells = places(random.Random(7000 + barrels), barrels)
+        ops, _ = comparators(3)
+        blocks, power = piston(2)
+        scene(f'{barrels} barrels, 3 comparators and a push', put(cells) + ops + blocks + [power], [(power[0], 'air')] + put(cells[:2], 'air'), [power])
     return out
 
 
@@ -86,7 +119,7 @@ def saved(world):
     """Each scene's block entities as its chunk lists them."""
     regions = {}
     out = {}
-    for i, (name, _, _) in enumerate(SCENES):
+    for i, (name, *_) in enumerate(SCENES):
         cx = 2 + i
         path = next(p for p in (world / 'dimensions/minecraft/overworld/region', world / 'region') if p.is_dir()) / f'r.{cx >> 5}.{ROW >> 5}.mca'
         chunk = regions.setdefault(path, None) or anvil_dump.region_chunks(path)
@@ -111,6 +144,13 @@ def play(label, command, build, world):
                 for line in scene[turn]:
                     server.console(line)
             dedicated.wait_ticks(server, 10)
+            if turn == 2:
+                server.console('tick freeze')
+                for scene in SCENES:
+                    for line in scene[3]:
+                        server.console(line)
+                server.console('tick step 1')
+                time.sleep(2)
             server.console('save-all flush')
             server.wait_for(r'Saved the game', timeout=120)
         finally:
