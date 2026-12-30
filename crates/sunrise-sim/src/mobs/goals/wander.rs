@@ -97,6 +97,20 @@ pub fn should_panic(m: &Mob, base: &EntityBase, tags: &TagGeneration) -> bool {
         d.has(DamageTypeTag::PanicCauses, tags) && i64::from(base.tick_count) - t <= 40
     }) || m.is_on_fire(base)
 }
+/// `lookForWater` looks only when `getCollisionShape(level, pos).isEmpty()`. A state that
+/// takes its shapes from its block entity asks for the published one (#1710): a
+/// box ending at the block's bottom is not empty though its top is 0. Vanilla's
+/// query cannot fail; a failed one here is not taken for empty, so the mob goes
+/// on to a random position as over any other shape.
+pub(in crate::mobs) fn no_collision_at(w: &MobWorld, [x, y, z]: [i32; 3]) -> bool {
+    let state = w.world.block(x, y, z);
+    if w.collision.publishes_shapes(state) {
+        w.bound_collision_shape(state, [x, y, z])
+            .is_some_and(|shape| shape.is_empty())
+    } else {
+        w.data.state(state).top == 0.0
+    }
+}
 impl Goal for Panic {
     goal_clone!();
     #[inline]
@@ -120,19 +134,7 @@ impl Goal for Panic {
         let range = self.water_range.or((cx.base.fire_ticks > 0).then_some(5));
         if let Some(range) = range {
             let [bx, by, bz] = block_of(cx.base);
-            // lookForWater: only when `getCollisionShape(level, pos).isEmpty()`. A state that
-            // takes its shapes from its block entity asks for the published one (#1710): a
-            // box ending at the block's bottom is not empty though its top is 0. Vanilla's
-            // query cannot fail; a failed one here is not taken for empty, so the goal goes
-            // on to a random position as over any other shape.
-            let state = cx.w.world.block(bx, by, bz);
-            let empty = if cx.w.collision.publishes_shapes(state) {
-                cx.w.bound_collision_shape(state, [bx, by, bz])
-                    .is_some_and(|shape| shape.is_empty())
-            } else {
-                cx.w.data.state(state).top == 0.0
-            };
-            if empty {
+            if no_collision_at(cx.w, [bx, by, bz]) {
                 // findBlocksInBoxByManhattanDistance(pos, range, 1) for water.
                 let mut best: Option<([i32; 3], i32)> = None;
                 for dy in -1i32..=1 {
