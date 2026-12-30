@@ -2,8 +2,7 @@
 use std::sync::{LazyLock, Mutex, PoisonError};
 use sunrise_protocol::ids::play::clientbound as ids;
 
-static ON: LazyLock<bool> =
-    LazyLock::new(|| std::env::var_os("SUNRISE_COMMAND_SCRIPT").is_some());
+static ON: LazyLock<bool> = LazyLock::new(|| std::env::var_os("SUNRISE_COMMAND_SCRIPT").is_some());
 static SENT: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
 
 pub(super) fn note(body: &[u8]) {
