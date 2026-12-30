@@ -685,6 +685,8 @@ pub struct Extra {
     /// at, which the save keeps with it.
     pub angry_at: Option<Who>,
     pub charged: bool,
+    /// A charged creeper whose kill already dropped a head: it stays charged but gives no other. Not saved.
+    pub dropped_skulls: bool,
     /// `Creeper.explosionRadius` (`ExplosionRadius`, a byte): the blast's
     /// radius, 3 unless the save or a command says otherwise; a powered
     /// creeper blows with twice it (`explodeCreeper`).

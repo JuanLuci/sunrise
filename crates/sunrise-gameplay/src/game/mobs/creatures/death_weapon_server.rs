@@ -421,7 +421,11 @@ impl crate::game::ServerGame<'_> {
         let charged = mob_drops
             && match damage.and_then(|d| d.attacker) {
                 Some(Who::Mob(creeper)) => match self.mob_object(lp, creeper) {
-                    Some(c) => c.species() == Species::Creeper && c.extra.charged,
+                    Some(c) => {
+                        c.species() == Species::Creeper
+                            && c.extra.charged
+                            && !c.extra.dropped_skulls
+                    }
                     None => lp.pl.combat.0.charged_exploders.contains(&creeper),
                 },
                 _ => false,
@@ -532,10 +536,10 @@ impl crate::game::ServerGame<'_> {
         };
         self.write_back_mob(lp, key, Some(&synced));
         if skulls && let Some(Who::Mob(creeper)) = damage.and_then(|d| d.attacker) {
-            // Creeper.droppedSkulls: one head per charged explosion.
+            // One head per charged creeper, which stays charged.
             lp.pl.combat.0.charged_exploders.retain(|c| *c != creeper);
             if let Some(creeper) = self.mob_object_mut(lp, creeper) {
-                creeper.extra.charged = false;
+                creeper.extra.dropped_skulls = true;
             }
         }
         // The item drops come before the carried block and the orbs, so the
