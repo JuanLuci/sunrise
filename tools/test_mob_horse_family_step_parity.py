@@ -108,6 +108,17 @@ def own(kind, no_ai, data, fields):
     return name, ops
 
 
+def brain(kind, no_ai):
+    """A camel loaded with a saved brain makes its brain twice; one loaded again in place makes another."""
+    name = f"{kind} NoAI:{no_ai}, saved brain"
+    ops = scene(ROOMS[4:6]) + summon(kind, ROOMS[4], "m", 6, "Brain:{memories:{}},NoAI:%s" % no_ai)
+    ops += summon(kind, ROOMS[5], "again", 6, "NoAI:1b") + tick(5) + quiet("data merge entity @e[tag=again,limit=1] {Health:5f}")
+    for step in range(1, 31):
+        ops += tick(40) + look(f"{name} +{step * 40}", "m", "Health", "EatingHaystack", *(["Pos"] if no_ai == "0b" else []))
+        ops += look(f"{name}, loaded again +{step * 40}", "again", "Health", "EatingHaystack")
+    return name, ops
+
+
 def foal(kind):
     """A bred foal keeps going to its bred parent."""
     name = f"bred {kind}"
@@ -129,6 +140,7 @@ def groups():
         "difficulty normal", "time set midnight", "weather clear", "gamemode spectator @s", "tp @s 60 230 60") + [{"op": "wait_chunks", "chunks": [[0, 0]]}, {"op": "settle"}])]
     scenes = [(long, kind, no_ai) for no_ai in ("1b", "0b") for kind in KINDS] + [(eating, kind, no_ai) for no_ai in ("1b", "0b") for kind in KINDS]
     scenes += [(own, kind, no_ai, data, fields) for no_ai in ("1b", "0b") for kind, data, fields in OWN] + [(foal, kind) for kind in KINDS]
+    scenes += [(brain, kind, no_ai) for no_ai in ("1b", "0b") for kind in ("camel", "camel_husk")]
     scenes += [(perched, kind, no_ai) for no_ai in ("1b", "0b") for kind in KINDS]
     return out + [make(*rest) for make, *rest in scenes]
 

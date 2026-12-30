@@ -124,6 +124,26 @@ const ABSTRACT_HORSES: [Species; 9] = [
 pub fn is_equine(s: Species) -> bool {
     ABSTRACT_HORSES.contains(&s)
 }
+/// `AbstractHorse.canParent` but for the love: tame, an adult, at full health and neither a
+/// vehicle nor a passenger. A camel is always tame.
+pub(super) fn can_parent(
+    m: &Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+) -> bool {
+    let id = base.id.get();
+    m.extra.tame
+        && !m.is_baby()
+        && m.rider.is_none()
+        && w.rides.first_passenger(id).is_none()
+        && w.rides.vehicle(id).is_none()
+        && synced.health() >= m.attrs.max_health
+}
+/// [`can_parent`] of the partner, which is known to be an adult.
+pub(super) fn partner_can_parent(s: &Seen) -> bool {
+    s.tame && !s.ridden && s.health >= s.max_health
+}
 pub fn is_chested(s: Species) -> bool {
     CHESTED.contains(&s)
 }
