@@ -541,8 +541,18 @@ pub trait BlockItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let block = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         let name = &self.res.facts().get(block).name;
         let previous = lp.common.lv.world.block_entities.get(&key);
+        // A load reads no items beside a loot table; an item sets both.
+        let mut both = None;
+        if let Tag::Compound(map) = &placed
+            && map.get_str("LootTable").is_some()
+            && map.get_str("Items").is_some()
+        {
+            let mut map = map.clone();
+            map.remove_str("LootTable");
+            both = Some(Tag::Compound(map));
+        }
         let (_, mut entity) = save::decode_block_entity_replacing(
-            &placed,
+            both.as_ref().unwrap_or(&placed),
             name,
             previous,
             &lp.common.lv.world.item_catalog,

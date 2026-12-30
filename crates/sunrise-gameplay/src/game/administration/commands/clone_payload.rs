@@ -9,6 +9,8 @@ pub(in crate::game) struct CloneBlockPayload {
     name: Option<Tag>,
     extras: BlockEntityExtras,
     hopper: Option<HopperState>,
+    /// The data of one that is in no level map.
+    unmapped: Option<Tag>,
 }
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn clone_block_payload(
@@ -23,6 +25,7 @@ impl crate::game::ServerGame<'_> {
             // The clone is a new block entity: it has the cooldown, not the time of the last tick.
             hopper: (lp.lv.hoppers.get(&key))
                 .map(|hopper| HopperState::with_cooldown(hopper.cooldown)),
+            unmapped: self.unmapped_block_data(lp, [key.0, key.1, key.2]),
         }
     }
     /// Replacements discard the previous marker before removal can access it.
@@ -50,6 +53,9 @@ impl crate::game::ServerGame<'_> {
         mut payload: CloneBlockPayload,
     ) {
         let key = (pos[0], pos[1], pos[2]);
+        if let Some(tag) = &payload.unmapped {
+            self.load_unmapped_block_data(lp, pos, tag);
+        }
         if let Some(entity) = payload.entity {
             let world = &mut lp.common.lv.world;
             let placed = world.block_entities.generation(&key);
