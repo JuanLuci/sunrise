@@ -132,7 +132,7 @@ impl crate::game::ServerGame<'_> {
                     .is_some_and(|host| host.sleep_ignored.contains(&g.uuid)))
     }
     /// `Player.tick`'s sleep counter, and `LivingEntity.tick`'s wake-up of a
-    /// sleeper who died or whose bed is gone.
+    /// sleeper who died, is in spectator mode or whose bed is gone.
     pub fn guest_sleep_tick(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -146,7 +146,7 @@ impl crate::game::ServerGame<'_> {
         let uuid = host.hub.guests[gi].uuid;
         let mut players =
             ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-        let (bed, deep_sleep) = {
+        let (bed, deep_sleep, spectator) = {
             let mode = players.mode_parts(key).expect(NO_RECORD);
             let was_deep = *mode.sleep_timer >= 100;
             if body {
@@ -156,11 +156,11 @@ impl crate::game::ServerGame<'_> {
                 );
             }
             let deep_sleep = !was_deep && *mode.sleep_timer >= 100 && mode.sleeping.is_some();
-            (*mode.sleeping, deep_sleep)
+            (*mode.sleeping, deep_sleep, mode.spectator())
         };
         let gone = {
             let body = players.body_view(key).expect(NO_RECORD);
-            body.death.dead || body.body.health() <= 0.0
+            spectator || body.death.dead || body.body.health() <= 0.0
         };
         let identity = deep_sleep.then(|| (uuid, host.hub.guests[gi].name.clone()));
         if let Some(head) = bed {
