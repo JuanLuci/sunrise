@@ -397,6 +397,8 @@ fn collected_with(saved: &Tag, id: &str, mapped: &[(String, String)]) -> Compoun
         if let Some((component, value)) = collect(part, saved) {
             match value {
                 Some(v) => collected.insert(component.into(), v),
+                // Set only from data that has one: the block entity's own component stays.
+                None if matches!(part, Part::Loot | Part::Lock | Part::Waxed) => None,
                 None => collected.remove(&JavaString::from(component)),
             };
         }
@@ -738,6 +740,20 @@ fn container_slots(container: Option<&Tag>) -> impl Iterator<Item = (i32, Compou
 
 #[cfg(test)]
 mod tests {
+
+    /// A shulker box without loot of its own gives the loot among its components.
+    #[test]
+    fn a_components_loot_lock_and_wax_stay_when_the_data_has_none() {
+        let kept = r#""minecraft:container_loot":{loot_table:"a:b"},"minecraft:lock":{items:"a:c"}"#;
+        let saved = snbt(&format!(
+            r#"{{id:"minecraft:shulker_box",components:{{{kept},"minecraft:custom_name":"n"}}}}"#
+        ));
+        let collected = Tag::Compound(collected_components(&saved));
+        let wanted = snbt(&format!(r#"{{{kept},"minecraft:container":[]}}"#));
+        assert_eq!(collected, wanted);
+        let sign = snbt(r#"{id:"minecraft:sign",components:{"minecraft:waxed":{}}}"#);
+        assert!(collected_components(&sign).get_str("minecraft:waxed").is_some());
+    }
 
     #[test]
     fn pick_strips_only_declared_keys() {
