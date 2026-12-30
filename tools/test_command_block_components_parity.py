@@ -5,6 +5,7 @@ A block is set with components, some of which its own type also reads from an it
 through a structure template, rolled into the block's drop and placed again from it.
 
 Left out: the sculk sensors, whose data holds the game time, and a loot table, which a template gives a random seed.
+The entries of a `components` map are compared in any order: vanilla's follows identity hashes, new in every run.
 """
 import sys
 from pathlib import Path
@@ -75,6 +76,30 @@ def groups():
     return [('block components setup', setup), ('block components', cases())]
 
 
+def any_order(record):
+    """The feedback's text, the entries of its `components` map sorted."""
+    text = '\n'.join(''.join(span[0] for span in line) for line in record['messages'])
+    start = text.find('components: {') + len('components: {')
+    if start < len('components: {'):
+        return text
+    depth, at, entries = 0, start, [start]
+    while depth or text[at] != '}':
+        depth += (text[at] in '[{') - (text[at] in ']}')
+        at += 1
+        if not depth and text[at:at + 2] == ', ':
+            entries.append(at + 2)
+    parts = [text[a:b].removesuffix(', ') for a, b in zip(entries, entries[1:] + [at])]
+    return text[:start] + ', '.join(sorted(parts)) + text[at:]
+
+
+def compare(vanilla, rust, comparison=None):
+    found = exact(vanilla, rust, comparison)
+    if found == 'messages' and vanilla['cmd'].startswith('/data get') and any_order(vanilla) == any_order(rust):
+        return None if vanilla['results'] == rust['results'] else 'results'
+    return found
+
+
+exact, driver.compare = driver.compare, compare
 driver.corpus_module.groups = groups
 if __name__ == '__main__':
     driver.main()

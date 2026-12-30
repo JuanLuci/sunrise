@@ -172,6 +172,12 @@ impl ServerGame<'_> {
         if let Some((placed, custom_data_loaded)) =
             self.apply_placed_item_common(lp, pos, stack, game_master)
         {
+            // The item's loot table, rolled when the container is opened.
+            if placed.get("LootTable").is_some()
+                && let Some(mut entity) = lp.common.lv.world.block_entities.get(&key).cloned()
+            {
+                self.take_loot_table(lp, key, &placed, &mut entity);
+            }
             if custom_data_loaded {
                 if self.data_block_name(&lp.common, pos) == "minecraft:hopper" {
                     lp.lv.hoppers.insert(key, HopperState::load(&placed));
