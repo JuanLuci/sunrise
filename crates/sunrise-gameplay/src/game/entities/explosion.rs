@@ -2202,7 +2202,7 @@ impl crate::game::ServerGame<'_> {
         self.lan_explode(lp, center, small, radius, block_count, pushed, effects);
         Ok(())
     }
-    /// `InfestedBlock.spawnAfterBreak` without a tool that prevents it: while blocks drop, its silverfish (`spawnInfestation`) comes out at the bottom centre of the block, facing south and without `finalizeSpawn`, with its spawn animation.
+    /// `InfestedBlock.spawnAfterBreak` without a tool that prevents it: while blocks drop, its silverfish (`spawnInfestation`) comes out at the bottom centre of the block, with its spawn animation.
     pub(in crate::game::server_side) fn spawn_infestation(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2221,17 +2221,14 @@ impl crate::game::ServerGame<'_> {
             f64::from(pos[1]),
             f64::from(pos[2]) + 0.5,
         ];
-        if let Some(mob) = self.create_mob_reason(
+        if let Some(id) = self.spawn_mob(
             lp,
             "minecraft:silverfish",
             at,
             false,
-            sunrise_gameplay_common::game::creatures::SpawnSite::Raw,
-            Some(0.0),
-        ) && let Some(joined) = self.insert_spawned_mob(lp, mob)
-        {
-            self.lan_add_joined_batch(lp, &joined.keys);
-            self.mob_poof(lp, joined.id);
+            sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
+        ) {
+            self.mob_poof(lp, id);
         }
     }
     /// `BlockBehaviour.onExplosionHit` (TNT: `wasExploded` primes a short fuse). The blast's block step on `targets` (`ServerExplosion.explode` from `interactWithBlocks` to `createFire`): a trigger blast works the blocks it may; one that breaks blocks shuffles them with the level's random and hits each, its drops merged across all of them and popped after the last; then, with `fire`, a third of the cells left air above a solid block catch fire, whatever the interaction. The number of blocks hit: the ones that were not air when their turn came.

@@ -401,25 +401,14 @@ fn prepare_move(m: &mut Mob, base: &EntityBase) {
         };
     }
     if base.flags.contains(BaseFlags::ON_GROUND) && !m.ai.jumping && !m.ai.jump {
-        set_speed_modifier(m, base, 0.0);
+        m.ai.mov.speed_modifier = 0.0;
+        m.set_speed(0.0);
     } else if m.ai.mov.has_wanted() || m.ai.mov.operation == Operation::Jumping {
-        let speed = m.extra.vector[0];
-        set_speed_modifier(m, base, speed);
-    }
-}
-/// The path and the move control take the speed, and the move to the last wanted point starts
-/// again: a rabbit waiting on the ground keeps turning to it.
-fn set_speed_modifier(m: &mut Mob, base: &EntityBase, speed: f64) {
-    m.ai.nav.speed_modifier = speed;
-    let speed = if base.flags.contains(BaseFlags::IN_WATER) {
-        1.5
-    } else {
-        speed
-    };
-    let [x, y, z] = m.ai.mov.wanted;
-    m.ai.mov.set_wanted(x, y, z, speed);
-    if speed > 0.0 {
-        m.extra.vector[0] = speed;
+        m.ai.mov.speed_modifier = if base.flags.contains(BaseFlags::IN_WATER) {
+            1.5
+        } else {
+            m.extra.vector[0]
+        };
     }
 }
 

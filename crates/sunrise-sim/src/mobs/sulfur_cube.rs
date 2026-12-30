@@ -1130,6 +1130,7 @@ pub fn register(m: &mut Mob) {
     m.ai.goals.add(5, cube::CubeKeepJumping);
     m.ai.mov.kind = MoveKind::Custom;
     m.ai.nav.can_float = true;
+    m.extra.vector[0] = f64::from(180.0 * m.previous_yaw / std::f32::consts::PI);
     // Created at size 1 (finalizeSpawn sizes it); not made a baby here.
     apply_size(m, 1);
 }
