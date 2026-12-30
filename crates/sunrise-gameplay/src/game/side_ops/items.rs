@@ -54,7 +54,9 @@ impl SideOps for crate::game::server_side::ServerState {
         velocity: &mut Vec3,
     ) {
         {
-            game.server_move_bobber_response(lp, id, position, ground, wanted, moved, velocity);
+            // The shared step keeps no fall.
+            let body = (id, 0.0);
+            game.server_move_bobber_response(lp, body, position, ground, wanted, moved, velocity);
         }
     }
     fn side_consume_held_slot(
