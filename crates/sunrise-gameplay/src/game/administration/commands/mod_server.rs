@@ -1189,6 +1189,7 @@ impl crate::game::ServerGame<'_> {
                 let Some(pos) = self.teleport_command_target(lp, t, level, pos) else {
                     continue;
                 };
+                self.wake_teleported(lp, t);
                 if !self.teleport_across(lp, t, level, pos, rotation, true, TeleportMotion::Stop)? {
                     // TeleportCommand.teleportToEntity: the destination's angles,
                     // which the riders turn to as well.
@@ -1298,16 +1299,27 @@ impl crate::game::ServerGame<'_> {
                 .unwrap_or_else(Text::empty)
         });
         for &t in &targets {
-            let Some(pos) = self.teleport_command_target(lp, t, source_level, pos) else {
+            let Some(mut pos) = self.teleport_command_target(lp, t, source_level, pos) else {
                 continue;
             };
+            let turned_from = rotation.map(|_| {
+                self.in_target_level(lp, t, |game, lp| game.target_rotation(lp, t))
+                    .unwrap_or([0.0, 0.0])
+            });
+            // What the command counts from a sleeper lands as far from where they get up.
+            if let Some([lay, stands]) = self.wake_teleported(lp, t) {
+                let (lay, stands) = ([lay.x, lay.y, lay.z], [stands.x, stands.y, stands.z]);
+                for axis in (0..3).filter(|&axis| relative[axis]) {
+                    pos[axis] = pos[axis] - lay[axis] + stands[axis];
+                }
+            }
             // An entity that goes to another level is a new one there, which is not turned.
             let stays =
                 t.is_player() || self.resident_target_dimension(lp, t) == Some(source_level);
             let looked = stays.then(|| look_at(self, lp, t, pos)).flatten();
             let turn_riders = looked.is_none();
             let rotation = looked.or_else(|| {
-                let (angles, relative) = rotation?;
+                let ((angles, relative), turned_from) = rotation.zip(turned_from)?;
                 let current = self
                     .in_target_level(lp, t, |game, lp| game.target_rotation(lp, t))
                     .unwrap_or([0.0, 0.0]);
@@ -1315,7 +1327,7 @@ impl crate::game::ServerGame<'_> {
                 // adds them back; wrapping the resolved pitch changes its clamp.
                 Some(std::array::from_fn(|axis| {
                     if relative[axis] {
-                        current[axis] + wrap_degrees(angles[axis] - current[axis])
+                        current[axis] + wrap_degrees(angles[axis] - turned_from[axis])
                     } else {
                         wrap_degrees(angles[axis])
                     }
