@@ -1,0 +1,15 @@
+name: ci-mpr5
+on: { push: { branches: [ci-mpr5] } }
+permissions: { contents: read }
+jobs:
+  game:
+    runs-on: windows-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: rustup toolchain install 1.99.1 --profile minimal
+      - shell: bash
+        run: cargo +1.99.1 build --locked --profile fast -p sunrise-mod-host --example villager_job_probe && mkdir out && cp target/fast/examples/villager_job_probe.exe out/ && (cp target/fast/deps/*.dll out/ 2>/dev/null || true)
+      - uses: actions/upload-artifact@v4
+        with: { name: game-mpr5, path: out, retention-days: 5 }
