@@ -90,7 +90,7 @@ impl Hub {
                 NetEvent::Packet(conn, packet, bytes, turn) => {
                     self.update_guest(conn, |g| {
                         g.sender.undrained.taken(bytes);
-                        if g.left_reason.is_empty() {
+                        if g.left_reason.is_empty() && !crate::lan::sent_tap::drops(&packet) {
                             let credit = crate::lan::guest::InputCredit::new(credit, turn);
                             g.inbox.push_back(InboxItem::Packet(*packet, Some(credit)));
                         }
