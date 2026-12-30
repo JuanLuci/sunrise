@@ -486,6 +486,8 @@ pub struct PlayerMotion {
     pub fall_flying: bool,
     /// Asleep in a bed (`LivingEntity.isSleeping`): the sleeping pose.
     pub sleeping: bool,
+    /// A hit got the sleeper up, whatever it did; the game takes this and stands them up.
+    pub woken_by_hit: bool,
     pub fall_fly_ticks: i32,
     /// The server saw the glide end last tick (`updateFallFlying`'s `canGlide`
     /// failed): the cleared flag reaches the client at its next tick.

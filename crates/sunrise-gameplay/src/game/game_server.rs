@@ -3061,6 +3061,43 @@ impl crate::game::ServerGame<'_> {
             }
         }
     }
+    /// Get up at once and leave the bed free, as a hit, a teleport and a mod make a sleeper do.
+    pub(in crate::game::server_side) fn get_up_now(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
+        self.wake_up(lp, true, true);
+        self.free_left_beds(lp);
+    }
+    /// A hit that got past the player's immunities wakes them, even one that armor,
+    /// a shield, an effect or a totem then takes away. [`Self::finish_guest_damage`] does it;
+    /// a hit that pushes them does it itself first, to push from where they stand.
+    pub(in crate::game::server_side) fn wake_hit_sleeper(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
+        let player = lp.common.pl.player.as_mut();
+        if player.is_some_and(|p| std::mem::take(&mut p.woken_by_hit)) {
+            self.get_up_now(lp);
+        }
+    }
+    /// A command that teleports a sleeping player gets them up first. Where they lay
+    /// and where they stand now, for what the command counts from the player.
+    pub(in crate::game::server_side) fn wake_teleported(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        t: crate::game::commands::Target,
+    ) -> Option<[Vec3; 2]> {
+        if !t.is_player() {
+            return None;
+        }
+        self.for_player_in_own_level(lp, t, |g, lp| {
+            lp.common.pl.sleeping?;
+            let lay = lp.common.pl.player.as_ref()?.position;
+            g.get_up_now(lp);
+            Some([lay, lp.common.pl.player.as_ref()?.position])
+        })?
+    }
     /// `HoneycombItem.useOn`'s `Level.playSound(player, ...)`: the actor's client
     /// already played it in `predict_item_on_block`.
     pub(in crate::game::server_side) fn wax_on_sound(
