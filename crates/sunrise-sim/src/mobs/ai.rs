@@ -508,6 +508,8 @@ pub fn register(m: &mut Mob) {
         Family::Generic if m.species() == Species::Turtle => super::turtle::register(m),
         Family::Generic if m.species() == Species::Armadillo => super::armadillo::register(m),
         Family::Generic if m.species() == Species::Frog => super::frog::register(m),
+        // GoatAi is a brain (animal_brain.rs); Goat registers no goals.
+        Family::Generic if m.species() == Species::Goat => {}
         Family::Generic if m.species() == Species::Fox => super::fox::register(m),
         Family::Generic if m.species() == Species::Parrot => super::parrot::register(m),
         Family::Generic if m.species() == Species::Rabbit => super::rabbit::register(m),
@@ -523,9 +525,6 @@ pub fn register(m: &mut Mob) {
                     outside: 0.1,
                     gravity: true,
                 };
-            }
-            if m.species() == Species::Goat {
-                super::goat::register(m);
             }
         }
         Family::Inert => {}
@@ -658,18 +657,6 @@ fn generic(m: &mut Mob) {
         m.ai.targets.add(1, HurtByTarget::new());
         m.ai.targets.add(2, NearestTarget::player(true));
     } else {
-        if m.kind.species == Species::Goat {
-            // GoatAi's idle and core behaviours (the ram and long jump activities are not here): panic 2.0, AnimalMakeLove, tempting with goat_food and baby follow at 1.25, then stroll.
-            g.add(0, Float);
-            g.add(1, Panic::new(2.0));
-            g.add(2, Breed::new(1.0));
-            g.add(3, Tempt::new(1.25, m.kind.food.clone(), false));
-            g.add(4, FollowParent::new(1.25));
-            g.add(5, Stroll::avoiding_water(1.0));
-            g.add(6, LookAtPlayer::new(6.0));
-            g.add(7, RandomLookAround::default());
-            return;
-        }
         g.add(0, Float);
         g.add(1, Panic::new(1.25));
         g.add(5, Stroll::avoiding_water(1.0));
@@ -3270,7 +3257,8 @@ fn finish_server_ai_step_from(
         || m.species() == Species::HappyGhast && m.is_baby()
         || m.species() == Species::CopperGolem
         || m.species() == Species::Axolotl
-        || m.species() == Species::Tadpole;
+        || m.species() == Species::Tadpole
+        || m.species() == Species::Goat;
     if stage.is_none() {
         // The bee's navigation waits while it pollinates.
         if !frozen && !super::bee::pollinating(m) {
