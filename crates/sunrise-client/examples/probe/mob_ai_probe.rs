@@ -1361,7 +1361,7 @@ pub fn main() -> sunrise_client::Result<()> {
                 .types
                 .get(&spec.kind)
                 .ok_or_else(|| format!("unknown mob {}", spec.kind))?;
-            let (mut m, base, mut synced) = spawn(
+            let (mut m, mut base, mut synced) = spawn(
                 Arc::new(kind.clone()),
                 100_000 + i as u32,
                 Vec3::new(spec.pos[0], spec.pos[1], spec.pos[2]),
@@ -1371,6 +1371,10 @@ pub fn main() -> sunrise_client::Result<()> {
             if spec.baby {
                 // AgeableMob.setBaby: the species' getBabyStartAge (a sniffer's is -48000).
                 m.extra.age = sunrise_client::mobs::finalize::baby_start_age(m.species());
+                // Zoglin.setBaby: a baby's blow is weaker.
+                if m.species() == Species::Zoglin {
+                    sunrise_client::mobs::finalize::set_baby(&mut m, &mut base, &mut synced, true);
+                }
             }
             for flag in &spec.flags {
                 match flag.as_str() {
@@ -1869,7 +1873,47 @@ pub fn main() -> sunrise_client::Result<()> {
                 // Melee hits on other mobs land during the attacker's tick
                 // (LivingEntity.hurtServer), with the sounds they raise.
                 let mut k = from;
+                let mut landed = None;
                 while k < events.len() {
+                    // HoglinBase.throwTarget follows a hit that landed.
+                    if let MobEvent::HoglinThrow {
+                        target,
+                        from,
+                        knockback,
+                    } = events[k]
+                    {
+                        match target {
+                            // The scenario's player does not move, but it is hit.
+                            Who::Player => {
+                                if let Some(p) = player.as_ref()
+                                    && !p.creative
+                                {
+                                    let _ = sunrise_client::mobs::piglin::throw_velocity(
+                                        from,
+                                        p.position,
+                                        knockback,
+                                        test_level.random(),
+                                    );
+                                }
+                            }
+                            Who::Mob(id) => {
+                                if landed == Some(id)
+                                    && let Some((t, tb, _)) =
+                                        mobs.0.iter_mut().find(|row| row.1.id.get() == id)
+                                    && let Some(push) = sunrise_client::mobs::piglin::throw_velocity(
+                                        from,
+                                        tb.position(),
+                                        knockback - t.knockback_resistance(),
+                                        test_level.random(),
+                                    )
+                                {
+                                    tb.velocity.x += push[0];
+                                    tb.velocity.y += push[1];
+                                    tb.velocity.z += push[2];
+                                }
+                            }
+                        }
+                    }
                     let (hit, toss) = match events[k] {
                         MobEvent::AttackMob {
                             target,
@@ -1903,6 +1947,7 @@ pub fn main() -> sunrise_client::Result<()> {
                             tb.velocity.y +=
                                 f64::from(0.4f32) * (1.0 - t.knockback_resistance()).max(0.0);
                         }
+                        landed = Some(target);
                         let raised = take_hurt_events(t);
                         let n = raised.len();
                         events.splice(k + 1..k + 1, raised);

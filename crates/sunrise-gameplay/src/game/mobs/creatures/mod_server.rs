@@ -2920,6 +2920,15 @@ impl crate::game::ServerGame<'_> {
                         }
                     }
                 }
+                MobEvent::HoglinThrow {
+                    target,
+                    from,
+                    knockback,
+                } => {
+                    if lp.pl.combat.0.hit_landed {
+                        self.hoglin_throw(lp, target, from, knockback);
+                    }
+                }
                 MobEvent::Bonemeal { mob, pos } => {
                     self.villager_bonemeal(lp, mob, BlockPos::new(pos[0], pos[1], pos[2]));
                 }

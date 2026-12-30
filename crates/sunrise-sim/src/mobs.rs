@@ -2039,6 +2039,14 @@ pub enum MobEvent {
         amount: f32,
         source: Damage,
     },
+    /// `HoglinBase.throwTarget`, after an adult hoglin's or zoglin's hit and
+    /// only when that hit landed: the target is thrown away from `from`.
+    HoglinThrow {
+        target: Who,
+        from: Vec3,
+        /// The attacker's `ATTACK_KNOCKBACK`.
+        knockback: f64,
+    },
     /// Damage the mob itself (snow golems melting).
     HurtSelf {
         mob: u32,
@@ -2211,7 +2219,8 @@ impl MobEvent {
             | Self::StabMemory { target, .. }
             | Self::Ignite(target, _)
             | Self::ZombieIgnite(target, _)
-            | Self::IronGolemHit { target, .. } => *target == Who::Player,
+            | Self::IronGolemHit { target, .. }
+            | Self::HoglinThrow { target, .. } => *target == Who::Player,
             Self::Projectile { projectile, .. } => matches!(
                 &projectile.kind,
                 crate::projectiles::ProjectileKind::ShulkerBullet {

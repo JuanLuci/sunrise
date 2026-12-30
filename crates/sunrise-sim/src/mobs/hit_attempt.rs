@@ -12,6 +12,7 @@ impl Mob {
         accepted: bool,
     ) {
         if accepted {
+            super::monster_brain::note_hit(self, base, source.attacker);
             self.death_canceled = false;
             self.accepted_hit =
                 level.accepted_hit(crate::health::Hurting::Mob(self, base, synced, source));

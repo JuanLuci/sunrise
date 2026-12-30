@@ -449,14 +449,16 @@ fn constructor_maluses(m: &mut Mob) {
 pub fn brain_target(mob: &Mob, _base: &EntityBase) -> Option<Option<Who>> {
     Some(match mob.species() {
         Species::Warden => super::warden::brain_target(mob),
-        Species::Breeze | Species::Creaking => super::monster_brain::attack_target(mob),
+        Species::Breeze | Species::Creaking | Species::Zoglin => {
+            super::monster_brain::attack_target(mob)
+        }
         Species::Axolotl => mob
             .extra
             .animal_brain
             .as_ref()
             .and_then(|b| b.mem.attack_target.value()),
         Species::Frog => super::frog::attack_target(mob),
-        Species::Piglin | Species::PiglinBrute | Species::Hoglin | Species::Zoglin => mob.ai.target,
+        Species::Piglin | Species::PiglinBrute | Species::Hoglin => mob.ai.target,
         _ => return None,
     })
 }
@@ -482,14 +484,14 @@ pub fn set_brain_target(
     }
     match mob.species() {
         Species::Warden => super::warden_brain::mem(mob).set_target(target, player_id),
-        Species::Breeze | Species::Creaking => {
+        Species::Breeze | Species::Creaking | Species::Zoglin => {
             super::monster_brain::set_attack_target(mob, base, target);
         }
         Species::Axolotl => {
             super::animal_brain::mem(mob).attack_target.set_opt(target);
             mob.ai.target = target;
         }
-        // The piglin, piglin brute, hoglin and zoglin brains keep it in the mob's own target slot (what `brain_target` reads).
+        // The piglin, piglin brute and hoglin brains keep it in the mob's own target slot (what `brain_target` reads).
         _ => mob.ai.target = target,
     }
     true
@@ -547,7 +549,8 @@ pub fn register(m: &mut Mob) {
             Species::Piglin => super::piglin::register_piglin(m),
             Species::PiglinBrute => super::piglin::register_brute(m),
             Species::Hoglin => super::piglin::register_hoglin(m),
-            _ => super::piglin::register_zoglin(m),
+            // `Zoglin` registers no goals: its brain does it all.
+            _ => {}
         },
         Family::Enderman => super::enderman::register(m),
         Family::Cube => super::cube::register(m),
@@ -2724,6 +2727,9 @@ fn ai_step(
     {
         super::piglin::before_goals(m, base, synced.read(), w, random, events);
     }
+    if m.species() == Species::Zoglin {
+        super::monster_brain::zoglin_answers(m, base, w);
+    }
     if synced.alive() && !immobile {
         server_ai_step(m, base, synced, w, level, events, pause_movement)?;
     } else {
@@ -3293,7 +3299,7 @@ fn finish_server_ai_step_from(
     }
     if !matches!(stage, Some(BrainStage::AfterVillagerBrain)) {
         if super::monster_brain::has_brain(m.species()) {
-            // Breeze/Creaking.customServerAiStep: the brain, then updateActivity.
+            // Breeze/Creaking/Zoglin.customServerAiStep: the brain, then updateActivity.
             super::monster_brain::tick(m, base, synced, w, level, events);
         }
         if m.species() == Species::Villager {
@@ -3475,7 +3481,6 @@ fn custom_server_ai_step(m: &mut Mob, cx: &mut Cx) {
             }
             super::piglin::zombification_tick(m, cx.base, cx.synced, cx.w, cx.events);
         }
-        Species::Zoglin => super::piglin::zoglin_step(m, cx),
         _ => {}
     }
 }

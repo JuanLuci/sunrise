@@ -1,8 +1,55 @@
-//! Apply a hoglin broadcast after its vanilla target selection and mod approval.
+//! Apply a hoglin broadcast after its vanilla target selection and mod approval, and the
+//! throw of a headbutt that landed.
 use super::{Vec3, Who};
 use crate::game::native_mob_refs;
 
 impl crate::game::ServerGame<'_> {
+    /// `HoglinBase.throwTarget`, with the target's own knockback resistance.
+    pub(in crate::game) fn hoglin_throw(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target: Who,
+        from: Vec3,
+        knockback: f64,
+    ) {
+        let (at, resistance) = match target {
+            Who::Player => {
+                let Some(p) = lp.common.pl.player.as_mut() else {
+                    return;
+                };
+                let resistance = p.attribute("minecraft:knockback_resistance");
+                (p.position, resistance.unwrap_or(0.0))
+            }
+            Who::Mob(id) => {
+                let Some((_, m, base)) = self.mob_and_base(lp, id) else {
+                    return;
+                };
+                (base.position(), m.knockback_resistance())
+            }
+        };
+        let Some(push) = sunrise_sim::mobs::piglin::throw_velocity(
+            from,
+            at,
+            knockback - resistance,
+            lp.common.lv.world.random.get_mut(),
+        ) else {
+            return;
+        };
+        let push = Vec3::new(push[0], push[1], push[2]);
+        match target {
+            Who::Player => {
+                if let Some(p) = lp.common.pl.player.as_mut() {
+                    p.velocity = p.velocity.add_vector(push);
+                }
+            }
+            Who::Mob(id) => {
+                if let Some(key) = self.mob_key_by_id(lp, id) {
+                    self.edit_mob_velocity(lp, key, |v| v.add_vector(push));
+                }
+            }
+        }
+    }
+
     pub(in crate::game) fn hoglin_attack_target(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

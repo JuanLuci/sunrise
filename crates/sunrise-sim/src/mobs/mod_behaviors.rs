@@ -202,9 +202,9 @@ fn memory_present(m: &Mob, memory: mod_api::BrainMemory) -> Option<bool> {
             };
             Some(present)
         }
-        // The breeze's and the creaking's brain (its memories are the
+        // The breeze's, creaking's and zoglin's brain (its memories are the
         // villager-shaped ones).
-        Species::Breeze | Species::Creaking => {
+        Species::Breeze | Species::Creaking | Species::Zoglin => {
             let mem = super::monster_brain::mem_ref(m);
             Some(match memory {
                 mod_api::BrainMemory::WalkTarget => mem.walk_target.present(),
@@ -240,7 +240,7 @@ pub fn walk_target(m: &Mob, w: &MobWorld<'_>) -> Option<mod_api::BrainWalkTarget
                 walk.close,
             ))
         }
-        Species::Breeze | Species::Creaking => {
+        Species::Breeze | Species::Creaking | Species::Zoglin => {
             let walk = super::monster_brain::mem_ref(m).walk_target.value()?;
             let at = walk.target.position(w)?;
             Some(mod_api::BrainWalkTarget::new(
@@ -291,7 +291,7 @@ pub fn look_target(m: &Mob, w: &MobWorld<'_>) -> Option<[f64; 3]> {
             .look_target
             .value()?
             .position(w),
-        Species::Breeze | Species::Creaking => super::monster_brain::mem_ref(m)
+        Species::Breeze | Species::Creaking | Species::Zoglin => super::monster_brain::mem_ref(m)
             .look_target
             .value()?
             .position(w),
@@ -325,9 +325,9 @@ pub fn set_walk_target(m: &mut Mob, at: [i32; 3], speed: f64, close: i32) {
                     close,
                 });
         }
-        // The breeze's, the creaking's and the warden's memories are the
+        // The breeze's, creaking's, zoglin's and warden's memories are the
         // villager-shaped ones.
-        Species::Breeze | Species::Creaking => {
+        Species::Breeze | Species::Creaking | Species::Zoglin => {
             super::monster_brain::mem(m)
                 .walk_target
                 .set(super::villager_brain::WalkTarget::block(
@@ -352,7 +352,7 @@ pub fn set_walk_target(m: &mut Mob, at: [i32; 3], speed: f64, close: i32) {
 /// Whether the species thinks with one of the brains wired for mod behaviors
 /// (#824): where `register_behaviors` runs at the brain's own construction.
 /// The species' brains join commit by commit: the villager, then the
-/// animal five, then the monster pair and the warden.
+/// animal five, then the monsters and the warden.
 pub fn has_brain(s: Species) -> bool {
     matches!(
         s,
@@ -364,6 +364,7 @@ pub fn has_brain(s: Species) -> bool {
             | Species::Axolotl
             | Species::Breeze
             | Species::Creaking
+            | Species::Zoglin
             | Species::Warden
     )
 }
@@ -377,7 +378,7 @@ pub enum BehaviorTarget {
     Villager(u64),
     /// Animal brain (axolotl, sniffer, ghastling, copper golem, tadpole) carrying `generation`.
     Animal(u64),
-    /// Monster brain (breeze, creaking) carrying `generation`.
+    /// Monster brain (breeze, creaking, zoglin) carrying `generation`.
     Monster(u64),
     /// Warden brain carrying `generation`.
     Warden(u64),
