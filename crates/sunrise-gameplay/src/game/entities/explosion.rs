@@ -977,12 +977,16 @@ impl crate::game::ServerGame<'_> {
                 )
             {
                 outcome = o;
-                // dealDefaultKnockback's `indicateDamage` points at the blast (the source position), not the no-direction fallback.
-                if o.knockback && o.blocked <= 0.0 {
-                    p.health
-                        .indicate_damage(center[0] - feet[0], center[2] - feet[2], p.yaw);
-                }
             }
+        }
+        self.wake_hit_sleeper(lp);
+        // dealDefaultKnockback's `indicateDamage` points at the blast (the source position), not the no-direction fallback.
+        if outcome.knockback
+            && outcome.blocked <= 0.0
+            && let Some(p) = lp.common.pl.player.as_mut()
+        {
+            p.health
+                .indicate_damage(center[0] - feet[0], center[2] - feet[2], p.yaw);
         }
         if !spectator {
             let mut push = [dir[0] * power, dir[1] * power, dir[2] * power];

@@ -285,12 +285,14 @@ impl PlayerMotion {
             .source::<()>(hit.source, None, None, None)
             .ok_or("unknown resident damage source")?;
         let victim = self.victim();
+        let asleep = self.sleeping && !self.woken_by_hit;
         let h = &mut self.health;
         let mut environment = Environment {
             level: level.reborrow(),
             invulnerability_checked: hit.invulnerability_checked,
             can_harm_player: hit.can_harm_player,
             entity: self.entity_id,
+            sleeping: asleep,
             victim,
             victim_motion: (self.fall_distance, self.fall_flying || self.flying),
             causing: hit.causing,
@@ -345,6 +347,7 @@ impl PlayerMotion {
         hit.knocked = environment.knocked;
         hit.canceled = environment.canceled;
         hit.dealt = environment.dealt;
+        self.woken_by_hit |= asleep && !environment.sleeping;
         Ok(result)
     }
     /// Apply a decoded health value to the validated player's health field.

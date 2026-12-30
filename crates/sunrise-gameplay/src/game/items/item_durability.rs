@@ -54,6 +54,7 @@ impl crate::game::ServerGame<'_> {
                     armor_weapon,
                 )?
         };
+        self.wake_hit_sleeper(lp);
         if let Some(damage) = hit.helmet_damage() {
             let hit_source = hit.source(attack);
             self.hurt_helmet(lp, &hit_source, damage);

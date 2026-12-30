@@ -419,10 +419,11 @@ impl HurtWorld for Environment<'_> {
     }
     #[inline]
     fn sleeping(&mut self, _: &mut State) -> io::Result<bool> {
-        Ok(false)
+        Ok(self.sleeping)
     }
     #[inline]
     fn stop_sleeping(&mut self, _: &mut State) -> io::Result<()> {
+        self.sleeping = false;
         Ok(())
     }
     #[inline]

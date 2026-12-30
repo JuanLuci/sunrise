@@ -210,6 +210,36 @@ fn a_shield_fully_blocks_a_hit_scaled_down_by_easy() {
     assert!(o.fully_blocked && !o.knockback);
 }
 
+/// A hit wakes a sleeper even when an effect takes all of it, but not one refused before that.
+#[test]
+#[ignore = "daily"]
+fn a_hit_wakes_a_sleeper_whatever_it_takes() {
+    let mut test_level = crate::health::TestLevel::new(0).with_items(crate::items::Items::empty());
+    let level = &mut test_level.level();
+    let root = crate::prepared_test_root::prepared_root(&[]);
+    let assets = crate::assets::Assets::load(&root).unwrap();
+    let resources = crate::motion::MotionResources::load(&root, &assets).unwrap();
+    let health = &resources.health;
+    let mut wakes = |damage: &str, amount: f32, asleep: bool, creative: bool| {
+        let mut player =
+            crate::motion::PlayerMotion::new(&resources, sunrise_core::geometry::Vec3::ZERO);
+        player.set_sleeping(asleep).unwrap();
+        player.invulnerable = creative;
+        player.status.resistance = Some(4);
+        player.status.fire_resistance = true;
+        let id = health.damage.id(damage).unwrap();
+        player
+            .hurt(level, health, health::HealthRules::default(), id, amount)
+            .unwrap();
+        player.woken_by_hit
+    };
+    assert!(wakes("minecraft:generic", 5.0, true, false));
+    assert!(!wakes("minecraft:generic", 5.0, false, false));
+    assert!(!wakes("minecraft:generic", 0.0, true, false));
+    assert!(!wakes("minecraft:in_fire", 5.0, true, false));
+    assert!(!wakes("minecraft:generic", 5.0, true, true));
+}
+
 /// #7309: on Hard a mob's 4 is scaled to 6 (`Player.hurtServer`), on
 /// Normal it stays 4, and a non-mob source is never scaled.
 #[test]
