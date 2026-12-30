@@ -37,6 +37,10 @@ impl JavaString {
     pub fn to_string_lossy(&self) -> String {
         String::from_utf16_lossy(&self.0)
     }
+    /// Whether it is `name`, which is ASCII.
+    pub fn eq_ascii(&self, name: &str) -> bool {
+        name.len() == self.0.len() && name.bytes().map(u16::from).eq(self.0.iter().copied())
+    }
     /// Encoded byte length for Java's `DataOutput.writeUTF`, including each surrogate separately.
     pub fn modified_utf8_len(&self) -> usize {
         modified_utf8::encoded_len(&self.0)
