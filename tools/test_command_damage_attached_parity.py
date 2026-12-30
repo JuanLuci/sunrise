@@ -122,12 +122,12 @@ def groups():
         data = KINDS[kind][:-1] + ',CustomName:"Bob"}'
         ops += clear("named") + run(f"named {kind}", "summon " + data, f"damage {ONE} 1") + look("named") + run("named", f"damage {ONE} 1") + look("named")
     out.append(("named", ops))
-    ops = run("comparator", "setblock 4 200 0 comparator[facing=south]", "kill @e[tag=t]", "summon " + KINDS["frame"], "data merge entity %s {ItemRotation:3b}" % ONE)
+    ops = run("diag", "execute as @e[type=item] run data get entity @s Pos", "execute as @e[type=item] run data get entity @s Item", "execute as @e[type=item] run data get entity @s Age") + run("comparator", "setblock 4 200 0 comparator[facing=south]", "kill @e[tag=t]", "summon " + KINDS["frame"], "data merge entity %s {ItemRotation:3b}" % ONE)
     for step in range(3):
         ops += [{"op": "tick", "n": 4}] + run(f"comparator {step}", "data get block 4 200 0 OutputSignal", f"damage {ONE} 1")
     out.append(("comparator", ops + run("comparator", "setblock 4 200 0 air")))
     # A knot with a pig on it: the lead goes too.
-    ops = clear("lead") + run("lead", "summon pig 8.5 200 4.5 {Tags:[led],NoAI:1b,leash:[I;7,200,2]}") + [{"op": "tick", "n": 3}]
+    ops = run("diag", "execute as @e[type=item] run data get entity @s Pos", "execute as @e[type=item] run data get entity @s Item", "execute as @e[type=item] run data get entity @s Age") + clear("lead") + run("lead", "summon pig 8.5 200 4.5 {Tags:[led],NoAI:1b,leash:[I;7,200,2]}") + [{"op": "tick", "n": 3}]
     ops += run("lead", "execute if entity @e[type=leash_knot]", "damage @e[type=leash_knot,limit=1] 1 minecraft:lava",
                "execute if entity @e[type=leash_knot]") + [{"op": "tick", "n": 3}]
     ops += run("lead", "data get entity @e[tag=led,limit=1] leash", f"execute as @e[{HERE}] run data get entity @s Item", "kill @e[tag=led]")
