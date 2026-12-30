@@ -63,7 +63,7 @@ macro_rules! motion_world {
 // distinct hurt site the next operation must already see the same hit's settlement.
 macro_rules! settle_guest_hit {
     ($lp:expr; $game:ident, $side:ident, $world:ident, $id:ident) => {
-        if $world.player.health.damage_completion.is_some() || $world.player.woken_by_hit {
+        if $world.player.health.damage_completion.is_some() {
             if let Err(collected) = $game.finish_guest_damage_before_resume($lp) {
                 return (collected, None);
             }
