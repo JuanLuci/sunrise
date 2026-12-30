@@ -63,7 +63,7 @@ macro_rules! motion_world {
 // distinct hurt site the next operation must already see the same hit's settlement.
 macro_rules! settle_guest_hit {
     ($lp:expr; $game:ident, $side:ident, $world:ident, $id:ident) => {
-        if $world.player.health.damage_completion.is_some() {
+        if $world.player.health.damage_completion.is_some() || $world.player.woken_by_hit {
             if let Err(collected) = $game.finish_guest_damage_before_resume($lp) {
                 return (collected, None);
             }
@@ -623,7 +623,10 @@ impl crate::game::ServerGame<'_> {
             // Entity.applyEffectsFromBlocks along those moves: magma, cactus,
             // lit campfires and grown sweet berry bushes hurt (#1305).
             w.player.shift_key_down = sneaking;
-            let _ = w.player.set_sleeping(sleeping);
+            // The fire above may have got the sleeper up.
+            let _ = w
+                .player
+                .set_sleeping(sleeping && lp.common.pl.sleeping.is_some());
             w.player.freeze_immune = freeze_immune;
             let mut contact = None;
             let inside_effects = loop {
@@ -1248,3 +1251,7 @@ use sunrise_gameplay_common::game::entity_sections::EntitySectionsGameExt1 as _;
 use sunrise_gameplay_common::game::native_block_sounds::NativeBlockSoundsGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_hooks::can_start_swimming::GameHooks as _;
+
+#[cfg(test)]
+#[path = "tests/sleeper_dies_tests.rs"]
+mod sleeper_dies_tests;
