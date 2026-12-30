@@ -375,7 +375,9 @@ impl crate::game::ServerGame<'_> {
         Some((key, lv.bodies.mobs.get(key)?, lv.store.base(key)?))
     }
 
-    fn selected_mob_player_conn(
+    /// The player a mob saw in its last tick, `None` for the host: the one it targets
+    /// while it targets a player, else mostly the nearest.
+    pub(in crate::game::server_side) fn selected_mob_player_conn(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         key: EntityKey,
