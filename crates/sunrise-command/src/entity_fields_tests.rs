@@ -226,3 +226,15 @@ fn a_whole_stack_stays_as_it_is_written() {
     assert_eq!(tag, parse_snbt(given).unwrap().0);
     assert_eq!(errors, Vec::<String>::new());
 }
+
+#[test]
+fn custom_data_and_frost_that_hold_nothing_are_not_kept() {
+    for (given, read) in [
+        ("{data:{},TicksFrozen:0,Air:0}", "{Air:0}"),
+        ("{TicksFrozen:-3}", "{}"),
+        ("{data:{k:1},TicksFrozen:9}", "{data:{k:1},TicksFrozen:9}"),
+    ] {
+        let read = parse_snbt(read).unwrap().0;
+        assert_eq!(settled("marker", false, given), (read, vec![]), "{given}");
+    }
+}

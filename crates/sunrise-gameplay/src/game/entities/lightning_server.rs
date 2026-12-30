@@ -725,6 +725,9 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         super::entity_io::capture_unknown_on_load(&tag, LIGHTNING_BOLT_KEYS, &mut cold);
+        if let Some(data @ Tag::Compound(_)) = tag.get("data") {
+            cold.unknown_nbt.push(("data".into(), data.clone()));
+        }
         let mut kept = Compound::new();
         if let Some(tags @ Tag::List(_)) = tag.get("Tags") {
             kept.insert("Tags".into(), tags.clone());
