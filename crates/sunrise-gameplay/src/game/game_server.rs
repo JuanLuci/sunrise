@@ -2215,14 +2215,10 @@ impl crate::game::ServerGame<'_> {
             let QueryHit::Occupant(ServerOccupant::Entity(key)) = hit else {
                 return QueryControl::Continue;
             };
-            found = lp.common.lv.bodies.mobs.get(key).is_some_and(|m| {
-                mobs::ai::is_monster(m.species())
-                    && (m.species() != mobs::Species::ZombifiedPiglin
-                        || !peaceful && {
-                            let angry = mobs::anger_left(m.extra.anger_end, game_time) > 0;
-                            mobs::neutral_anger::angry_at_player(m, universal_anger, angry)
-                        })
-            });
+            let _ = (peaceful, universal_anger, game_time);
+            let feet = lp.common.lv.store.base(key).unwrap().position();
+            found = lp.common.lv.bodies.mobs.get(key).is_some_and(|m| mobs::ai::is_monster(m.species()))
+                && (feet.x - x).abs() <= 8.0 && (feet.y - y).abs() <= 5.0 && (feet.z - z).abs() <= 8.0;
             if found {
                 QueryControl::Stop
             } else {
@@ -2335,7 +2331,7 @@ impl crate::game::ServerGame<'_> {
             problem = Some("not_possible_now");
         }
         // Creative players skip the monster check (`!this.isCreative()`).
-        if problem.is_none() && !lp.common.pl.creative && self.monster_near_bed(lp, head) {
+        if problem.is_none() && !lp.common.pl.creative && self.monster_near_bed(lp, [position.x.floor() as i32, position.y.floor() as i32, position.z.floor() as i32]) {
             problem = Some("not_safe");
         }
         // NeoForge's CanPlayerSleepEvent: a mod may clear or replace the
