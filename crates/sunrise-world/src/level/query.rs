@@ -215,13 +215,13 @@ impl<L: super::signal_access::SignalAccess + ?Sized> crate::dynamic_support::Dyn
 
 impl<L: LevelAccess + ?Sized> Sim<'_, L> {
     /// Shape queries over `getCollisionShape(level, pos)`, including the
-    /// position-dependent shapes (bamboo, speleothems, shulker boxes).
+    /// position-dependent shapes (bamboo, speleothems, shulker boxes) and moving pistons.
     pub(crate) fn shape_info_at(
         &self,
         state: BlockStateId,
         pos: BlockPos,
     ) -> super::data::ShapeInfo {
-        if let Some(shape) = self.signals().positioned_collision(pos, state) {
+        if let Some(shape) = self.signals().uncached_collision(pos, state) {
             return super::data::analyse_shape(&shape).unwrap_or_default();
         }
         if self.b.facts(state).shape >= 0 {

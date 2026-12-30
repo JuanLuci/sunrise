@@ -210,11 +210,10 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
             }
             Class::Diode => self.can_support_rigid_block(below(pos)),
             Class::Door => {
-                let below_state = self.below_state(pos);
                 if b.table.text(state, p.half) == "lower" {
-                    b.is_face_sturdy(below_state, Direction::Up)
+                    self.sturdy(below(pos), Direction::Up)
                 } else {
-                    b.is_block(below_state, block)
+                    b.is_block(self.below_state(pos), block)
                 }
             }
             Class::DoublePlant => {
@@ -281,7 +280,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
                 let (head, body) = self.growing_plant_pair(block);
                 b.is_block(attached, head)
                     || b.is_block(attached, body)
-                    || b.is_face_sturdy(attached, growth)
+                    || self.sturdy(attached_pos, growth)
             }
             Class::HangingMoss => {
                 let neighbour = self.above_state(pos);
@@ -614,10 +613,10 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
                     self.shape_info_at(ground, ground_pos).nonempty_faces
                         & (1 << Direction::Up as u8)
                         != 0
-                        || b.is_face_sturdy(ground, Direction::Up)
+                        || self.sturdy(ground_pos, Direction::Up)
                 }
                 Class::Seagrass | Class::TallSeagrass => {
-                    b.is_face_sturdy(ground, Direction::Up)
+                    self.sturdy(ground_pos, Direction::Up)
                         && !b.in_set(ground, &t.cannot_support_seagrass)
                 }
                 Class::SmallDripleaf => {
@@ -745,7 +744,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         let mut distance = 7;
         if b.is_block(below_state, b.named.scaffolding) {
             distance = b.table.int(below_state, b.props.distance);
-        } else if b.is_face_sturdy(below_state, Direction::Up) {
+        } else if self.sturdy(below_pos, Direction::Up) {
             return 0;
         }
         for direction in HORIZONTAL {
@@ -768,7 +767,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
     ) -> bool {
         let behind_pos = rel(pos, tip.opposite());
         let behind = self.state(behind_pos);
-        self.b.is_face_sturdy(behind, tip)
+        self.sturdy(behind_pos, tip)
             || (self.b.is_block(behind, block)
                 && self.b.table.dir(behind, self.b.props.vertical_direction) == Some(tip))
     }

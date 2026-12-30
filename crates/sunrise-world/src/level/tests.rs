@@ -5395,8 +5395,20 @@ fn a_moving_piston_supports_what_it_lifts_and_what_hangs_on_its_back() {
             w.set(at(2), w.id(kind, &[("facing", "up")]));
             w.set(at(1), w.id("glow_lichen", &[("up", "true")]));
             w.set(at(3), lifted);
-            let power = BlockPos::new(1, 2, 0);
-            w.set(power, w.id("redstone_block", &[]));
+            // On the back of pistons that point down.
+            let rests = [(8, "sea_pickle"), (16, "snow"), (24, "scaffolding")];
+            for (x, rest) in rests {
+                w.set(BlockPos::new(x, 2, 0), w.id(kind, &[("facing", "down")]));
+                let props: &[_] = match rest {
+                    "sea_pickle" => &[("waterlogged", "false")],
+                    _ => &[],
+                };
+                let rest = w.id(rest, props);
+                w.set(BlockPos::new(x, 3, 0), rest);
+            }
+            let power = [1, 9, 17, 25].map(|x| BlockPos::new(x, 2, 0));
+            let block = w.id("redstone_block", &[]);
+            power.map(|at| w.set(at, block));
             for _ in 0..5 {
                 w.full_tick();
             }
@@ -5406,9 +5418,14 @@ fn a_moving_piston_supports_what_it_lifts_and_what_hangs_on_its_back() {
                 here.starts_with(&format!("{name}[")),
                 "on the head of a {kind}: {here}"
             );
-            w.set(power, w.b().air());
+            let air = w.b().air();
+            power.map(|at| w.set(at, air));
             for _ in 0..5 {
                 w.full_tick();
+                for (x, rest) in rests {
+                    let here = w.name(BlockPos::new(x, 3, 0));
+                    assert!(here.starts_with(rest), "on a {kind}: {here}, not {rest}");
+                }
                 let here = w.name(at(1));
                 assert!(here.starts_with("glow_lichen["), "under a {kind}: {here}");
             }
