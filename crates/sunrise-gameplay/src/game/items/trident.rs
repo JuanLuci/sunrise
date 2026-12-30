@@ -10,6 +10,7 @@ use sunrise_core::{
     position::BlockPos,
     random::{EntityRandom, RandomSource},
 };
+use sunrise_gameplay_common::game::creatures::ProjectileHitter;
 use sunrise_gameplay_common::game::{dragon_common::SPECIAL, level_sounds_common::LevelSound};
 use sunrise_items::items::ItemStack;
 use sunrise_sim::{
@@ -813,7 +814,8 @@ impl crate::game::ServerGame<'_> {
             }
             t.in_ground_time += 1;
             if !t.no_physics {
-                let Some(live) = self.trident_block_effects(lp, key, t, pos, pos)? else {
+                let Some(live) = self.trident_block_effects(lp, key, t, owner_who, (pos, pos))?
+                else {
                     return Ok(());
                 };
                 t = live;
@@ -821,6 +823,7 @@ impl crate::game::ServerGame<'_> {
         } else if t.no_physics {
             t.fly_without_physics(&mut pos, &mut vel);
         } else {
+            t.in_ground_time = 0;
             t.turn_towards_movement(vel);
             // AbstractArrow.tick: clip blocks first, then search pickable entities up to end.
             let from = pos;
@@ -862,7 +865,8 @@ impl crate::game::ServerGame<'_> {
             // Preserve the captured contact through ProjectileImpactEvent.
             let refused_entity = if let Some((who, at)) = hit_entity {
                 pos = at;
-                let Some(live) = self.trident_block_effects(lp, key, t, from, at)? else {
+                let Some(live) = self.trident_block_effects(lp, key, t, owner_who, (from, at))?
+                else {
                     return Ok(());
                 };
                 t = live;
@@ -1191,7 +1195,9 @@ impl crate::game::ServerGame<'_> {
                 // Move to contact and apply block effects before ProjectileImpactEvent or onHitBlock.
                 let contact = clip.map_or(from.add_vector(flight), |(at, _, _)| at);
                 pos = contact;
-                let Some(live) = self.trident_block_effects(lp, key, t, from, contact)? else {
+                let Some(live) =
+                    self.trident_block_effects(lp, key, t, owner_who, (from, contact))?
+                else {
                     return Ok(());
                 };
                 t = live;
@@ -1212,14 +1218,25 @@ impl crate::game::ServerGame<'_> {
                 } else {
                     false
                 };
-                if !refused_block && let Some((at, block, _)) = clip {
-                    self.trident_breaks_block(
-                        lp,
-                        id,
-                        &t,
-                        flight.length(),
-                        [block.x, block.y, block.z],
-                    );
+                if !refused_block && let Some((at, block, face)) = clip {
+                    // The state before the block answers, so a trident whose block changed or broke lets go next tick.
+                    t.last_state = Some(lp.common.lv.world.block(block.x, block.y, block.z));
+                    let cell = [block.x, block.y, block.z];
+                    let hitter = ProjectileHitter {
+                        // A guest here is `Who::Mob` in `owner_who`.
+                        owner: if owner.is_some() {
+                            Some(Who::Player)
+                        } else {
+                            owner_who
+                        },
+                        guest: t.guest,
+                        arrow: true,
+                        kind: "minecraft:trident",
+                        position: pos,
+                    };
+                    self.projectile_block_impact(lp, &hitter, cell, at, face)?;
+                    self.trident_breaks_block(lp, id, &t, flight.length(), cell);
+                    self.target_block_hit(lp, &hitter, cell, at, face);
                     t.stick_in_block(&mut pos, &mut vel, at, flight);
                     // AbstractArrow.onHitBlock: setCritArrow(false).
                     t.critical = false;
@@ -1231,7 +1248,6 @@ impl crate::game::ServerGame<'_> {
                         owner_who,
                         [block.x, block.y, block.z],
                     );
-                    t.last_state = Some(lp.common.lv.world.block(block.x, block.y, block.z));
                     let sound = t.hit_ground_sound();
                     self.server_play_sound(&sound, [stop.x, stop.y, stop.z], 1.0, 1.0);
                     let holder = owner_who.and_then(|owner| match owner {
@@ -1326,8 +1342,8 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
         mut t: ThrownTrident,
-        from: Vec3,
-        to: Vec3,
+        owner: Option<Who>,
+        (from, to): (Vec3, Vec3),
     ) -> sunrise_game_data::Result<Option<ThrownTrident>> {
         let movement = sunrise_sim::entities::Movement {
             from,
@@ -1345,18 +1361,21 @@ impl crate::game::ServerGame<'_> {
             };
             t = live;
         }
-        let extinguished = {
+        let (extinguished, doused) = {
             let rain = self.arrow_rain(lp);
             // Block-contact hooks are already delivered by the game's inside pass.
-            let (ticks, extinguished) = crate::game::server_side::ServerAtRef {
+            let (ticks, extinguished, doused) = crate::game::server_side::ServerAtRef {
                 g: &*self,
                 lp: &*lp,
             }
             .arrow_scene(&rain)
             .apply_block_effects(from, to, t.fire_ticks, |_, _, _| {});
             t.fire_ticks = ticks;
-            extinguished
+            (extinguished, doused)
         };
+        for (pos, state) in doused {
+            self.projectile_doused_at(lp, (owner, t.guest), pos, state);
+        }
         if extinguished {
             let random = trident_random(lp, key);
             let pitch = 1.6 + (random.next_float() - random.next_float()) * 0.4;
@@ -1534,5 +1553,99 @@ mod tests {
             slots(false, true).arrow_flags(flags),
             ARROW_FLAG_NO_PHYSICS | 4
         );
+    }
+
+    /// A trident of guest 12's or nobody's hits the west face of `block` at (3, 64, 1); its key.
+    fn throw_at(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        block: &sunrise_world::chunk::BlockState,
+        owner: Option<u128>,
+    ) -> EntityKey {
+        let chunk = sunrise_level::chunk::Chunk::empty(0, 0);
+        let world = &mut lp.common.lv.world;
+        world.chunks.insert((0, 0), std::sync::Arc::new(chunk));
+        let state = game.common.pack.assets.registry.resolve(block).unwrap();
+        world.set(3, 64, 1, state).unwrap();
+        let at = Vec3::new(1.5, 64.5, 1.5);
+        let mut base = sunrise_sim::store::base::EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            mod_api::__private::entity_types::TRIDENT,
+            [0, 0, 0, id as i32],
+            at,
+            sunrise_sim::store::base::DEFAULT_MAX_AIR,
+        );
+        base.velocity = Vec3::new(4.0, 0.0, 0.0);
+        let mut trident = ThrownTrident::remote(at, 0.0, 0.0);
+        trident.set_owner_uuid(owner.map(sunrise_sim::store::base::u128_to_uuid));
+        let random =
+            sunrise_core::random::EntityRandom::own(sunrise_core::random::LegacyRandom::new(0));
+        let key = game.spawn_trident(lp, base, trident, random).unwrap();
+        game.tick_trident_body(lp, key).unwrap();
+        key
+    }
+
+    fn block(
+        game: &crate::game::ServerGame<'_>,
+        name: &str,
+        facing: Option<&str>,
+    ) -> sunrise_world::chunk::BlockState {
+        let registry = game.common.pack.assets.registry;
+        let state = registry.default_state(name).unwrap();
+        let mut state = registry.state(state).unwrap().clone();
+        if let Some(facing) = facing {
+            state.properties.insert("facing".into(), facing.into());
+        }
+        state
+    }
+
+    /// `TargetBlock` and `BellBlock` count the hit for the guest who threw the trident, not for the host.
+    #[test]
+    #[ignore = "daily"]
+    fn a_guests_trident_powers_a_target_and_rings_a_bell_for_the_guest() {
+        crate::game::native_guest_turn_tests::with_guests(|game| {
+            game.with_turn(|game, lp| {
+                for (id, name, facing, stat) in [
+                    (401, "minecraft:target", None, "minecraft:target_hit"),
+                    (402, "minecraft:bell", Some("east"), "minecraft:bell_ring"),
+                ] {
+                    let hit = block(game, name, facing);
+                    throw_at(game, lp, id, &hit, Some(12));
+                    if name == "minecraft:target" {
+                        let state = lp.common.lv.world.block(3, 64, 1);
+                        let state = game.common.pack.assets.registry.state(state).unwrap();
+                        assert_eq!(state.properties.get("power").unwrap(), "15");
+                    }
+                    let host = game.server.lan.as_ref().unwrap();
+                    let guest = game.server.players.by_conn(host, 12).unwrap();
+                    assert_eq!(guest.common.stats.get("custom", stat), 1, "{name}");
+                    assert_eq!(lp.common.pl.stats.get("custom", stat), 0, "{name}");
+                }
+            });
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn a_trident_falls_the_tick_after_it_breaks_its_block() {
+        crate::game::native_guest_turn_tests::with_guests(|game| {
+            game.with_turn(|game, lp| {
+                let flower = block(game, "minecraft:chorus_flower", None);
+                let key = throw_at(game, lp, 403, &flower, None);
+                let stuck = |lp: &crate::game::server_side::ServerTurn| {
+                    lp.common.lv.bodies.tridents.get(key).unwrap().in_ground
+                };
+                let state = lp.common.lv.world.block(3, 64, 1);
+                assert_eq!(&*game.common.res.facts().get(state).name, "minecraft:air");
+                assert!(stuck(lp));
+                game.tick_trident_body(lp, key).unwrap();
+                assert!(!stuck(lp));
+                // The tick it fell in does not count towards the next time it is stuck.
+                game.tick_trident_body(lp, key).unwrap();
+                let trident = lp.common.lv.bodies.tridents.get(key).unwrap();
+                assert_eq!(trident.in_ground_time, 0);
+            });
+        });
     }
 }

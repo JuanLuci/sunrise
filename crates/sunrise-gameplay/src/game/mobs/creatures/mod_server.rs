@@ -5917,6 +5917,7 @@ impl crate::game::ServerGame<'_> {
             && face != [0; 3]
         {
             self.projectile_block_impact(lp, &ProjectileHitter::of(p, pos), block, at, face)?;
+            self.burning_projectile_hit(lp, p, block);
             self.projectile_breaks_block(lp, shot, p, block);
         }
         lp.pl.combat.0.projectile_owner = match p.owner {
@@ -7489,6 +7490,12 @@ impl crate::game::ServerGame<'_> {
                     let _ = self.level_set(lp, [pos.x, pos.y, pos.z], lit);
                 }
             },
+            ArrowEvent::Douse {
+                pos,
+                state,
+                owner,
+                guest,
+            } => self.projectile_doused_at(lp, (owner, guest), pos, state),
             ArrowEvent::SplashEvent => {
                 self.projectile_event(lp, "minecraft:splash", None, [at.x, at.y, at.z]);
             }
@@ -9309,6 +9316,14 @@ impl crate::game::ServerGame<'_> {
         }
         for event in pending_arrow_events {
             self.server_arrow_event(lp, pos, event);
+            // The block changed before the arrow hit it: it sticks in what is left.
+            if let sunrise_sim::entities::arrows::ArrowEvent::Douse { pos, state, .. } = event
+                && let Some(arrow) = p.arrow.as_mut()
+                && arrow.in_ground
+                && arrow.last_state == Some(state)
+            {
+                arrow.last_state = Some(lp.common.lv.world.block(pos.x, pos.y, pos.z));
+            }
         }
         let wind = matches!(
             p.kind,
@@ -9718,20 +9733,24 @@ impl crate::game::ServerGame<'_> {
         });
         if rang {
             let _ = self.server_process_level_events(lp);
-            if p.owner == Some(Who::Player) {
-                self.award_custom_stat(lp, "bell_ring", 1);
-            }
+            self.as_projectile_owner(lp, p, |g, lp| g.award_custom_stat(lp, "bell_ring", 1));
         }
     }
     /// `AmethystBlock.onProjectileHit`: a projectile that strikes an amethyst
-    /// block rings `block.amethyst_block.chime` there, pitched by the level random.
+    /// block, budding or not, a bud or a cluster rings
+    /// `block.amethyst_block.chime` there, pitched by the level random.
     pub(in crate::game) fn amethyst_projectile_hit(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
     ) {
+        use sunrise_world::level::classes::Class as BlockClass;
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
-        if &*self.common.res.facts().get(state).name != "minecraft:amethyst_block" {
+        let data = self.common.res.behaviours().data(state);
+        if !data.is(BlockClass::AmethystCluster)
+            && !data.is(BlockClass::BuddingAmethyst)
+            && &*self.common.res.facts().get(state).name != "minecraft:amethyst_block"
+        {
             return;
         }
         let pitch = 0.5 + lp.common.lv.world.random.get_mut().next_float() * 1.2;
