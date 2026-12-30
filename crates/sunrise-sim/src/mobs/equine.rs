@@ -172,7 +172,7 @@ pub fn rear_offset(m: &Mob) -> [f64; 3] {
 /// `AbstractHorse.isImmobile`: no goals while it eats or rears. A mount its
 /// rider steers still takes their input (`travelRidden`).
 pub(crate) fn immobile(m: &Mob) -> bool {
-    can_rear(m.species()) && (m.extra.flag || m.extra.counter > 0) && !controlled(m)
+    is_equine(m.species()) && (m.extra.flag || m.extra.counter > 0) && !controlled(m)
 }
 /// `AbstractHorse.onElasticLeashPull`: a lead pulled taut ends the horse's
 /// grazing, and `Camel.onElasticLeashPull` stands a sitting camel up.
@@ -182,7 +182,7 @@ pub(crate) fn on_elastic_leash_pull(
     w: &MobWorld,
     events: &mut Vec<MobEvent>,
 ) {
-    if grazes(m.species()) {
+    if is_equine(m.species()) {
         m.extra.flag = false;
     }
     if super::camel::is_camel(m.species()) {
@@ -964,8 +964,32 @@ pub fn tail_tick(m: &mut Mob) {
         }
     }
 }
-/// `AbstractHorse.aiStep` and `tick`: healing, grazing, the rear and the
-/// eating/standing/mouth animations.
+/// What tells the kinds apart in `ai_step`.
+struct KindStep {
+    /// `canEatGrass`: whether it starts and stops grazing.
+    grazes: bool,
+    /// What the kind does on top of every `AbstractHorse`.
+    own: fn(&mut Mob, &EntityBase, &mut MobSyncedWork, &MobWorld, &mut Vec<MobEvent>),
+}
+fn kind_step(s: Species) -> KindStep {
+    let (grazes, own): (
+        bool,
+        fn(&mut Mob, &EntityBase, &mut MobSyncedWork, &MobWorld, &mut _),
+    ) = match s {
+        Species::Llama => (false, |_, _, _, _, _| {}),
+        Species::TraderLlama => (false, |m, _, synced, w, _| {
+            super::caravan::trader_llama_tick(m, synced, w);
+        }),
+        Species::Camel | Species::CamelHusk => (true, |m, base, _, _, events| {
+            super::camel::own_tick(m, base, events);
+        }),
+        _ => (true, |_, _, _, _, _| {}),
+    };
+    KindStep { grazes, own }
+}
+/// `AbstractHorse.aiStep` and `tick` for every kind, with AI or without:
+/// healing, grazing, following the mother, the rear and the
+/// eating/standing/mouth animations, then the kind's own step.
 pub fn ai_step(
     m: &mut Mob,
     base: &EntityBase,
@@ -973,33 +997,34 @@ pub fn ai_step(
     w: &MobWorld,
     events: &mut Vec<MobEvent>,
 ) {
-    if super::camel::is_camel(m.species()) {
-        // Camel.aiStep runs AbstractHorse.aiStep first, and its followMommy is
-        // the last thing that does.
-        follow_mommy(m, base, synced.read(), w);
-        return super::camel::ai_step(m, base, events);
-    }
-    if super::llama::is_llama(m.species()) {
-        follow_mommy(m, base, synced.read(), w);
-        return super::llama::ai_step(m, base, synced, w);
-    }
-    if synced.alive() && m.random.next_int_bound(900).unwrap_or(1) == 0 && m.death_time == 0 {
-        m.heal(base, synced, w.loop_context, &|| w.side.hit_reads(), 1.0);
-    }
-    // Grazing (canEatGrass: horses and donkeys alike).
-    if synced.alive() && m.rider.is_none() {
-        let below = w.facts.get(w.world.block(
-            base.position().x.floor() as i32,
-            (base.position().y - 0.5).floor() as i32,
-            base.position().z.floor() as i32,
-        ));
-        if !m.extra.flag
-            && m.random.next_int_bound(300).unwrap_or(1) == 0
-            && &*below.name == "minecraft:grass_block"
-        {
-            m.extra.flag = true;
-            m.extra.counter2 = 0;
+    let kind = kind_step(m.species());
+    if synced.alive() {
+        if m.random.next_int_bound(900).unwrap_or(1) == 0 && m.death_time == 0 {
+            m.heal(base, synced, w.loop_context, &|| w.side.hit_reads(), 1.0);
         }
+        if kind.grazes {
+            graze(m, base, w);
+        }
+        follow_mommy(m, base, synced.read(), w);
+    }
+    stand_tick(m);
+    animate(m);
+    (kind.own)(m, base, synced, w, events);
+}
+/// The grazing in `AbstractHorse.aiStep`: one tick in 300 on grass with
+/// nobody on its back it starts, and it eats for 51 ticks.
+fn graze(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
+    if !m.extra.flag
+        && !is_vehicle(m, base.id.get(), w.rides)
+        && m.random.next_int_bound(300).unwrap_or(1) == 0
+    {
+        let at = base.position();
+        let below = w.world.block(
+            at.x.floor() as i32,
+            at.y.floor() as i32 - 1,
+            at.z.floor() as i32,
+        );
+        m.extra.flag = &*w.facts.get(below).name == "minecraft:grass_block";
     }
     if m.extra.flag {
         m.extra.counter2 += 1;
@@ -1008,19 +1033,17 @@ pub fn ai_step(
             m.extra.flag = false;
         }
     }
-    stand_tick(m);
-    animate(m);
-    follow_mommy(m, base, synced.read(), w);
 }
 
 /// `AbstractHorse.aiStep`'s last call, `followMommy`: a bred foal that is not
 /// eating keeps a path to the nearest bred `AbstractHorse` within 16 blocks
-/// while it is more than two blocks away (`MOMMY_TARGETING`, and
+/// while it is more than two blocks away; a llama in a caravan follows that
+/// instead (`MOMMY_TARGETING`, and
 /// `this.distanceToSqr(mommy) > 4.0`). `PathNavigation.createPath(entity, 0)`
 /// installs that path and leaves the navigation's speed modifier alone, so the
 /// foal walks it at whatever speed its goals last asked for.
 pub(crate) fn follow_mommy(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
-    if !m.extra.bred || !m.is_baby() || m.extra.flag {
+    if !m.extra.bred || !m.is_baby() || m.extra.flag || super::caravan::in_caravan(m) {
         return;
     }
     let at = base.position();
@@ -1100,11 +1123,6 @@ pub fn set_flags(m: &mut Mob, flags: u8) {
     } else if m.extra.counter == 0 {
         m.extra.counter = CLIENT_STANDING;
     }
-}
-/// Whether `ai_step` above runs this species' grazing and rearing, so that
-/// the server's flags 16 and 32 mean eating and standing.
-pub fn grazes(s: Species) -> bool {
-    is_equine(s) && !super::camel::is_camel(s) && !super::llama::is_llama(s)
 }
 /// Body texture and the markings overlay.
 pub fn texture(m: &Mob) -> String {

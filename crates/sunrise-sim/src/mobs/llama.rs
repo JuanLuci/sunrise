@@ -208,15 +208,6 @@ fn spit(m: &mut Mob, who: Who, _power: f32, cx: &mut Cx) {
     ));
     m.extra.flag2 = true;
 }
-/// `AbstractHorse.aiStep` for llamas, which never graze: the slow healing.
-pub fn ai_step(m: &mut Mob, base: &EntityBase, synced: &mut MobSyncedWork, w: &MobWorld) {
-    if synced.alive() && m.random.next_int_bound(900).unwrap_or(1) == 0 && m.death_time == 0 {
-        m.heal(base, synced, w.loop_context, &|| w.side.hit_reads(), 1.0);
-    }
-    if is_trader(m) {
-        super::caravan::trader_llama_tick(m, synced, w);
-    }
-}
 /// The llama's own save fields, over the horse ones: `Variant` (the coat id),
 /// `Strength` and a trader llama's `DespawnDelay`.
 pub fn to_nbt(m: &Mob, map: &mut crate::entity_nbt::EntityTagWriter) {

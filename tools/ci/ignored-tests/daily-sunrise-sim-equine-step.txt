@@ -1,0 +1,2 @@
+sunrise-sim mobs::equine_step_tests::every_mount_heals_and_only_llamas_never_graze lib daily resources
+sunrise-sim mobs::equine_step_tests::every_mount_stands_still_while_it_eats lib daily resources
