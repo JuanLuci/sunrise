@@ -17,13 +17,12 @@ use {
     sunrise_game_data::text::Text,
     sunrise_items::firework::FireworkExplosion,
     sunrise_items::items::ItemStack,
-    sunrise_level::collisions::SceneCollisions,
+    sunrise_level::collisions::{PowderSnowSubject, SceneCollisions},
     sunrise_level::random_source,
     sunrise_sim::mobs::Damage,
     sunrise_sim::mobs::Species,
     sunrise_sim::mobs::Who,
     sunrise_sim::projectiles::Hit as ProjectileHit,
-    sunrise_sim::projectiles::ProjectileWorld,
     sunrise_sim::store::{
         base::{BaseFlags, DEFAULT_MAX_AIR, EntityBase, RemovalReason},
         classes_generated::{EntityC, FireworkRocketEntityC},
@@ -173,7 +172,7 @@ impl crate::game::ServerGame<'_> {
             let mut scene = SceneCollisions {
                 world: &lp.common.lv.world,
                 binding: self.common.collision,
-                subject: None,
+                subject: Some(PowderSnowSubject::falling(r.fall_distance)),
             };
             if let Some(flight) = r.free_flight(id, pos, vel, &mut scene, &self.common.loop_context)
             {
@@ -842,6 +841,10 @@ impl crate::game::ServerGame<'_> {
         (from, wanted, moved, restored): (Vec3, Vec3, Vec3, Vec3),
         water: bool,
     ) {
+        // A ladder or water on the way ends the fall before the ground contact reads it.
+        r.fall_distance = self
+            .common
+            .vehicle_fall_reset(&lp.common, r.fall_distance, from, moved);
         let movement = r.flight_contact(
             id,
             *pos,
@@ -849,9 +852,6 @@ impl crate::game::ServerGame<'_> {
             wanted,
             moved,
         );
-        r.fall_distance = self
-            .common
-            .vehicle_fall_reset(&lp.common, r.fall_distance, from, moved);
         if !water && moved.y < 0.0 {
             r.fall_distance -= f64::from(moved.y as f32);
         }
@@ -923,9 +923,18 @@ impl crate::game::ServerGame<'_> {
             include_guests: true,
             ..Default::default()
         };
-        let view = crate::game::server_side::ServerAtRef { g: self, lp: &*lp };
-        let live = view.live_proj_world(query, &[], id);
-        let block = live.clip(from, to);
+        let block = sunrise_gameplay_common::projectile_world::clip_projectile_blocks(
+            &lp.common.lv.world,
+            self.common.res.facts(),
+            self.common.collision,
+            (
+                sunrise_world::entity_obstruction::EntityIdentity(u64::from(id)),
+                r.fall_distance,
+            ),
+            from,
+            to,
+            Some(lp.common.lv.border.bounds()),
+        );
         let entity_end = block.map_or(to, |(at, ..)| at);
         let search_area = r
             .bounds_of(from)

@@ -1700,8 +1700,10 @@ impl crate::game::ServerGame<'_> {
                 Family::Falling => self.finish_falling_piston_move(lp, key, moved),
                 Family::Cart => {
                     let mut cart = lp.common.lv.bodies.carts.get(key)?.clone();
-                    let (distance, landing) =
-                        self.cart_move_fall(lp, &cart, (id, feet), from, moved);
+                    cart.fall_distance =
+                        self.common
+                            .vehicle_fall_reset(&lp.common, cart.fall_distance, from, moved);
+                    let (distance, landing) = Self::cart_move_fall(&cart, (id, feet), moved);
                     cart.fall_distance = distance;
                     if let Some(live) = lp.common.lv.bodies.carts.get_mut(key) {
                         live.fall_distance = distance;

@@ -427,11 +427,12 @@ impl crate::game::CommonGame<'_> {
         Some((h, f.fluid_level == 8 && !f.fluid_falling))
     }
 
-    /// `FishingHook.checkCollision` clips blocks on both sides of the connection.
+    /// `FishingHook.checkCollision` clips blocks on both sides of the connection. Only a server's
+    /// bobber counts the fall that makes powder snow solid to it.
     pub fn hook_block_hit(
         &self,
         lp: &crate::game::CommonTurn,
-        id: u32,
+        (id, fall_distance): (u32, f64),
         from: Vec3,
         to: Vec3,
     ) -> Option<sunrise_core::geometry::BlockHit> {
@@ -439,7 +440,10 @@ impl crate::game::CommonGame<'_> {
             &lp.lv.world,
             self.res.facts(),
             self.collision,
-            sunrise_world::entity_obstruction::EntityIdentity(u64::from(id)),
+            (
+                sunrise_world::entity_obstruction::EntityIdentity(u64::from(id)),
+                fall_distance,
+            ),
             from,
             to,
         )
@@ -450,14 +454,16 @@ pub(crate) fn clip_hook_block(
     world: &sunrise_level::world::World,
     facts: &sunrise_items::blocks::BlockFacts,
     collision: &sunrise_world::block_collision::BlockCollisionRegistry<'_>,
-    projectile: sunrise_world::entity_obstruction::EntityIdentity,
+    (projectile, fall_distance): (sunrise_world::entity_obstruction::EntityIdentity, f64),
     from: Vec3,
     to: Vec3,
 ) -> Option<sunrise_core::geometry::BlockHit> {
     let mut scene = sunrise_level::collisions::SceneCollisions {
         world,
         binding: collision,
-        subject: None,
+        subject: Some(sunrise_level::collisions::PowderSnowSubject::falling(
+            fall_distance,
+        )),
     };
     let context =
         sunrise_world::collision_context::CollisionContext::projectile(projectile, from.y);
@@ -1635,9 +1641,12 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 return (position, velocity, state, ground);
             }
             State::Flying => {
-                if let Some(hit) =
-                    self.hook_block_hit(&lp.common, id, position, position.add_vector(velocity))
-                {
+                if let Some(hit) = self.hook_block_hit(
+                    &lp.common,
+                    (id, 0.0),
+                    position,
+                    position.add_vector(velocity),
+                ) {
                     velocity = rebound(velocity, hit.location, position);
                 }
             }
