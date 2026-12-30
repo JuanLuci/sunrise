@@ -110,7 +110,7 @@ public final class VanillaCommandExecOracle {
         final Path output;
         final LocalSampleLogger sampleLogger = new LocalSampleLogger(4);
         final boolean tickEmbeddedPlayer = System.getProperty("sunrise.stateTranscript") != null || Boolean.getBoolean("sunrise.tickPlayer");
-        boolean ran;
+        boolean ran, settled;
         StateTranscript transcript;
 
         static Server create(Thread thread, LevelStorageSource.LevelStorageAccess access, PackRepository packs, long seed, Path script, Path output) throws Exception {
@@ -1326,6 +1326,10 @@ public final class VanillaCommandExecOracle {
                     }
                     case "sent" -> {
                         // The sounds, particles and events sent to the player since the last `sent`, as wire bytes.
+                        settled = true;
+                        if (!player.isAlive() || !((ServerLevel) player.level()).players().contains(player) || !player.connection.hasClientLoaded())
+                            throw new IllegalStateException("the player is gone: alive " + player.isAlive() + ", removed " + player.getRemovalReason()
+                                + ", loaded " + player.connection.hasClientLoaded() + ", last hurt by " + player.getLastDamageSource() + ", at " + player.position());
                         channel.runPendingTasks();
                         channel.flushOutbound();
                         JsonArray state = new JsonArray();
@@ -1543,8 +1547,6 @@ public final class VanillaCommandExecOracle {
         /** With sunrise.tickPlayer: the click must not be dropped for a client still loading or for its reach. */
         static void ready(ServerPlayer player, net.minecraft.world.entity.Entity entity) {
             if (!Boolean.getBoolean("sunrise.tickPlayer")) return;
-            if (!player.connection.hasClientLoaded())
-                new net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket().handle(player.connection);
             if (!player.connection.hasClientLoaded() || !player.isWithinEntityInteractionRange(entity.getBoundingBox(), 3.0))
                 throw new IllegalStateException("click dropped: loaded " + player.connection.hasClientLoaded() + ", reach "
                     + player.entityInteractionRange() + ", player " + player.getEyePosition() + " " + player.getRemovalReason() + ", entity " + entity.getBoundingBox());
@@ -1557,7 +1559,20 @@ public final class VanillaCommandExecOracle {
 
         @Override protected void tickConnection() {
             super.tickConnection();
-            if (tickEmbeddedPlayer && player != null) player.connection.tick();
+            if (!tickEmbeddedPlayer || player == null) return;
+            if (Boolean.getBoolean("sunrise.tickPlayer")) {
+                // Until the first `sent` the player is still where the world put it, maybe under water.
+                if (!settled) return;
+                try {
+                    // Nobody answers the keep-alives of the embedded channel.
+                    var pending = net.minecraft.server.network.ServerCommonPacketListenerImpl.class.getDeclaredField("keepAlivePending");
+                    pending.setAccessible(true);
+                    pending.setBoolean(player.connection, false);
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+            player.connection.tick();
         }
 
         void tick(boolean allowChunkIo) {
