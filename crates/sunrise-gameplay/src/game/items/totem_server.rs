@@ -91,8 +91,6 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> Result<(), Vec<MotionEvent>> {
-        // A sleeper is out of bed before the totem or the death: what they drop lies beside it.
-        self.wake_hit_sleeper(lp);
         let (Some(conn), Some(player)) = (
             self.server.players.actor_conn(),
             lp.common.pl.player.as_mut(),
