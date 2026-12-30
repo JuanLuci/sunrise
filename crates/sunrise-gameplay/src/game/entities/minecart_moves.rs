@@ -64,7 +64,9 @@ impl ServerGame<'_> {
             return true;
         };
         self.nonliving_fall_on(lp, id, at, effect);
-        let removed = if kind == CartKind::Tnt && distance >= 3.0 {
+        // Powder snow is the one block whose `fallOn` causes no fall damage at all.
+        let soft = &*self.common.res.facts().get(effect.state).name == "minecraft:powder_snow";
+        let removed = if kind == CartKind::Tnt && distance >= 3.0 && !soft {
             let speed = distance / 10.0;
             explode(self, lp, speed * speed)
         } else {

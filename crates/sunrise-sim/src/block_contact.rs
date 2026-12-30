@@ -6,7 +6,7 @@ use std::{
     sync::OnceLock,
 };
 use sunrise_core::{
-    geometry::{Aabb, Axis, Direction, SweepCursor, Vec3},
+    geometry::{Aabb, Axis, Direction, SweepCursor, Vec3, VoxelShape},
     position::BlockPos,
 };
 use sunrise_world::{
@@ -139,7 +139,7 @@ pub enum InsideShape {
 /// `AbstractCauldronBlock.SHAPE`: the cauldron's hollow shell, shared across
 /// lava, water, and powder-snow cauldrons.
 fn cauldron_shell_shape() -> &'static sunrise_core::geometry::VoxelShape {
-    use sunrise_core::geometry::{ShapeOp, VoxelShape};
+    use sunrise_core::geometry::ShapeOp;
     static SHELL: std::sync::OnceLock<VoxelShape> = std::sync::OnceLock::new();
     SHELL.get_or_init(|| {
         let cuboid = |x0, y0, z0, x1, y1, z1| {
@@ -167,7 +167,7 @@ fn cauldron_shell_shape() -> &'static sunrise_core::geometry::VoxelShape {
 }
 
 fn cauldron_filled_shape_for_top(top: f64) -> sunrise_core::geometry::VoxelShape {
-    use sunrise_core::geometry::{ShapeOp, VoxelShape};
+    use sunrise_core::geometry::ShapeOp;
     let fill = VoxelShape::from_box(Aabb::new(
         Vec3::new(2.0 / 16.0, 4.0 / 16.0, 2.0 / 16.0),
         Vec3::new(14.0 / 16.0, top / 16.0, 14.0 / 16.0),
@@ -202,6 +202,19 @@ fn layered_cauldron_filled_shape(level: u8) -> Option<&'static sunrise_core::geo
             ]
         })
         .get(idx)
+}
+
+/// What an entity that fell over 2.5 blocks can be inside of in powder snow: its 0.9
+/// high landing shape, so one resting on top is not in it.
+pub fn fallen_powder_snow_shape() -> &'static VoxelShape {
+    static SHAPE: std::sync::OnceLock<VoxelShape> = std::sync::OnceLock::new();
+    SHAPE.get_or_init(|| {
+        VoxelShape::from_box(Aabb::new(
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(1.0, f64::from(0.9_f32), 1.0),
+        ))
+        .expect("valid powder snow box")
+    })
 }
 
 /// The filled inside-collision shape of a lava or layered cauldron: its shell

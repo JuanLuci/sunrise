@@ -121,6 +121,7 @@ sunrise-client cut_layout::game::server_side::boats::below_world::tests::a_tick_
 sunrise-client cut_layout::game::server_side::boats::below_world::tests::saved_deep_end_boat_loads_then_is_discarded_and_extreme_scans_terminate lib daily resources
 sunrise-client cut_layout::game::server_side::boats::cobweb_tests::a_boat_leaving_a_cobweb_for_powder_snow_takes_the_powder_snow lib daily resources
 sunrise-client cut_layout::game::server_side::boats::cobweb_tests::a_cobweb_slows_a_boat_and_resets_its_fall lib daily resources
+sunrise-client cut_layout::game::server_side::boats::cobweb_tests::a_fallen_boat_lands_on_powder_snow lib daily resources
 sunrise-client cut_layout::game::server_side::boats::lifetime_tests::a_bound_boat_keeps_its_registration_through_ticks_until_discard lib daily resources
 sunrise-client cut_layout::game::server_side::boats::lifetime_tests::a_bound_ridden_boat_commits_the_server_leash_tick lib daily resources
 sunrise-client cut_layout::game::server_side::boats::paddle_tests::a_paddled_boat_accelerates_by_the_sine_table_at_its_turned_yaw lib daily resources
@@ -606,6 +607,7 @@ sunrise-client cut_layout::game::server_side::fishing::fishing_catch_tests::fish
 sunrise-client cut_layout::game::server_side::fishing::fishing_catch_tests::fishing_catch_noop_listener_preserves_randomness lib daily resources
 sunrise-client cut_layout::game::server_side::fishing::fishing_catch_tests::fishing_catch_replaces_rolled_stack lib daily resources
 sunrise-client cut_layout::game::server_side::fishing::fishing_medium_tests::a_client_keeps_only_the_surface_and_draws_the_bobber_floating lib daily resources
+sunrise-client cut_layout::game::server_side::fishing::fishing_medium_tests::a_fallen_bobber_lands_on_powder_snow lib daily resources
 sunrise-client cut_layout::game::server_side::fishing::fishing_medium_tests::a_mods_medium_floats_the_bobber_and_its_catch_rolls_the_checked_table lib daily child-process
 sunrise-client cut_layout::game::server_side::fishing::fishing_medium_tests::the_first_mod_in_order_to_answer_wins lib daily resources
 sunrise-client cut_layout::game::server_side::fishing::fishing_medium_tests::with_no_listener_the_bobber_falls lib daily resources

@@ -1153,8 +1153,6 @@ pub(in crate::game) fn vehicle_sound_state(
 /// The inside shapes [`BlockEffectsInside`] gives that are one full-width box in block space.
 #[derive(Clone, Copy)]
 enum Column {
-    /// `PowderSnowBlock.FALLING_COLLISION_SHAPE`.
-    FallingPowderSnow,
     /// `EndPortalBlock.SHAPE`.
     EndPortal,
     /// `TripWireBlock.AABB` (attached).
@@ -1166,10 +1164,9 @@ enum Column {
 /// The shape of a [`Column`], built once, so a walk through one allocates nothing.
 fn column_shape(column: Column) -> &'static sunrise_core::geometry::VoxelShape {
     use sunrise_core::geometry::VoxelShape;
-    static SHAPES: std::sync::OnceLock<[VoxelShape; 4]> = std::sync::OnceLock::new();
+    static SHAPES: std::sync::OnceLock<[VoxelShape; 3]> = std::sync::OnceLock::new();
     let shapes = SHAPES.get_or_init(|| {
         [
-            (0.0, f64::from(0.9_f32)),
             (6.0 / 16.0, 12.0 / 16.0),
             (1.0 / 16.0, 2.5 / 16.0),
             (0.0, 8.0 / 16.0),
@@ -1309,7 +1306,7 @@ impl<B: Fn(Vec3) -> Aabb> sunrise_sim::block_contact::InsideWalk for BlockEffect
         };
         match def.name.as_str() {
             "minecraft:powder_snow" if self.fall_distance > 2.5 => {
-                InsideShape::Fixed(column_shape(Column::FallingPowderSnow))
+                InsideShape::Fixed(sunrise_sim::block_contact::fallen_powder_snow_shape())
             }
             "minecraft:end_portal" => InsideShape::Fixed(column_shape(Column::EndPortal)),
             "minecraft:tripwire" => {

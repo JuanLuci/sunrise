@@ -317,6 +317,37 @@ fn with_no_listener_the_bobber_falls() {
     });
 }
 
+/// The cast bobber falls four blocks, stands on powder snow's 0.9 high top and then sinks into it.
+#[test]
+#[ignore = "daily"]
+fn a_fallen_bobber_lands_on_powder_snow() {
+    mod_platform::testing::with_mods(Default::default(), || {
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                caster(game, lp);
+                let snow = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:powder_snow");
+                for y in 60..=61 {
+                    lp.common.lv.world.set(5, y, 0, snow.unwrap()).unwrap();
+                }
+                cast(game, lp, 0);
+                let mut landed = Vec::new();
+                for _ in 0..40 {
+                    game.tick_entities_walk(lp, true).unwrap();
+                    if hook_mut(game, lp).ground.on_ground {
+                        landed.push(bobber_y(game, lp));
+                    }
+                }
+                assert_eq!(landed.first(), Some(&(61.0 + f64::from(0.9_f32))));
+                assert!(bobber_y(game, lp) < 61.5, "sank to {}", bobber_y(game, lp));
+            });
+        });
+    });
+}
+
 #[test]
 #[ignore = "daily"]
 fn a_mods_medium_floats_the_bobber_and_its_catch_rolls_the_checked_table() {

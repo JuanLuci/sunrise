@@ -97,10 +97,11 @@ impl ItemEntity {
             || horizontal > 1.0e-5
             || (*ticks).wrapping_add(id).is_multiple_of(4)
         {
+            let subject = Some(crate::collisions::PowderSnowSubject::falling(*fall));
             let scene = SceneCollisions {
                 world,
                 binding: collision,
-                subject: None,
+                subject,
             };
             let from = *pos;
             let wanted = *vel;
@@ -170,7 +171,7 @@ impl ItemEntity {
                         movement: (wanted, moved),
                         authoritative,
                         context: self.collision_context(id, *pos),
-                        subject: None,
+                        subject,
                     },
                     &mut self.ground,
                 );
