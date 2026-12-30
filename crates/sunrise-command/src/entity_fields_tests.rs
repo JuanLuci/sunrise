@@ -99,6 +99,18 @@ fn an_entity_keeps_the_readable_part_of_its_items() {
 
 /// The short way says yes only where the codec does, and leaves the value as it is.
 #[test]
+fn custom_data_and_frost_that_hold_nothing_are_not_kept() {
+    for (given, read) in [
+        ("{data:{},TicksFrozen:0,Air:0}", "{Air:0}"),
+        ("{TicksFrozen:-3}", "{}"),
+        ("{data:{k:1},TicksFrozen:9}", "{data:{k:1},TicksFrozen:9}"),
+    ] {
+        let read = parse_snbt(read).unwrap().0;
+        assert_eq!(settled("marker", false, given), (read, vec![]), "{given}");
+    }
+}
+
+#[test]
 fn a_plain_component_is_one_its_codec_reads_as_written() {
     let registries = Registries {
         items: vec!["minecraft:stick".into()],

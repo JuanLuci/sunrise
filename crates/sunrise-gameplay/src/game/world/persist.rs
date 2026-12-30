@@ -419,6 +419,8 @@ fn remembered_tags_raw(tag: &Tag, family_known_keys: &[&str]) -> Option<Tag> {
         "Invulnerable",
         "CustomName",
         "CustomNameVisible",
+        "TicksFrozen",
+        "data",
     ] {
         if let Some(v) = tag.get(key)
             && (key != "CustomName" || entity_nbt::valid_custom_name_tag(v))
@@ -3833,6 +3835,18 @@ mod raw_image_tests {
         let saved = with_raw(Tag::compound([("life", Tag::Short(4))]), Some(&raw));
         assert_eq!(surrogate_entry(&saved, &key), Some(&Tag::Int(42)));
         assert_eq!(saved.get("life"), Some(&Tag::Short(4)));
+    }
+
+    #[test]
+    fn a_projectile_and_an_orb_keep_the_custom_data_and_the_frost_they_were_loaded_with() {
+        let data = Tag::compound([("k", Tag::Int(1))]);
+        let whole = Tag::compound([("TicksFrozen", Tag::Int(9)), ("data", data)]);
+        for owns in [
+            entity_nbt::PROJECTILE_OWNS,
+            entity_nbt::ExperienceOrbCodec::OWNS,
+        ] {
+            assert_eq!(remembered_tags_raw(&whole, owns), Some(whole.clone()));
+        }
     }
 
     #[test]
