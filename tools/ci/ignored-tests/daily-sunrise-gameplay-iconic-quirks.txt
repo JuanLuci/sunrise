@@ -1,4 +1,5 @@
 # Iconic vanilla 26.3 regression tests for sunrise-gameplay and sunrise-world (prepared resources).
+sunrise-gameplay game::iconic_quirks_tests::a_charged_creeper_gives_one_head_and_keeps_its_charge lib daily resources
 sunrise-gameplay game::iconic_quirks_tests::a_falling_boat_lands_whole_with_its_rider_unhurt lib daily resources
 sunrise-gameplay game::iconic_quirks_tests::a_hopper_chain_pushes_before_it_pulls_and_waits_eight_ticks_in_either_order lib daily resources
 sunrise-gameplay game::iconic_quirks_tests::a_hopper_minecart_pulls_through_the_full_block_that_stops_a_hopper lib daily resources
