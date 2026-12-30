@@ -1,0 +1,13 @@
+name: ci-cparsbed5s
+on: { push: { branches: [ci-cparsbed5s] } }
+jobs:
+  all:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
+          rustup toolchain install 1.99.1 --profile minimal --component clippy
+      - run: (r=0; python3 tools/ci/check_warnings.py cargo +1.99.1 clippy --keep-going -p sunrise-client -p sunrise-game -p sunrise-mod-host --all-targets --locked --no-default-features || r=1; python3 tools/ci/check_warnings.py cargo +1.99.1 clippy --keep-going -p sunrise-client -p sunrise-game -p sunrise-mod-host --all-targets --locked --no-default-features --features sunrise-extras || r=1; python3 tools/ci/check_warnings.py cargo +1.99.1 clippy --keep-going -p sunrise-game --all-targets --locked --no-default-features --features audio || r=1; exit $r)
