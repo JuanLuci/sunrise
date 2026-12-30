@@ -1,6 +1,5 @@
 //! Content-root condition selection through the owning reload snapshot.
 use super::*;
-use sunrise_core::prepared_profile::{Manifest, Profile};
 
 /// A tag file's `key` list (`values`, `remove`); empty where it has none.
 pub(super) fn tag_list<'a>(tag: &'a J, key: &str) -> &'a [J] {
@@ -608,11 +607,8 @@ pub fn build_with_conditions(
         overlay.write("command-registries.json", &serde_json::to_vec(&doc)?)?;
     }
     // A block without its own blockstate looks like its template, so every
-    // state still has a model. Only drawing reads it: game files prepared for a
-    // server have no blockstates, and need none.
-    let server_files = !plan.blocks.is_empty()
-        && Manifest::read(base).is_ok_and(|manifest| manifest.profile() == Profile::Server);
-    for m in mods.iter().filter(|_| !server_files) {
+    // state still has a model.
+    for m in mods {
         for block in &m.content.blocks {
             let (ns, path) = block.id.split_once(':').unwrap_or((&m.id, &block.id));
             let own = format!("assets/{ns}/blockstates/{path}.json");
@@ -621,7 +617,7 @@ pub fn build_with_conditions(
             }
             let template = block.template.trim_start_matches("minecraft:");
             let vanilla = base.join(format!("assets/minecraft/blockstates/{template}.json"));
-            overlay.write(&own, &read_file(&vanilla)?)?;
+            overlay.write(&own, &fs::read(&vanilla)?)?;
         }
     }
     // Vanilla's namespace isn't a content mod's, even when a mod ships files
