@@ -51,8 +51,12 @@ pub fn register(m: &mut Mob) {
         .add(3, NearestTarget::species(&[Species::IronGolem], true));
     m.ai.mov.kind = MoveKind::Custom;
     m.ai.nav.can_float = true;
-    m.extra.vector[0] = f64::from(180.0 * m.previous_yaw / std::f32::consts::PI);
     apply_size(m, 1);
+}
+/// The direction a new cube turns to until a goal picks another: the yaw its constructor drew.
+/// That draw is in radians and is read as degrees in `[0, 360)`.
+pub(super) fn first_direction(m: &mut Mob, constructor_yaw: f32) {
+    m.extra.vector[0] = f64::from(180.0 * constructor_yaw / std::f32::consts::PI);
 }
 /// AbstractCubeMob.setSize(size, true): the max health (size^2), movement
 /// speed (0.2 + 0.1 * size, in floats) and attack damage (size) bases, a
