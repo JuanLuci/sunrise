@@ -354,3 +354,66 @@ fn data_merge_loads_resting_entities() {
         });
     });
 }
+
+#[test]
+fn zz_load_time() {
+    let root = crate::prepared_test_root::prepared_root(&[WORLDGEN_INPUTS, SERVER_INPUTS]);
+    with_game_at(root, |game| {
+        game.options.dedicated = Some(Vec::new());
+        game.with_turn(|game, lp| {
+            prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
+            game.build_registries();
+            assert!(game.as_console(lp, |g, lp| g.run_command(lp, "forceload add 0 0")));
+            game.sync_tick_chunks(lp);
+            for kind in ["cow", "item_frame", "zombie", "villager", "item"] {
+                let own = match kind {
+                    "item_frame" => "Fixed:1b,Facing:1b",
+                    "item" => r#"Item:{id:"minecraft:stone",count:1}"#,
+                    _ => "NoAI:1b",
+                };
+                let t = game
+                    .summon_with_nbt(
+                        lp,
+                        &format!("minecraft:{kind}"),
+                        [4.5, 200.0, 4.5],
+                        &format!("{{NoGravity:1b,{own}}}"),
+                    )
+                    .unwrap()
+                    .expect("it is live");
+                let (shown, saved) = shown_and_saved(game, lp, t);
+                let mut saved = saved.unwrap_or(shown);
+                if let Tag::Compound(map) = &mut saved {
+                    map.insert("id".into(), Tag::String(format!("minecraft:{kind}").as_str().into()));
+                }
+                let n = 400;
+                for round in 0..3 {
+                    let tags: Vec<Tag> = (0..n)
+                        .map(|i| {
+                            let mut tag = saved.clone();
+                            if let Tag::Compound(map) = &mut tag {
+                                map.insert("UUID".into(), Tag::IntArray(vec![round, i, kind.len() as i32, kind.as_bytes()[0] as i32]));
+                            }
+                            tag
+                        })
+                        .collect();
+                    let mut again = tags.clone();
+                    let start = std::time::Instant::now();
+                    for tag in &mut again {
+                        game.settle_entity_tree(tag, true);
+                    }
+                    let settle = start.elapsed();
+                    let same = again == tags;
+                    let start = std::time::Instant::now();
+                    for tag in tags {
+                        game.spawn_loaded_entity(lp, (0, 0), tag);
+                    }
+                    let load = start.elapsed();
+                    eprintln!("ZZLOAD panicked at {kind}: whole load {:?}, of it the fields and items {:?}, same {same}", load / n as u32, settle / n as u32);
+                }
+                assert!(game.as_console(lp, |g, lp| g.run_command(lp, "kill @e[type=!player]")));
+                game.tick_entities_walk(lp, true).unwrap();
+            }
+            panic!("zz end");
+        });
+    });
+}
