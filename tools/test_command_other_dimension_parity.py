@@ -124,7 +124,9 @@ def program(level):
 def main():
     if '--work-dir' not in sys.argv:
         sys.argv += ['--work-dir', str(driver.lab.LOCAL / 'command-other-dimension')]
-    driver.corpus_module.groups = lambda: [(f'command on an entity in {k}', program(k)) for k in LEVELS]
+    # The setup puts both players in one place and removes the mobs of the ticks before it, more of them in vanilla's driver.
+    driver.corpus_module.groups = lambda: [('setup', driver.corpus_module.group_setup()),
+                                           *((f'command on an entity in {k}', program(k)) for k in LEVELS)]
     return driver.main()
 
 
