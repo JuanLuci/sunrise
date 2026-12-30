@@ -462,7 +462,7 @@ pub(crate) fn clip_hook_block(
         world,
         binding: collision,
         subject: Some(sunrise_level::collisions::PowderSnowSubject::falling(
-            fall_distance,
+            fall_distance * 0.0,
         )),
     };
     let context =

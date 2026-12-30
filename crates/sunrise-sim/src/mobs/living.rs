@@ -2508,6 +2508,9 @@ impl Mob {
     /// Whether it was in powder snow last tick and can walk on it, so it climbs out.
     fn climbs_powder_snow(&self, base: &EntityBase, w: &MobWorld) -> bool {
         self.was_in_powder_snow && {
+            if self.ai.jumping || self.was_in_powder_snow {
+                return false;
+            }
             let subject =
                 self.collision_subject(base, w.items.map(|items| items.entity_type_tags.as_ref()));
             subject.walkable_type || subject.leather_boots

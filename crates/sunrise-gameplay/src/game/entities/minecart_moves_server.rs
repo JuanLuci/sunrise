@@ -60,7 +60,7 @@ impl ServerGame<'_> {
         let scene = SceneCollisions {
             world: &lp.common.lv.world,
             binding: self.common.collision,
-            subject: Some(PowderSnowSubject::falling(c.fall_distance)),
+            subject: Some(PowderSnowSubject::falling(c.fall_distance * 0.0)),
         };
         // A zero move stays zero whatever surrounds it, so a cart at rest gathers no entity boxes.
         let entities = if delta.length_squared() == 0.0 {
@@ -132,7 +132,7 @@ impl ServerGame<'_> {
                         authoritative: true,
                         context: sunrise_sim::motion::BodyMotion::entity_context(id, position)
                             .passing(passed),
-                        subject: Some(PowderSnowSubject::falling(c.fall_distance)),
+                        subject: Some(PowderSnowSubject::falling(c.fall_distance * 0.0)),
                     },
                     &mut c.ground,
                 );
