@@ -6,6 +6,7 @@ was not off comes on. Every scenario has its own packs, waiting in a folder besi
 """
 import json
 import sys
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,7 +74,10 @@ def named(index, name):
 def install(original):
     def installed(world, predicates, functions, jar, *rest, **kept):
         original(world, predicates, functions, jar, *rest, **kept)
-        meta = json.loads((world / 'datapacks/command-selector-fixture/pack.mcmeta').read_text(encoding='utf-8'))
+        with zipfile.ZipFile(jar) as archive:
+            version = json.loads(archive.read('version.json'))['pack_version']
+        fmt = [version['data_major'], version['data_minor']]
+        meta = {'pack': {'description': 'waiting', 'min_format': fmt, 'max_format': fmt}}
         for index, (there, steps) in enumerate(SCENARIOS.values()):
             packs = {(name, 'ok') for name in there} | {step[1:] for step in steps if step[0] == 'put'}
             for name, kind in sorted(packs):
