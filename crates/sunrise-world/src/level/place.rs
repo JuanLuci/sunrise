@@ -1169,7 +1169,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
                 let mut state = sup!()?;
                 for direction in HORIZONTAL {
                     let neighbour = self.rel_state(pos, direction);
-                    let sturdy = b.is_face_sturdy(neighbour, direction.opposite());
+                    let sturdy = self.sturdy(rel(pos, direction), direction.opposite());
                     let connect = self.fence_connects_to(
                         pos,
                         default,
@@ -1190,7 +1190,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
                     Direction::East,
                 ] {
                     let neighbour = self.rel_state(pos, direction);
-                    let sturdy = b.is_face_sturdy(neighbour, direction.opposite());
+                    let sturdy = self.sturdy(rel(pos, direction), direction.opposite());
                     state = table.set_bool(
                         state,
                         self.direction_prop(direction),
@@ -1212,7 +1212,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
                         pos,
                         default,
                         neighbour,
-                        b.is_face_sturdy(neighbour, direction.opposite()),
+                        self.sturdy(rel(pos, direction), direction.opposite()),
                         direction.opposite(),
                     )
                 });
@@ -1594,7 +1594,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
             {
                 axis_of(b.facing(attach_state)) == axis_of(facing)
             } else {
-                b.is_face_sturdy(attach_state, face)
+                self.sturdy(rel(pos, side), face)
             }
         };
         attach(clockwise(facing), counter_clockwise(facing))

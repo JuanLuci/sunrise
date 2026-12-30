@@ -235,13 +235,13 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
                     return Some(air);
                 }
                 if axis_of(dir) == axis_of(b.facing(state)) {
-                    if attachment == "double_wall" && !b.is_face_sturdy(nstate, dir) {
+                    if attachment == "double_wall" && !self.sturdy_on(rel(pos, dir), nstate, dir) {
                         let single = table.set_text(state, p.attachment, "single_wall");
                         return Some(table.set_dir(single, p.facing, dir.opposite()));
                     }
                     if attachment == "single_wall"
                         && connected.opposite() == dir
-                        && b.is_face_sturdy(nstate, b.facing(state))
+                        && self.sturdy_on(rel(pos, dir), nstate, b.facing(state))
                     {
                         return Some(table.set_text(state, p.attachment, "double_wall"));
                     }
@@ -487,7 +487,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
             Class::Fence => {
                 self.waterlogged_tick(state, pos);
                 if is_horizontal(dir) {
-                    let sturdy = b.is_face_sturdy(nstate, dir.opposite());
+                    let sturdy = self.sturdy_on(rel(pos, dir), nstate, dir.opposite());
                     table.set_bool(
                         state,
                         self.direction_prop(dir),
@@ -500,7 +500,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
             Class::IronBars => {
                 self.waterlogged_tick(state, pos);
                 if is_horizontal(dir) {
-                    let sturdy = b.is_face_sturdy(nstate, dir.opposite());
+                    let sturdy = self.sturdy_on(rel(pos, dir), nstate, dir.opposite());
                     table.set_bool(
                         state,
                         self.direction_prop(dir),
@@ -818,7 +818,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
                                     pos,
                                     state,
                                     nstate,
-                                    b.is_face_sturdy(nstate, opposite),
+                                    self.sturdy_on(rel(pos, dir), nstate, opposite),
                                     opposite,
                                 )
                             } else {

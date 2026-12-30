@@ -5374,6 +5374,50 @@ fn a_rail_riding_on_slime_stays_on_it() {
     assert!(pulled.starts_with("rail"), "pulled back: got {pulled}");
 }
 
+/// The back of a retracting piston stays a full face, so what connects to it stays connected on every tick.
+#[test]
+#[ignore = "daily"]
+fn what_connects_to_a_pistons_back_stays_connected_while_it_retracts() {
+    let mut w = world!();
+    let at = |x, z| BlockPos::new(x, 1, z);
+    let connected = [
+        ("oak_fence", "west", "true"),
+        ("iron_bars", "west", "true"),
+        ("cobblestone_wall", "west", "low"),
+        ("bell", "attachment", "double_wall"),
+    ];
+    let scenes = || (0..).step_by(4).zip(connected);
+    let (block, stone) = (w.id("redstone_block", &[]), w.id("stone", &[]));
+    for (z, (name, prop, value)) in scenes() {
+        w.set(at(0, z), w.id("sticky_piston", &[("facing", "west")]));
+        w.set(at(2, z), stone);
+        let facing: &[_] = if name == "bell" {
+            &[("facing", "west")]
+        } else {
+            &[]
+        };
+        w.set(at(1, z), w.id(name, &[facing, &[(prop, value)]].concat()));
+        w.set(at(0, z + 1), block);
+    }
+    for _ in 0..5 {
+        w.full_tick();
+    }
+    let air = w.b().air();
+    for (z, _) in scenes() {
+        assert_eq!(w.prop(at(0, z), "extended"), "true");
+        w.set(at(0, z + 1), air);
+    }
+    for tick in 0..5 {
+        w.full_tick();
+        for (z, (name, prop, value)) in scenes() {
+            assert_eq!(w.prop(at(1, z), prop), value, "{name}, tick {tick}");
+        }
+    }
+    for (z, _) in scenes() {
+        assert_eq!(w.prop(at(0, z), "extended"), "false");
+    }
+}
+
 /// The head's cell has the head's shape while the piston moves, so what the head lifts finds it below when it lands,
 /// and what hangs on the back of the base keeps the extended base there while the piston retracts.
 #[test]

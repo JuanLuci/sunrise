@@ -191,6 +191,7 @@ sunrise-world level::tests::water_falls_and_makes_sources lib daily resources
 sunrise-world level::tests::water_keeps_spreading_over_waterlogged_scaffolding lib daily resources
 sunrise-world level::tests::waterlogged_blocks_schedule_water lib daily resources
 sunrise-world level::tests::weak_power_hook_controls_indirect_signal_at_its_block lib daily resources
+sunrise-world level::tests::what_connects_to_a_pistons_back_stays_connected_while_it_retracts lib daily resources
 sunrise-world level::tests::wire_connects_only_to_the_block_that_answers_should_redstone_wire_connect_to lib daily resources
 sunrise-world level::tick::fire_tick_tests::age_fifteen_rechecks_below_at_its_top_face lib daily resources
 sunrise-world level::tick::fire_tick_tests::each_burn_roll_asks_its_target_and_notifies_before_replacement lib daily resources

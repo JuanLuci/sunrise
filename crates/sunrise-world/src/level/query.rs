@@ -267,6 +267,15 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
     pub fn sturdy(&self, pos: BlockPos, direction: Direction) -> bool {
         self.signals().sturdy(pos, direction)
     }
+    /// [`Self::sturdy`] of the neighbour state a shape update hands over.
+    pub(super) fn sturdy_on(
+        &self,
+        pos: BlockPos,
+        state: BlockStateId,
+        direction: Direction,
+    ) -> bool {
+        self.signals().sturdy_on(pos, state, direction)
+    }
     pub(crate) fn collision_face_full_at(&self, pos: BlockPos, direction: Direction) -> bool {
         self.signals().collision_face_full_at(pos, direction)
     }
@@ -444,14 +453,23 @@ impl<L: super::signal_access::SignalAccess + ?Sized> Signals<'_, L> {
         }
     }
     pub fn sturdy(&self, pos: BlockPos, direction: Direction) -> bool {
-        let state = self.state(pos);
+        self.sturdy_on(pos, self.state(pos), direction)
+    }
+    /// `state.isFaceSturdy(level, pos, direction)`: `state` with the live block entity at `pos`.
+    pub(super) fn sturdy_on(
+        &self,
+        pos: BlockPos,
+        state: BlockStateId,
+        direction: Direction,
+    ) -> bool {
         if let Some(sturdy) = self.positioned_support(pos, state, direction, SupportType::Full) {
             return sturdy;
         }
         if let Some(sturdy) = self.shulker_support(pos, state, direction, SupportType::Full) {
             return sturdy;
         }
-        self.b.is_face_sturdy(self.support_state(pos), direction)
+        self.b
+            .is_face_sturdy(self.support_state_for(pos, state), direction)
     }
     /// `Block.canSupportRigidBlock(level, below)`.
     pub(crate) fn can_support_rigid_block(&self, pos: BlockPos) -> bool {
