@@ -5917,6 +5917,7 @@ impl crate::game::ServerGame<'_> {
             && face != [0; 3]
         {
             self.projectile_block_impact(lp, &ProjectileHitter::of(p, pos), block, at, face)?;
+            self.burning_projectile_hit(lp, p, block);
             self.projectile_breaks_block(lp, shot, p, block);
         }
         lp.pl.combat.0.projectile_owner = match p.owner {
@@ -10486,6 +10487,11 @@ impl sunrise_sim::entities::arrows::OwnerLookup for crate::game::server_side::Se
                 crate::game::commands::Target::Player | crate::game::commands::Target::Guest(_)
             )
         )
+    }
+    fn owner_present(&self, id: u32) -> bool {
+        self.g
+            .resolved_projectile_owner(self.lp, Some(Who::Mob(id)), None)
+            .is_some()
     }
 }
 

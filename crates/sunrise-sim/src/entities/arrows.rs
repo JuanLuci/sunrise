@@ -60,10 +60,15 @@ pub struct ArrowScene<'a, 'r> {
 pub trait OwnerLookup {
     /// A loaded entity other than a player has this UUID.
     fn non_player_entity(&self, uuid: [i32; 4]) -> bool;
+    /// The owner with this entity id is still in the level.
+    fn owner_present(&self, id: u32) -> bool;
 }
 impl OwnerLookup for () {
     fn non_player_entity(&self, _: [i32; 4]) -> bool {
         false
+    }
+    fn owner_present(&self, _: u32) -> bool {
+        true
     }
 }
 impl ArrowScene<'_, '_> {
