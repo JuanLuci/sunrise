@@ -320,6 +320,51 @@ fn empty_mod_never_defers_breeding_xp() {
     });
 }
 
+/// `Hoglin` is an `Animal` and a monster: crimson fungus from the hand makes a grown one fall in love and a baby grow, one fungus each, and it stays from then on (`Hoglin.mobInteract`). A monster that is no animal takes none.
+#[test]
+#[ignore = "daily"]
+fn a_hoglin_takes_crimson_fungus_like_any_animal_its_food() {
+    use sunrise_gameplay_common::game::{InteractTarget, ItemStack, PlayerMotion};
+    sunrise_gameplay::game::native_entity_refs::tests::with_resident_game(|game| {
+        game.with_turn(|game, lp| {
+            let body = PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5));
+            game.hold_console_body(lp, Box::new(body));
+            lp.common.pl.selected = 0;
+            game.set_mode_id(lp, 0);
+            for (id, kind, age, love, grown, left) in [
+                (921, "minecraft:hoglin", 0, 600, 0, 2),
+                (922, "minecraft:hoglin", -24_000, 0, -21_600, 2),
+                (923, "minecraft:zoglin", 0, 0, 0, 3),
+            ] {
+                let mut mob = Mob::new(game.res.mob_types().get(kind).unwrap().clone(), 0.0);
+                mob.extra.age = age;
+                mob.persistent = false;
+                let base = EntityBase::new(
+                    mod_api::EntityId::new(id).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, id as i32],
+                    Vec3::new(2.5, 64.0, 2.5),
+                    DEFAULT_MAX_AIR,
+                );
+                let key = game.admit_new_mob(lp, base, Default::default(), mob);
+                lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:crimson_fungus", 3));
+                let target = InteractTarget {
+                    id: id as i32,
+                    location: [0.0; 3],
+                };
+                let _ = game.interact_mob(lp, Some(target)).unwrap();
+                let label = format!("{kind} of age {age}");
+                let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
+                assert_eq!(mob.extra.in_love, love, "{label}");
+                assert_eq!(mob.extra.age, grown, "{label}");
+                assert_eq!(mob.persistent, left == 2, "{label}");
+                let stack = lp.common.pl.inventory[0].as_ref().unwrap();
+                assert_eq!(stack.count, left, "{label}");
+            }
+        });
+    });
+}
+
 #[test]
 fn the_player_who_fed_either_animal_is_credited() {
     let parent = EntityKey::from_parts(1, 0);
