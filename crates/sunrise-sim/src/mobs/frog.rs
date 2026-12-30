@@ -39,8 +39,6 @@ const SCAN_RATE: i32 = 20;
 /// `FrogAi.TIME_BETWEEN_LONG_JUMPS` and the brain memory
 /// `LONG_JUMP_COOLDOWN_TICKS` (saved with the others, as `finalize` sets it).
 const TIME_BETWEEN_LONG_JUMPS: (i32, i32) = (100, 140);
-/// `GoatAi.TIME_BETWEEN_LONG_JUMPS`.
-const GOAT_TIME_BETWEEN_LONG_JUMPS: (i32, i32) = (600, 1200);
 const LONG_JUMP_COOLDOWN: &str = "long_jump_cooling_down";
 /// `FrogAi`'s `LongJumpToPreferredBlock`: `MAX_LONG_JUMP_WIDTH`,
 /// `MAX_LONG_JUMP_HEIGHT`, `MAX_JUMP_VELOCITY_MULTIPLIER` and the chance to
@@ -50,10 +48,6 @@ const JUMP_HEIGHT: i32 = 2;
 /// The goat's `MAX_JUMP_VELOCITY_MULTIPLIER` is the same number.
 const JUMP_VELOCITY_MULTIPLIER: f32 = 3.571_428_8;
 const PREFERRED_BLOCKS_CHANCE: f32 = 0.5;
-/// `GoatAi`'s `LongJumpToRandomPos`: `MAX_LONG_JUMP_WIDTH` and
-/// `MAX_LONG_JUMP_HEIGHT`.
-const GOAT_JUMP_WIDTH: i32 = 5;
-const GOAT_JUMP_HEIGHT: i32 = 5;
 /// `LongJumpToRandomPos.ALLOWED_ANGLES`, `FIND_JUMP_TRIES` and
 /// `PREPARE_JUMP_DURATION`.
 const ALLOWED_ANGLES: [i32; 4] = [65, 70, 75, 80];
@@ -714,9 +708,8 @@ impl Goal for ShootTongue {
 }
 
 /// `CountDownCooldownTicks.tick` of `LONG_JUMP_COOLDOWN_TICKS`: one less each
-/// tick, erased the tick after it reaches 0 (the core activity of a frog and
-/// a goat).
-pub(super) fn count_down_cooldown(m: &mut Mob) {
+/// tick, erased the tick after it reaches 0 (the core activity of a frog).
+fn count_down_cooldown(m: &mut Mob) {
     match jump_cooldown(m) {
         Some(t) if t > 0 => set_jump_cooldown(m, Some(t - 1)),
         Some(_) => set_jump_cooldown(m, None),
@@ -731,7 +724,7 @@ pub(crate) fn jump_cooldown(m: &Mob) -> Option<i64> {
         .find(|x| x.0 == LONG_JUMP_COOLDOWN)
         .map(|x| x.1)
 }
-pub(crate) fn set_jump_cooldown(m: &mut Mob, ticks: Option<i64>) {
+pub fn set_jump_cooldown(m: &mut Mob, ticks: Option<i64>) {
     let memories = &mut m.extra.memories;
     let at = memories.iter().position(|x| x.0 == LONG_JUMP_COOLDOWN);
     match (at, ticks) {
@@ -746,45 +739,9 @@ pub(crate) fn set_jump_cooldown(m: &mut Mob, ticks: Option<i64>) {
 /// `TIME_BETWEEN_LONG_JUMPS.sample` from the level's random, divided as the
 /// caller asks.
 fn sample_cooldown(m: &mut Mob, lr: &mut impl RandomSource, div: i32) {
-    let (lo, hi) = if m.species() == Species::Goat {
-        GOAT_TIME_BETWEEN_LONG_JUMPS
-    } else {
-        TIME_BETWEEN_LONG_JUMPS
-    };
+    let (lo, hi) = TIME_BETWEEN_LONG_JUMPS;
     let t = lr.next_int_between_inclusive(lo, hi).unwrap_or(lo) / div;
     set_jump_cooldown(m, Some(i64::from(t)));
-}
-
-/// The jump sound each activity hands to `LongJumpToRandomPos`: the frog's, or
-/// the goat's, which has a screaming one.
-fn jump_sound(m: &Mob, synced: MobSyncedRef<'_>) -> &'static str {
-    let screaming = synced
-        .species()
-        .and_then(|s| s.screaming())
-        .unwrap_or(false);
-    match (m.species(), screaming) {
-        (Species::Goat, true) => "entity.goat.screaming.long_jump",
-        (Species::Goat, false) => "entity.goat.long_jump",
-        _ => "entity.frog.long_jump",
-    }
-}
-
-/// `LivingEntity.setDiscardFriction`: the flag lives in the frog's or the
-/// goat's state.
-fn set_discard_friction(m: &mut Mob, on: bool) {
-    if m.species() == Species::Goat {
-        m.extra.goat.discard_friction = on;
-    } else {
-        m.extra.frog.discard_friction = on;
-    }
-}
-/// `Entity.setPose` to or from a long jump: a goat's box changes with it.
-fn set_jump_pose(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, id: u8) {
-    if m.species() == Species::Goat {
-        super::goat::set_pose(m, base, w, id);
-    } else {
-        set_pose(m, base, id);
-    }
 }
 
 /// `FrogAi.isAcceptableLandingSpot`: no fluid in the target, below or above
@@ -811,7 +768,7 @@ fn acceptable_landing(m: &Mob, w: &MobWorld, [x, y, z]: [i32; 3]) -> bool {
 }
 /// `LongJumpToRandomPos.defaultAcceptableLandingSpot`: a solid block below and
 /// a path type the mob walks without a malus.
-fn default_acceptable_landing(m: &Mob, w: &MobWorld, [x, y, z]: [i32; 3]) -> bool {
+pub(super) fn default_acceptable_landing(m: &Mob, w: &MobWorld, [x, y, z]: [i32; 3]) -> bool {
     w.facts.get(w.world.block(x, y - 1, z)).solid_render
         && m.malus(w.path_type_static(x, y, z)) == 0.0
 }
@@ -839,29 +796,32 @@ pub(super) struct LongJump {
     mid_jump: bool,
     in_air: Option<i32>,
 }
-impl LongJump {
-    /// `WeightedRandom.getRandomItem` with the level's random over the
-    /// candidates, removed once drawn.
-    fn draw(&mut self, lr: &mut impl RandomSource) -> Option<Candidate> {
-        let total: i32 = self.candidates.iter().map(|c| c.1).sum();
-        if total == 0 {
-            return None;
-        }
-        let mut pick = lr.next_int_bound(total).unwrap_or(0);
-        let i = self.candidates.iter().position(|c| {
-            pick -= c.1;
-            pick < 0
-        })?;
-        Some(self.candidates.remove(i))
+/// `WeightedRandom.getRandomItem` with the level's random over the
+/// candidates, removed once drawn.
+pub(super) fn draw(
+    candidates: &mut Vec<Candidate>,
+    lr: &mut impl RandomSource,
+) -> Option<Candidate> {
+    let total: i32 = candidates.iter().map(|c| c.1).sum();
+    if total == 0 {
+        return None;
     }
+    let mut pick = lr.next_int_bound(total).unwrap_or(0);
+    let i = candidates.iter().position(|c| {
+        pick -= c.1;
+        pick < 0
+    })?;
+    Some(candidates.remove(i))
+}
+impl LongJump {
     /// `LongJumpToPreferredBlock.getJumpCandidate`: while it wants them, the
     /// first drawn spot over a preferred block, else the first one passed over.
     fn candidate(&mut self, w: &MobWorld, lr: &mut impl RandomSource) -> Option<Candidate> {
         if !self.wanting_preferred {
-            return self.draw(lr);
+            return draw(&mut self.candidates, lr);
         }
         while !self.candidates.is_empty() {
-            if let Some(c) = self.draw(lr) {
+            if let Some(c) = draw(&mut self.candidates, lr) {
                 let [x, y, z] = c.0;
                 if w.has_tag("minecraft:frog_prefer_jump_to", w.block_name(x, y - 1, z)) {
                     return Some(c);
@@ -889,14 +849,7 @@ impl LongJump {
                 base.position().x.floor() as i32,
                 base.position().z.floor() as i32,
             ];
-            // GoatAi's landing spot is LongJumpToRandomPos's default; the
-            // frog's is FrogAi.isAcceptableLandingSpot.
-            let acceptable = if m.species() == Species::Goat {
-                default_acceptable_landing(m, w, target)
-            } else {
-                acceptable_landing(m, w, target)
-            };
-            if here == [target[0], target[2]] || !acceptable {
+            if here == [target[0], target[2]] || !acceptable_landing(m, w, target) {
                 continue;
             }
             let centre = Vec3::new(
@@ -918,39 +871,33 @@ impl LongJump {
             }
         }
     }
-    /// `LongJumpMidJump.stop` (a goat lands with `entity.goat.step`, a frog
-    /// with `entity.frog.step`), or the end of a search.
+    /// `LongJumpMidJump.stop`, or the end of a search.
     fn end(&mut self, m: &mut Mob, cx: &mut Cx) {
         if self.mid_jump {
             if cx.base.flags.contains(BaseFlags::ON_GROUND) {
                 // multiply(0.1F, 1.0, 0.1F): the float widened.
                 let slow = f64::from(0.1_f32);
                 cx.base.velocity = cx.base.velocity.multiply(Vec3::new(slow, 1.0, slow));
-                let landing = if m.species() == Species::Goat {
-                    "entity.goat.step"
-                } else {
-                    "entity.frog.step"
-                };
                 cx.events.push(MobEvent::bound_sound(
                     cx.base,
-                    landing,
+                    "entity.frog.step",
                     mod_api::SoundSource::Neutral,
                     2.0,
                     1.0,
                 ));
             }
-            set_jump_pose(m, cx.base, cx.w, sync::STANDING);
+            set_pose(m, cx.base, sync::STANDING);
             if let Ok(random) = cx.level.random() {
                 sample_cooldown(m, random, 1);
             }
         }
-        set_discard_friction(m, false);
+        m.extra.frog.discard_friction = false;
         *self = Self::default();
     }
 }
 /// `LongJumpToRandomPos.start`'s candidates: every block of the box but the
 /// mob's own, weighted by the squared distance, in `betweenClosed` order.
-fn candidates([x, y, z]: [i32; 3], width: i32, height: i32) -> Vec<Candidate> {
+pub(super) fn candidates([x, y, z]: [i32; 3], width: i32, height: i32) -> Vec<Candidate> {
     let mut out = Vec::new();
     for dz in -width..=width {
         for dy in -height..=height {
@@ -966,7 +913,7 @@ fn candidates([x, y, z]: [i32; 3], width: i32, height: i32) -> Vec<Candidate> {
 /// `LongJumpToRandomPos.calculateOptimalJumpVector`: the angles shuffled, the
 /// first arc that reaches the target clear of blocks. `Collections.shuffle`
 /// without a random draws from an unseeded one, not the mob's or the level's.
-fn optimal_jump_vector(
+pub(super) fn optimal_jump_vector(
     m: &Mob,
     base: &EntityBase,
     synced: MobSyncedRef<'_>,
@@ -984,6 +931,18 @@ fn optimal_jump_vector(
         .iter()
         .find_map(|&a| super::breeze::jump_vector(m, base, synced, target, max, a, Some(w)))
 }
+/// `LongJumpToRandomPos.tick`'s leap: the chosen velocity, lengthened by
+/// `getJumpBoostPower`.
+pub(super) fn boosted(m: &Mob, jump: Vec3) -> Vec3 {
+    let len = jump.length();
+    let boost = m
+        .extra
+        .effects
+        .iter()
+        .find(|e| e.id == "minecraft:jump_boost")
+        .map_or(0.0, |e| f64::from(0.1_f32 * (e.amplifier + 1) as f32));
+    jump.scale((len + boost) / len)
+}
 impl Goal for LongJump {
     goal_clone!();
     #[inline]
@@ -1000,21 +959,15 @@ impl Goal for LongJump {
     }
     #[inline]
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        // The activity: no cooldown, and for a frog out of water (a frog in
-        // water is in its swim activity; a goat has none, so its check below
-        // sets the cooldown instead). FrogAi.initJumpActivity also wants
+        // The activity: no cooldown, and out of water (a frog in water is in
+        // its swim activity). FrogAi.initJumpActivity also wants
         // TEMPTING_PLAYER and BREED_TARGET absent, and the LAY_SPAWN activity
         // (IS_PREGNANT) goes before LONG_JUMP. The tempting player and the
         // breed target are not gated: Tempt and Breed hold MOVE at a better priority.
         if jump_cooldown(m).is_some()
-            || m.species() == Species::Frog && is_pregnant(m)
-            || m.species() != Species::Goat && cx.base.flags.contains(BaseFlags::IN_WATER)
+            || is_pregnant(m)
+            || cx.base.flags.contains(BaseFlags::IN_WATER)
         {
-            return false;
-        }
-        // GoatAi.initLongJumpActivity's other memories, and the activity
-        // order of GoatAi.updateActivity.
-        if m.species() == Species::Goat && !super::goat::long_jump_activity(m, cx.base, cx.w) {
             return false;
         }
         // checkExtraStartConditions: on the ground, not in water or lava or
@@ -1041,40 +994,31 @@ impl Goal for LongJump {
             cx.base.position().y.floor() as i32,
             cx.base.position().z.floor() as i32,
         );
-        let (width, height) = if m.species() == Species::Goat {
-            (GOAT_JUMP_WIDTH, GOAT_JUMP_HEIGHT)
-        } else {
-            (JUMP_WIDTH, JUMP_HEIGHT)
-        };
         *self = Self {
-            candidates: candidates([x, y, z], width, height),
+            candidates: candidates([x, y, z], JUMP_WIDTH, JUMP_HEIGHT),
             tries: FIND_JUMP_TRIES,
             initial: Some(cx.base.position()),
             ..Self::default()
         };
-        // LongJumpToPreferredBlock.start: the frog's; a goat's activity is a
-        // plain LongJumpToRandomPos, which draws nothing from the mob's random.
-        if m.species() != Species::Goat {
-            self.wanting_preferred = m.random.next_float() < PREFERRED_BLOCKS_CHANCE;
-        }
+        // LongJumpToPreferredBlock.start.
+        self.wanting_preferred = m.random.next_float() < PREFERRED_BLOCKS_CHANCE;
     }
     #[inline]
     fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
         if self.mid_jump {
             // LongJumpMidJump starts the tick after the leap and runs until
-            // the mob is on the ground again, for 100 ticks at most; water
-            // switches a frog's brain to the swim activity, which stops it
-            // too (a goat has none).
+            // the frog is on the ground again, for 100 ticks at most; water
+            // switches its brain to the swim activity, which stops it too.
             match self.in_air {
                 None => {
                     self.in_air = Some(0);
-                    set_discard_friction(m, true);
-                    set_jump_pose(m, cx.base, cx.w, sync::LONG_JUMPING);
+                    m.extra.frog.discard_friction = true;
+                    set_pose(m, cx.base, sync::LONG_JUMPING);
                 }
                 Some(t) => self.in_air = Some(t + 1),
             }
             return !cx.base.flags.contains(BaseFlags::ON_GROUND)
-                && (m.species() == Species::Goat || !cx.base.flags.contains(BaseFlags::IN_WATER))
+                && !cx.base.flags.contains(BaseFlags::IN_WATER)
                 && self.in_air.is_some_and(|t| t <= MID_JUMP_DURATION);
         }
         let valid = self.initial == Some(cx.base.position())
@@ -1110,20 +1054,13 @@ impl Goal for LongJump {
         // The leap: the body's facing, no friction, the arc's velocity
         // lengthened by jump boost.
         cx.base.yaw = m.body_yaw;
-        set_discard_friction(m, true);
-        let len = jump.length();
-        let boost = m
-            .extra
-            .effects
-            .iter()
-            .find(|e| e.id == "minecraft:jump_boost")
-            .map_or(0.0, |e| f64::from(0.1_f32 * (e.amplifier + 1) as f32));
-        cx.base.velocity = jump.scale((len + boost) / len);
+        m.extra.frog.discard_friction = true;
+        cx.base.velocity = boosted(m, jump);
         self.mid_jump = true;
         // level.playSound(null, body, getJumpSound(body), NEUTRAL, 1, 1).
         let sound = MobEvent::bound_sound(
             cx.base,
-            jump_sound(m, cx.synced.read()),
+            "entity.frog.long_jump",
             SoundSource::Neutral,
             1.0,
             1.0,
