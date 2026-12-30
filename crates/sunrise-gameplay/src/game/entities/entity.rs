@@ -947,23 +947,11 @@ impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
             // PowderSnowBlock.entityInside: the `mob_griefing` rule (a projectile
             // is no player) and the projectile's `mayInteract`.
             Action::PowderSnowMelt([x, y, z]) => {
-                if self.shot.burning()
-                    && self.game.can_entity_grief(&*self.lp, None)
-                    && self.game.projectile_may_interact(
-                        &*self.lp,
-                        self.shot,
-                        BlockPos::new(x, y, z),
-                    )
-                    && let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim().id())
-                {
-                    self.game.level_destroy_block(
+                if self.shot.burning() {
+                    self.game.projectile_melts_powder_snow(
                         &mut *self.lp,
-                        level,
-                        [x, y, z],
-                        false,
-                        None,
-                        None,
-                        false,
+                        (self.shot.owner, self.shot.guest),
+                        BlockPos::new(x, y, z),
                     );
                 }
             }
@@ -2313,6 +2301,38 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
+    /// A burning projectile put out inside `pos`, met as `state`: a filled
+    /// cauldron loses a level, powder snow melts.
+    pub(in crate::game) fn projectile_doused_at(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        owner: (Option<sunrise_sim::mobs::Who>, Option<u32>),
+        pos: BlockPos,
+        state: sunrise_world::registry::BlockStateId,
+    ) {
+        if &*self.common.res.facts().get(state).name == "minecraft:powder_snow" {
+            self.projectile_melts_powder_snow(lp, owner, pos);
+        } else if self.projectile_owner_may_interact(lp, owner, pos) {
+            self.cauldron_extinguish_at(lp, pos, state);
+        }
+    }
+
+    /// Powder snow a burning projectile goes out in melts under `mob_griefing`
+    /// (a projectile is no player) and the projectile's `mayInteract`.
+    fn projectile_melts_powder_snow(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        owner: (Option<sunrise_sim::mobs::Who>, Option<u32>),
+        pos: BlockPos,
+    ) {
+        if self.can_entity_grief(lp, None)
+            && self.projectile_owner_may_interact(lp, owner, pos)
+            && let Some(level) = self.level(lp, lp.common.lv.dim().id())
+        {
+            self.level_destroy_block(lp, level, [pos.x, pos.y, pos.z], false, None, None, false);
+        }
+    }
+
     /// `Projectile.mayInteract` as NeoForge has it: a player owner's
     /// `ServerPlayer.mayInteract` (inside the world border, not under spawn
     /// protection), yes with no owner (or one that is gone), else
@@ -2323,9 +2343,18 @@ impl crate::game::ServerGame<'_> {
         shot: &Projectile,
         pos: BlockPos,
     ) -> bool {
-        let guest = match self.resolved_projectile_owner(lp, shot.owner, shot.guest) {
+        self.projectile_owner_may_interact(lp, (shot.owner, shot.guest), pos)
+    }
+
+    fn projectile_owner_may_interact(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        (owner, shot_guest): (Option<sunrise_sim::mobs::Who>, Option<u32>),
+        pos: BlockPos,
+    ) -> bool {
+        let guest = match self.resolved_projectile_owner(lp, owner, shot_guest) {
             None => return true,
-            Some(sunrise_sim::mobs::Who::Player) => shot.guest,
+            Some(sunrise_sim::mobs::Who::Player) => shot_guest,
             Some(sunrise_sim::mobs::Who::Mob(id)) => match self.lan_guest_conn_by_id(id) {
                 Some(conn) => Some(conn),
                 None => return self.can_entity_grief(lp, Some(id)),
