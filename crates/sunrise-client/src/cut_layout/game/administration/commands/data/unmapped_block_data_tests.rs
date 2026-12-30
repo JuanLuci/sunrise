@@ -37,10 +37,7 @@ fn a_comparator_and_a_pot_keep_components_and_clones_of_them_too() {
         ));
         assert!(game.run_command(lp, "clone 4 200 4 4 200 4 6 200 4"));
         let clone = game.data_of(lp, &DataRef::Block([6, 200, 4])).unwrap();
-        assert_eq!(
-            clone.get("item").and_then(|item| item.get("count")),
-            Some(&Tag::Int(3))
-        );
+        assert_eq!(clone.get("item").and_then(|item| item.get("count")), Some(&Tag::Int(3)));
         assert!(clone.get("sherds").is_some());
     });
 }
