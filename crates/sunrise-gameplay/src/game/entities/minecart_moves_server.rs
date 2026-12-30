@@ -2,11 +2,10 @@ use super::minecarts::Minecart;
 use crate::game::ServerGame;
 use sunrise_core::{geometry::Vec3, position::BlockPos};
 use sunrise_gameplay_common::game::collision_source::Mover;
-use sunrise_level::collisions::SceneCollisions;
+use sunrise_level::collisions::{PowderSnowSubject, SceneCollisions};
 use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::store::move_gate::{MoveGate as StoreMoveGate, MoveOutcome};
 use sunrise_sim::store::occupant::ServerOccupant;
-use sunrise_world::collision_context::CollisionContext;
 
 #[cfg(test)]
 #[path = "minecart_slope_collision_tests.rs"]
@@ -61,7 +60,7 @@ impl ServerGame<'_> {
         let scene = SceneCollisions {
             world: &lp.common.lv.world,
             binding: self.common.collision,
-            subject: None,
+            subject: Some(PowderSnowSubject::falling(c.fall_distance)),
         };
         // A zero move stays zero whatever surrounds it, so a cart at rest gathers no entity boxes.
         let entities = if delta.length_squared() == 0.0 {
@@ -83,7 +82,7 @@ impl ServerGame<'_> {
             delta,
             0.0,
             c.ground.on_ground,
-            CollisionContext::position(bounds.min_position().y)
+            sunrise_sim::motion::BodyMotion::entity_context(id, position)
                 .passing(self.blocks_cart_passes(lp, id, position)),
         ) {
             let from = position;
@@ -112,6 +111,10 @@ impl ServerGame<'_> {
                 }
             }
             let passed = self.blocks_cart_passes(lp, id, position);
+            // A ladder or water on the way ends the fall before the ground contact reads it.
+            c.fall_distance =
+                self.common
+                    .vehicle_fall_reset(&lp.common, c.fall_distance, from, moved);
             let side = game_side!(lp; self);
             let motion = sunrise_sim::motion::BodyMotion {
                 world: &lp.common.lv.world,
@@ -129,13 +132,13 @@ impl ServerGame<'_> {
                         authoritative: true,
                         context: sunrise_sim::motion::BodyMotion::entity_context(id, position)
                             .passing(passed),
-                        subject: None,
+                        subject: Some(PowderSnowSubject::falling(c.fall_distance)),
                     },
                     &mut c.ground,
                 );
             }
             let effect = motion.legacy_contact(position, &c.ground);
-            let (fall_distance, landing) = self.cart_move_fall(lp, c, (id, position), from, moved);
+            let (fall_distance, landing) = self.cart_move_fall(lp, c, (id, position), moved);
             c.fall_distance = fall_distance;
             if landing.is_some()
                 && (!self.finish_cart_landing(lp, landing, effect, |game, lp, power| {

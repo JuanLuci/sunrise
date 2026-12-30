@@ -20,12 +20,9 @@ impl ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         c: &Minecart,
         (id, at): (u32, Vec3),
-        from: Vec3,
         moved: Vec3,
     ) -> (f64, Option<CartLanding>) {
-        let mut distance = self
-            .common
-            .vehicle_fall_reset(&lp.common, c.fall_distance, from, moved);
+        let mut distance = c.fall_distance;
         if moved.y < 0.0 && !c.in_water {
             distance -= f64::from(moved.y as f32);
         }
@@ -64,7 +61,9 @@ impl ServerGame<'_> {
             return true;
         };
         self.nonliving_fall_on(lp, id, at, effect);
-        let removed = if kind == CartKind::Tnt && distance >= 3.0 {
+        // Powder snow is the one block whose `fallOn` causes no fall damage at all.
+        let soft = &*self.common.res.facts().get(effect.state).name == "minecraft:powder_snow";
+        let removed = if kind == CartKind::Tnt && distance >= 3.0 && !soft {
             let speed = distance / 10.0;
             explode(self, lp, speed * speed)
         } else {

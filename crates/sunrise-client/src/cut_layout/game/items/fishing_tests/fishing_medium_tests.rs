@@ -223,19 +223,34 @@ fn cast(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     ticks: usize,
 ) -> u32 {
+    let id = cast_from(game, lp, Vec3::new(5.5, 66.0, 0.5), Vec3::ZERO, 0.0);
+    for _ in 0..ticks {
+        game.tick_entities_walk(lp, true).unwrap();
+    }
+    id
+}
+/// A bobber in flight at `at`: its id.
+fn cast_from(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    at: Vec3,
+    velocity: Vec3,
+    fall_distance: f64,
+) -> u32 {
     discard_hook(game, lp);
     let id = game.take_entity_id();
-    let at = Vec3::new(5.5, 66.0, 0.5);
     let mut bobber = Hook::remote(at);
+    bobber.fall_distance = fall_distance;
     bobber.owner_ref = game.own_profile_uuid(lp).map(EntityOwner::new);
     let kind = mod_api::__private::entity_types::FISHING_BOBBER;
-    let base = EntityBase::new(
+    let mut base = EntityBase::new(
         mod_api::EntityId::new(id).unwrap(),
         kind,
         [0, 0, 0, id as i32],
         at,
         DEFAULT_MAX_AIR,
     );
+    base.velocity = velocity;
     admit_loaded_body(
         game,
         lp,
@@ -250,9 +265,6 @@ fn cast(
         },
     )
     .expect("the bobber is admitted");
-    for _ in 0..ticks {
-        game.tick_entities_walk(lp, true).unwrap();
-    }
     id
 }
 /// Catch with the bobber `times` times.
@@ -312,6 +324,97 @@ fn with_no_listener_the_bobber_falls() {
                 cast(game, lp, 40);
                 assert!(bobber_y(game, lp) < 58.0, "fell to {}", bobber_y(game, lp));
                 assert_eq!(status(game, lp)["state"], "Flying");
+            });
+        });
+    });
+}
+
+/// The last ticks of an oblique cast onto powder snow, as vanilla 26.3 answered `/data get` in game (moved by
+/// whole blocks): the flight's ray meets the 0.9 high top, so the bobber brakes before it touches.
+#[test]
+#[ignore = "daily"]
+fn an_oblique_cast_brakes_over_powder_snow_as_vanillas() {
+    mod_platform::testing::with_mods(Default::default(), || {
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                caster(game, lp);
+                let snow = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:powder_snow")
+                    .unwrap();
+                for y in 60..=61 {
+                    lp.common.lv.world.set(5, y, 0, snow).unwrap();
+                }
+                let at = |y: f64, z: f64| Vec3::new(5.5, y - 138.0, z - 17.5);
+                cast_from(
+                    game,
+                    lp,
+                    at(200.5010880070789, 17.96205415297504),
+                    Vec3::new(0.0, -0.3304870147038522, 0.04623978271901144),
+                    10.118911957368255,
+                );
+                for (tick, (y, z, on_ground)) in [
+                    (200.14060099304558, 18.008293935694052, false),
+                    (200.05223785678666, 18.015780193632235, false),
+                    (199.94094377209902, 18.022667550935363, false),
+                    (199.9092641713944, 18.02277149190249, false),
+                    (199.89999997615814, 18.022771773497393, true),
+                    (199.89999997615814, 18.022771773497393, false),
+                    (199.85499997716397, 18.022771773497393, false),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    game.tick_entities_walk(lp, true).unwrap();
+                    let key = own_hook(game, lp).expect("the bobber stays out");
+                    let off = lp
+                        .common
+                        .lv
+                        .store
+                        .base(key)
+                        .unwrap()
+                        .position()
+                        .distance_squared(at(y, z));
+                    assert!(off < 1.0e-20, "tick {tick}: off by {}", off.sqrt());
+                    assert_eq!(
+                        hook_mut(game, lp).ground.on_ground,
+                        on_ground,
+                        "tick {tick}"
+                    );
+                }
+            });
+        });
+    });
+}
+
+/// The cast bobber falls four blocks, stands on powder snow's 0.9 high top and then sinks into it.
+#[test]
+#[ignore = "daily"]
+fn a_fallen_bobber_lands_on_powder_snow() {
+    mod_platform::testing::with_mods(Default::default(), || {
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                caster(game, lp);
+                let snow = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:powder_snow");
+                for y in 60..=61 {
+                    lp.common.lv.world.set(5, y, 0, snow.unwrap()).unwrap();
+                }
+                cast(game, lp, 0);
+                let mut landed = Vec::new();
+                for _ in 0..40 {
+                    game.tick_entities_walk(lp, true).unwrap();
+                    if hook_mut(game, lp).ground.on_ground {
+                        landed.push(bobber_y(game, lp));
+                    }
+                }
+                assert_eq!(landed.first(), Some(&(61.0 + f64::from(0.9_f32))));
+                assert!(bobber_y(game, lp) < 61.5, "sank to {}", bobber_y(game, lp));
             });
         });
     });

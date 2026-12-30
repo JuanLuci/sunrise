@@ -79,6 +79,60 @@ fn a_furnace_cart_is_capped_at_half_the_rule_speed_under_the_new_physics() {
     });
 }
 
+/// A cart that fell more than 2.5 blocks lands on powder snow's 0.9 high top, under `minecart_improvements` too.
+#[test]
+#[ignore = "daily"]
+fn a_fallen_cart_lands_on_powder_snow_under_both_physics() {
+    sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
+        game.with_turn(|game, lp| {
+            lp.common.lv.world.chunks.insert(
+                (0, 0),
+                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+            );
+            let snow = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:powder_snow")
+                .unwrap();
+            for x in 7..10 {
+                for z in 7..10 {
+                    lp.common.lv.world.set(x, 64, z, snow).unwrap();
+                }
+            }
+            for (id, improved) in [(1, false), (2, true)] {
+                if improved {
+                    let mut features = game.level.enabled_features.to_vec();
+                    features.push("minecraft:minecart_improvements".into());
+                    game.level.enabled_features = features.into();
+                    game.ui.rules = sunrise_game_data::gamerules::GameRules::with_features(
+                        &game.level.enabled_features,
+                    );
+                }
+                let at = Vec3::new(8.5, 70.0, 8.5);
+                let key = game.admit_new_cart(
+                    lp,
+                    base_at(id, cart_key(CartKind::Rideable), at, Vec3::ZERO),
+                    ColdBase::new(),
+                    Minecart::new(CartKind::Rideable, at),
+                );
+                let mut cart = lp.common.lv.bodies.carts.get(key).unwrap().clone();
+                let landed = (0..60).find_map(|_| {
+                    game.tick_cart(lp, key, &mut cart, [0.0; 2], &mut CartIndex::default());
+                    cart.ground
+                        .on_ground
+                        .then(|| lp.common.lv.store.base(key).unwrap().position().y)
+                });
+                assert_eq!(
+                    landed,
+                    Some(64.0 + f64::from(0.9_f32)),
+                    "improved={improved}"
+                );
+            }
+        });
+    });
+}
+
 /// The cart index hands a moved cart every cart a scan finds in its box,
 /// as the carts move one by one, after one is gone, and after a command
 /// (which forgets the index) put another cart in a slot.

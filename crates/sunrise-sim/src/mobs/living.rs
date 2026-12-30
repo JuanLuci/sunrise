@@ -2505,6 +2505,15 @@ impl Mob {
         )
     }
 
+    /// Whether it was in powder snow last tick and can walk on it, so it climbs out.
+    fn climbs_powder_snow(&self, base: &EntityBase, w: &MobWorld) -> bool {
+        self.was_in_powder_snow && {
+            let subject =
+                self.collision_subject(base, w.items.map(|items| items.entity_type_tags.as_ref()));
+            subject.walkable_type || subject.leather_boots
+        }
+    }
+
     fn finish_air_travel(
         &mut self,
         base: &mut EntityBase,
@@ -2514,7 +2523,7 @@ impl Mob {
     ) {
         let mut movement = base.velocity;
         if (self.ground.horizontal_collision || self.ai.jumping)
-            && self.on_climbable(base, synced, w)
+            && (self.on_climbable(base, synced, w) || self.climbs_powder_snow(base, w))
         {
             movement.y = 0.2;
         }

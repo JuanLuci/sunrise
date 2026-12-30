@@ -628,7 +628,7 @@ mod tests {
                         self.world,
                         self.facts,
                         self.collision,
-                        self.projectile,
+                        (self.projectile, 0.0),
                         from,
                         to,
                         None,
@@ -678,7 +678,7 @@ mod tests {
                 &world,
                 &facts,
                 &binding,
-                EntityIdentity(44),
+                (EntityIdentity(44), 0.0),
                 Vec3::new(0.2, 64.5, 1.5),
                 Vec3::new(1.7, 64.5, 1.5),
             );

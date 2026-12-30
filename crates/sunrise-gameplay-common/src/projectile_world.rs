@@ -5,7 +5,7 @@ use sunrise_core::{
     position::BlockPos,
 };
 use sunrise_game_data::who::Who;
-use sunrise_level::collisions::SceneCollisions;
+use sunrise_level::collisions::{PowderSnowSubject, SceneCollisions};
 use sunrise_sim::{
     mobs::MobWorld,
     projectiles::{ProjectileWorld, clip_including_border},
@@ -23,11 +23,12 @@ pub struct ProjWorld<'a, 'w> {
 }
 
 /// Clips a projectile's flight segment against block collision shapes (and optional world border) using `CollisionContext::projectile`.
+/// Powder snow is solid to it after a `fall_distance` over 2.5.
 pub fn clip_projectile_blocks(
     world: &sunrise_level::world::World,
     facts: &sunrise_items::blocks::BlockFacts,
     collision: &sunrise_world::block_collision::BlockCollisionRegistry<'_>,
-    projectile: EntityIdentity,
+    (projectile, fall_distance): (EntityIdentity, f64),
     from: Vec3,
     to: Vec3,
     border: Option<[f64; 4]>,
@@ -35,7 +36,7 @@ pub fn clip_projectile_blocks(
     let mut scene = SceneCollisions {
         world,
         binding: collision,
-        subject: None,
+        subject: Some(PowderSnowSubject::falling(fall_distance)),
     };
     let context =
         sunrise_world::collision_context::CollisionContext::projectile(projectile, from.y);
@@ -74,7 +75,7 @@ impl ProjectileWorld for ProjWorld<'_, '_> {
             self.w.world,
             self.w.facts,
             self.w.collision,
-            self.projectile,
+            (self.projectile, 0.0),
             from,
             to,
             self.border,

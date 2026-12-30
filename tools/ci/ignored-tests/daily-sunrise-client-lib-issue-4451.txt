@@ -88,6 +88,7 @@ sunrise-sim mobs::monster_brain::target_hook_tests::start_attacking_brain_honors
 sunrise-sim mobs::nautilus::cooldown_memory_tests::actual_mob_ticks_retain_noai_lifetime_and_apply_active_memory_boundaries lib daily resources
 sunrise-sim mobs::nav::tests::surface_search_from_above_keeps_the_top_nonsolid_block lib daily resources
 sunrise-sim mobs::nav::tests::surface_search_uses_the_world_build_range lib daily resources
+sunrise-sim mobs::powder_snow_move_tests::powder_snow_move_climbs_a_wall lib daily resources
 sunrise-sim mobs::powder_snow_move_tests::powder_snow_move_landing lib daily resources
 sunrise-sim mobs::powder_snow_move_tests::powder_snow_move_main_hand_scaffolding lib daily resources
 sunrise-sim mobs::powder_snow_move_tests::powder_snow_move_standing_and_sinking lib daily resources

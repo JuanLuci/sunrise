@@ -4,6 +4,11 @@ use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
 
 fn fixture(block: &str, f: impl FnOnce(&super::MobWorld<'_>, &MobTypes)) {
+    fixture_with(block, "minecraft:air", f);
+}
+
+/// `block` with a two high wall of `wall` east of it.
+fn fixture_with(block: &str, wall: &str, f: impl FnOnce(&super::MobWorld<'_>, &MobTypes)) {
     assert!(
         with_built_test_world(
             &[],
@@ -24,6 +29,11 @@ fn fixture(block: &str, f: impl FnOnce(&super::MobWorld<'_>, &MobTypes)) {
                 world
                     .set(0, 64, 0, registry.default_state(block).unwrap())
                     .unwrap();
+                for y in 64..66 {
+                    world
+                        .set(1, y, 0, registry.default_state(wall).unwrap())
+                        .unwrap();
+                }
             },
             |w, types| f(w, types)
         ),
@@ -81,6 +91,49 @@ fn powder_snow_move_standing_and_sinking() {
                     mob.base.position().y
                 );
             }
+        }
+    });
+}
+
+/// A mob that walks on powder snow climbs out of it against a wall.
+#[test]
+#[ignore = "daily"]
+fn powder_snow_move_climbs_a_wall() {
+    fixture_with("minecraft:powder_snow", "minecraft:stone", |w, types| {
+        for (id, boots, was_inside, climbs) in [
+            ("minecraft:zombie", true, true, true),
+            ("minecraft:endermite", false, true, true),
+            ("minecraft:zombie", false, true, false),
+            ("minecraft:zombie", true, false, false),
+        ] {
+            let mut mob = mob(types, id, 64.0);
+            if boots {
+                mob.extra.set_slot_stack(
+                    sunrise_items::equipment::FEET,
+                    Some(crate::items::ItemStack::new("minecraft:leather_boots", 1)),
+                );
+            }
+            mob.mob.was_in_powder_snow = was_inside;
+            mob.base.velocity = Vec3::new(0.6, 0.0, 0.0);
+            let mut test_level = crate::health::TestLevel::new(42);
+            mob.mob.travel(
+                &mut mob.base,
+                &mut mob.synced,
+                w,
+                &mut test_level.level(),
+                Vec3::ZERO,
+                &mut Vec::new(),
+            );
+            let case = format!("{id}, boots={boots}, was inside={was_inside}");
+            assert!(mob.mob.ground.horizontal_collision, "{case}");
+            // (0.2 - gravity) * drag, or gravity alone.
+            let rise = if climbs { 0.2 } else { 0.0 };
+            let expected = (rise - 0.08) * 0.98;
+            assert!(
+                (mob.base.velocity.y - expected).abs() < 1.0e-6,
+                "{case}: {}",
+                mob.base.velocity.y
+            );
         }
     });
 }
