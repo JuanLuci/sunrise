@@ -10,6 +10,8 @@ use sunrise_world::registry::BlockStateId;
 
 /// `DropChances.DEFAULT_EQUIPMENT_DROP_CHANCE`.
 pub const DEFAULT_DROP_CHANCE: f32 = 0.085;
+/// `DropChances.PRESERVE_ITEM_DROP_CHANCE`, what `withGuaranteedDrop` records.
+pub const PRESERVE_DROP_CHANCE: f32 = 2.0;
 /// `EquipmentSlot.VALUES`.
 pub const SLOTS: [&str; 8] = [
     "mainhand", "offhand", "feet", "legs", "chest", "head", "body", "saddle",

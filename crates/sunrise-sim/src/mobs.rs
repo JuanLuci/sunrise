@@ -5914,6 +5914,12 @@ impl Mob {
             .equipment
             .set(sunrise_items::equipment::SADDLE, saddle);
     }
+    /// `Mob.setGuaranteedDrop`: what the mob has in `slot` (`EquipmentSlot`
+    /// ordinal) drops whole, whoever kills it. Taking the item off keeps the
+    /// chance, as `setItemSlot` never writes it.
+    pub fn set_guaranteed_drop(&mut self, slot: usize) {
+        finalize::set_drop_chance(self, slot, drops::PRESERVE_DROP_CHANCE);
+    }
 }
 
 /// `LivingEntity.elytraAnimationState`: eased wing angles and render interpolation.
