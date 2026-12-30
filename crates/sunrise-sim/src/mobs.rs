@@ -70,8 +70,8 @@ pub use mob_state::{MobFluids, MobGround};
 mod push;
 mod type_attributes;
 pub use neutral_anger::{
-    adopt_anger_end, anger_left, loaded_anger_target, name_loaded_target, persistent_anger,
-    resume_anger, settle_anger_end,
+    adopt_anger_end, anger_left, angry_player, loaded_anger_target, name_loaded_player,
+    name_loaded_target, persistent_anger, resume_anger, settle_anger_end,
 };
 mod hit_attempt;
 mod knockback;
@@ -684,6 +684,9 @@ pub struct Extra {
     /// `NeutralMob.getPersistentAngerTarget`: the entity the mob is angry
     /// at, which the save keeps with it.
     pub angry_at: Option<Who>,
+    /// The UUID of the player the anger is at (a bee's too), or of a loaded
+    /// target the level does not have yet. Read it with `angry_player`.
+    pub angry_player: Option<[i32; 4]>,
     pub charged: bool,
     /// `Creeper.explosionRadius` (`ExplosionRadius`, a byte): the blast's
     /// radius, 3 unless the save or a command says otherwise; a powered

@@ -269,7 +269,9 @@ fn update_persistent_anger(
     w: &MobWorld,
 ) {
     let previous = m.ai.target;
+    crate::mobs::neutral_anger::find_loaded_player(m, w);
     let angry_at = get(m).and_then(|b| b.angry_at);
+    let at_seen_player = crate::mobs::neutral_anger::at_seen_player(m, w);
     let dead_mob = |who: Who| match who {
         Who::Mob(id) => w.seen(id).is_none_or(|s| !s.alive),
         Who::Player => false,
@@ -282,15 +284,18 @@ fn update_persistent_anger(
         return;
     }
     if let Some(target) = m.hunted(w)
-        && angry_at != Some(target)
+        && (angry_at != Some(target) || target == Who::Player && !at_seen_player)
     {
         st(m).angry_at = Some(target);
+        if target == Who::Player {
+            crate::mobs::neutral_anger::name_seen_player(m, w);
+        }
         start_anger_timer(m, w);
     }
     if angry_at.is_some() && !angry(m, w) {
         stop_being_angry_with_world(m, base.tick_count, Some((&mut *base, synced, w)));
     }
-    if angry_at == Some(Who::Player) && !valid_player_target(w) {
+    if at_seen_player && !valid_player_target(w) {
         stop_being_angry_with_world(m, base.tick_count, Some((&mut *base, synced, w)));
     }
 }
@@ -703,7 +708,7 @@ impl BecomeAngryTarget {
                 // every player under the `universal_anger` rule.
                 .when(|m, _, w| {
                     get(m).is_some_and(|b| {
-                        b.angry_at == Some(Who::Player)
+                        crate::mobs::neutral_anger::at_seen_player(m, w)
                             || (w.universal_anger && b.angry_at.is_none() && angry(m, w))
                     })
                 }),
@@ -1454,6 +1459,9 @@ pub fn to_nbt(
     // level (`Who::Mob(0)`) keeps the loaded UUID.
     match b.angry_at {
         Some(Who::Mob(0)) => {}
+        Some(Who::Player) if let Some(uuid) = m.extra.angry_player => {
+            map.insert("angry_at".into(), Tag::IntArray(uuid.to_vec()));
+        }
         target => match target.and_then(|who| crate::entity_nbt::who_uuid(who, uuid_of)) {
             Some(uuid) => {
                 map.insert("angry_at".into(), Tag::IntArray(uuid.to_vec()));
@@ -1489,6 +1497,8 @@ pub fn from_nbt(m: &mut Mob, tag: &sunrise_core::nbt::Tag) {
         Some(_) => Some(Who::Mob(0)),
         None => None,
     };
+    m.extra.angry_player = crate::save::uuid_from_tag(tag.get("angry_at"))
+        .filter(|uuid| *uuid != crate::entity_nbt::player_uuid());
     let b = st(m);
     b.ticks_without_nectar = int("TicksSincePollination").unwrap_or(0);
     b.stay_out_of_hive = int("CannotEnterHiveTicks").unwrap_or(0);

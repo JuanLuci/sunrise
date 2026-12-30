@@ -188,7 +188,7 @@ fn wolf_prey(s: &super::Seen) -> bool {
 /// spectator players are dropped first (`isValidPlayerTarget`), by the goal's
 /// `can_target_player`.
 pub(super) fn angry_at_player(m: &Mob, w: &MobWorld) -> bool {
-    m.extra.angry_at == Some(Who::Player)
+    super::neutral_anger::at_seen_player(m, w)
         || (w.universal_anger && m.extra.anger > 0 && m.extra.angry_at.is_none())
 }
 /// `Wolf.isAngry`.
@@ -858,7 +858,9 @@ pub(super) fn update_persistent_anger(
     synced: MobSyncedRef<'_>,
     w: &MobWorld,
 ) {
+    super::neutral_anger::find_loaded_player(m, w);
     let angry_at = m.extra.angry_at;
+    let at_seen_player = super::neutral_anger::at_seen_player(m, w);
     if let Some(target @ Who::Mob(id)) = m.ai.target
         && w.seen(id).is_none_or(|s| !s.alive)
         && angry_at == Some(target)
@@ -874,6 +876,9 @@ pub(super) fn update_persistent_anger(
     });
     if let Some(target) = target {
         m.extra.angry_at = Some(target);
+        if target == Who::Player {
+            super::neutral_anger::name_seen_player(m, w);
+        }
         // Wolf.startPersistentAngerTimer: TimeUtil.rangeOfSeconds(20, 39).
         m.extra.anger = 400 + m.random.next_int_bound(381).unwrap_or(0);
     } else if m.extra.anger > 0 {
@@ -887,8 +892,8 @@ pub(super) fn update_persistent_anger(
     }
     // The anger's target as it was when the tick began, once it is found: a
     // player who is not here yet (a reloaded wolf ticks before the player
-    // joins) keeps the anger.
-    if angry_at == Some(Who::Player)
+    // joins) keeps the anger. Another player in creative does not end it.
+    if at_seen_player
         && w.selected_player()
             .is_some_and(|p| p.creative || p.spectator || w.difficulty.id == 0)
     {

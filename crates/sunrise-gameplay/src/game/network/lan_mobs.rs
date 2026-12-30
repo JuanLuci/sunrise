@@ -1073,4 +1073,33 @@ mod tests {
         golem.extra.angry_at = None;
         assert_eq!(player_both(&golem, &base, None, &guests, Some(7)), Some(8));
     }
+
+    /// A neutral mob that lost its target sees the player it is angry at, not a nearer one, also
+    /// when it is bound to nobody. Creative mode is seen too, since it ends the anger; a player out
+    /// of reach is not.
+    #[test]
+    fn a_neutral_mob_sees_the_player_it_is_angry_at() {
+        for kind in ["wolf", "polar_bear", "enderman", "zombified_piglin"] {
+            let Some((mut mob, mut base)) = mob_of(&format!("minecraft:{kind}")) else {
+                return;
+            };
+            base.tick_count = 500;
+            mob.extra.anger = 300;
+            mob.extra.angry_at = Some(Who::Player);
+            mob.extra.angry_player = Some([1, 2, 3, 4]);
+            let guests = |x, creative| {
+                let (mut angry, mut near) = (view(x, creative), view(3.0, false));
+                angry.uuid = [1, 2, 3, 4];
+                near.uuid = [5, 6, 7, 8];
+                vec![(7, angry), (8, near)]
+            };
+            for (x, creative, seen) in [(8.0, false, 7), (8.0, true, 7), (300.0, false, 8)] {
+                let guests = guests(x, creative);
+                for bound in [None, Some(7), Some(8)] {
+                    let got = player_both(&mob, &base, None, &guests, bound);
+                    assert_eq!(got, Some(seen), "{kind} {x} {creative} {bound:?}");
+                }
+            }
+        }
+    }
 }

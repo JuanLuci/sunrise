@@ -70,6 +70,20 @@ pub fn player_for_in(
         return seen;
     }
     let aimed = m.ai.target == Some(Who::Player);
+    // Every other neutral mob is angry at one player too (`isAngryAt`), not at
+    // whoever is nearest. Out of its reach they are no target; it sees them all the
+    // same when they are in creative or spectator mode, which ends the anger.
+    let hurt = targeting && !aimed && !angry;
+    if !aimed
+        && !hurt
+        && let Some(uuid) = sunrise_sim::mobs::angry_player(m)
+        && let Some((seen, position, facts)) = players.named(uuid)
+        && (angry
+            || !facts.targetable()
+            || position.distance_squared(at) <= m.attrs.follow_range.powi(2))
+    {
+        return seen;
+    }
     choose_in(at, targeting, aimed, players, bound)
 }
 
@@ -116,6 +130,8 @@ pub trait SeenPlayers {
     fn has_host(&self) -> bool;
     /// The first player, host first, with this UUID whose facts pass `ok`.
     fn first_of(&self, uuid: [i32; 4], ok: impl Fn(PlayerFacts) -> bool) -> Option<Option<u32>>;
+    /// The first player, host first, with this UUID, and where they are.
+    fn named(&self, uuid: [i32; 4]) -> Option<(Option<u32>, Vec3, PlayerFacts)>;
     /// Whether a guest on this connection passes `ok`.
     fn guest_where(&self, conn: u32, ok: impl Fn(PlayerFacts) -> bool) -> bool;
     /// The first player, host first, strictly nearer than every earlier one in the tier.
@@ -142,6 +158,13 @@ impl SeenPlayers for Linear<'_> {
             .find(|(_, v)| hit(v))
             .map(|(conn, _)| Some(*conn))
     }
+    fn named(&self, uuid: [i32; 4]) -> Option<(Option<u32>, Vec3, PlayerFacts)> {
+        let host = self.host.map(|v| (None, v));
+        host.into_iter()
+            .chain(self.guests.iter().map(|(conn, v)| (Some(*conn), v)))
+            .find(|(_, v)| v.uuid == uuid)
+            .map(|(conn, v)| (conn, v.position, PlayerFacts::of(v)))
+    }
     fn guest_where(&self, conn: u32, ok: impl Fn(PlayerFacts) -> bool) -> bool {
         self.guests
             .iter()
@@ -166,6 +189,9 @@ impl SeenPlayers for PlayerGrid {
     }
     fn first_of(&self, uuid: [i32; 4], ok: impl Fn(PlayerFacts) -> bool) -> Option<Option<u32>> {
         PlayerGrid::first_of(self, uuid, ok).map(|row| row.conn)
+    }
+    fn named(&self, uuid: [i32; 4]) -> Option<(Option<u32>, Vec3, PlayerFacts)> {
+        PlayerGrid::first_of(self, uuid, |_| true).map(|row| (row.conn, row.position, row.facts))
     }
     fn guest_where(&self, conn: u32, ok: impl Fn(PlayerFacts) -> bool) -> bool {
         PlayerGrid::guest_where(self, conn, ok)
