@@ -10,6 +10,11 @@ pub(in crate::game) struct CloneBlockPayload {
     extras: BlockEntityExtras,
     hopper: Option<HopperState>,
 }
+impl CloneBlockPayload {
+    pub(in crate::game::server_side) fn has_block_entity(&self) -> bool {
+        self.entity.is_some()
+    }
+}
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn clone_block_payload(
         &self,

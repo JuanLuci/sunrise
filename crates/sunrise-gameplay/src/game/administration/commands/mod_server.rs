@@ -281,7 +281,11 @@ impl crate::game::ServerGame<'_> {
                 .registry
                 .default_state("minecraft:barrier");
             let mut count = 0;
+            let mut loaded = Vec::new();
             for (_, to, s, payload) in copies {
+                if payload.has_block_entity() {
+                    loaded.push((to[0], to[1], to[2]));
+                }
                 g.discard_clone_loot(lp, to);
                 let displaced =
                     (lp.common.lv.world.block_entities).generation(&(to[0], to[1], to[2]));
@@ -291,6 +295,10 @@ impl crate::game::ServerGame<'_> {
                     count += 1;
                 }
                 g.apply_clone_payload(lp, to, displaced, payload);
+            }
+            // `BlockEntity.setChanged`, once every block is in place.
+            for pos in loaded {
+                g.output_signal_changed(lp, pos);
             }
             // LevelTicks.copyAreaFrom: the block ticks pending anywhere in the
             // source box go to the same offset in the destination, before the
