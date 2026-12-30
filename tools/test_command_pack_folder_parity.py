@@ -134,6 +134,9 @@ def scenario(index, name, there, steps):
 
 def groups():
     ops = [{'op': 'settle'}, {'op': 'tick', 'n': 10}]
+    # The Java driver's world never recorded the feature packs as off, as an opened world does: its first reload turns them on.
+    for line in (RELOAD, *(f'/datapack disable {pack}' for pack in ('minecart_improvements', 'redstone_experiments', 'trade_rebalance'))):
+        ops += [{'op': 'cmd', 'cmd': line, 'record': False}, {'op': 'settle'}, {'op': 'tick', 'n': 3}]
     for index, (name, (there, steps)) in enumerate(SCENARIOS.items()):
         ops += scenario(index, name, there, steps)
     return [('packs of a running world', ops)]
