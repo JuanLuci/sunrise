@@ -1031,6 +1031,39 @@ impl crate::game::ServerGame<'_> {
                 };
                 self.hurt_general_row_by(lp, id, amount, source, self.creative_source_of(lp, cause))
             }
+            Target::Frame(id)
+            | Target::Painting(id)
+            | Target::Cushion(id)
+            | Target::Knot(id)
+            | Target::Other(id) => {
+                let direct_type = by.map(|t| self.target_type(lp, t));
+                let source = sunrise_sim::health::HurtSource {
+                    damage_type: ty,
+                    causing: cause
+                        .and_then(|t| self.network_entity_id(lp, t))
+                        .unwrap_or(0),
+                    direct: by.and_then(|t| self.network_entity_id(lp, t)).unwrap_or(0),
+                    position: from,
+                    direct_type: direct_type.as_deref(),
+                };
+                // The causing player is put in place, so its mode, its hand and the mods'
+                // questions are its own, whoever gave the command.
+                let hurt = |g: &mut Self,
+                            lp: &mut crate::game::server_side::ServerTurn,
+                            cause: Option<Target>| {
+                    let creative = g.infinite_materials(lp, cause.as_ref());
+                    let by_player = cause.is_some_and(Target::is_player);
+                    g.hurt_block_attached(lp, id, source, cause, by_player, creative)
+                        .unwrap_or(false)
+                };
+                match cause {
+                    Some(Target::Guest(conn)) if self.server.players.actor_conn() != Some(conn) => {
+                        self.as_player(lp, conn, |g, lp| hurt(g, lp, Some(Target::Player)))
+                            .unwrap_or(false)
+                    }
+                    _ => hurt(self, lp, cause),
+                }
+            }
             _ => false,
         }
     }
