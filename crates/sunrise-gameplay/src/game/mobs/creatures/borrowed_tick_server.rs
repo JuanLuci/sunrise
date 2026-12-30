@@ -185,14 +185,13 @@ fn species_mux_needs_sync(store: &EntityStore<ServerOccupant>, key: EntityKey, m
     probe.changed
 }
 
-fn sync_horse_flags(synced: &mut SyncedMut<'_, ServerOccupant>, species: Species, m: &Mob) {
+fn sync_horse_flags(synced: &mut SyncedMut<'_, ServerOccupant>, m: &Mob) {
     use sunrise_sim::store::classes_generated::AbstractHorseC;
     let e = &*m.extra;
     if let Some(mut v) = synced.view::<AbstractHorseC>() {
-        let grazes = sunrise_sim::mobs::equine::grazes(species);
         let flags = (if e.tame { 2u8 } else { 0 }
-            | if grazes && e.flag { 16 } else { 0 }
-            | if grazes && e.counter > 0 { 32 } else { 0 }) as i8;
+            | if e.flag { 16 } else { 0 }
+            | if e.counter > 0 { 32 } else { 0 }) as i8;
         let _ = v.set(AbstractHorseC::DATA_ID_FLAGS, flags);
     }
 }
@@ -278,17 +277,17 @@ fn sync_species_slots(synced: &mut SyncedMut<'_, ServerOccupant>, m: &Mob, base:
             }
         }
         Species::SkeletonHorse | Species::ZombieHorse | Species::Donkey | Species::Mule => {
-            sync_horse_flags(synced, species, m)
+            sync_horse_flags(synced, m)
         }
         Species::Llama | Species::TraderLlama => {
-            sync_horse_flags(synced, species, m);
+            sync_horse_flags(synced, m);
             if let Some(mut v) = synced.view::<LlamaC>() {
                 let _ = v.set(LlamaC::DATA_STRENGTH_ID, i32::from(e.variant2.max(1)));
                 let _ = v.set(LlamaC::DATA_VARIANT_ID, i32::from(e.variant));
             }
         }
         Species::Camel | Species::CamelHusk => {
-            sync_horse_flags(synced, species, m);
+            sync_horse_flags(synced, m);
             if let Some(mut v) = synced.view::<CamelC>() {
                 let _ = v.set(CamelC::DASH, e.flag2);
                 let tick = if e.pose_epoch.is_some() {
@@ -300,7 +299,7 @@ fn sync_species_slots(synced: &mut SyncedMut<'_, ServerOccupant>, m: &Mob, base:
             }
         }
         Species::Horse => {
-            sync_horse_flags(synced, species, m);
+            sync_horse_flags(synced, m);
             if let Some(mut v) = synced.view::<HorseC>() {
                 let packed = i32::from(e.variant) | (i32::from(e.variant2) << 8);
                 let _ = v.set(HorseC::DATA_ID_TYPE_VARIANT, packed);
