@@ -777,7 +777,9 @@ impl Ticker<'_, '_, '_, '_> {
         // Projectile.onHitBlock: BlockState.onProjectileHit.
         if !self.client
             && self.st.on_fire()
-            && let Some(reaction) = self.block_reaction(state)
+            && let Some(reaction) = self.scene.burning_reaction(state, || {
+                self.scene.may_interact(self.p.owner, self.p.owner_ref)
+            })
         {
             self.st.events.push(ArrowEvent::Block {
                 pos,
@@ -803,50 +805,6 @@ impl Ticker<'_, '_, '_, '_> {
         self.st.pierced.clear();
         self.st.pierced_killed.clear();
         self.st.pierce_step = None;
-    }
-    /// `Projectile.mayInteract`: a mob's arrows need `mob_griefing`, or a mod's yes for the owner (NeoForge's `canEntityGrief(level, owner)`).
-    fn may_interact(&self) -> bool {
-        match self.p.owner {
-            Some(Who::Mob(owner)) => match self.scene.mob_hooks {
-                Some(hooks) => hooks.can_grief(owner, self.scene.mob_griefing),
-                None => self.scene.mob_griefing,
-            },
-            None => {
-                !self
-                    .p
-                    .owner_ref
-                    .map(|o| crate::store::base::u128_to_uuid(o.uuid()))
-                    .is_some_and(|u| self.scene.owners.non_player_entity(u))
-                    || self.scene.mob_griefing
-            }
-            Some(Who::Player) => true,
-        }
-    }
-    /// `onProjectileHit` of the blocks a burning projectile lights.
-    fn block_reaction(&self, state: BlockStateId) -> Option<BlockReaction> {
-        let name = self.scene.registry.state(state)?.name.as_str();
-        let flag = |key: &str| self.scene.property(state, key) == Some("true");
-        let lit = || {
-            let mut definition = self.scene.registry.state(state)?.clone();
-            definition.properties.insert("lit".into(), "true".into());
-            self.scene.registry.id(&definition)
-        };
-        match name {
-            "minecraft:tnt" if self.may_interact() && self.scene.tnt_explodes => {
-                Some(BlockReaction::PrimeTnt)
-            }
-            "minecraft:campfire" | "minecraft:soul_campfire"
-                if self.may_interact() && !flag("lit") && !flag("waterlogged") =>
-            {
-                lit().map(BlockReaction::Light)
-            }
-            // AbstractCandleBlock: candles also must be dry (CandleBlock.canBeLit).
-            _ if name.ends_with("candle_cake") && !flag("lit") => lit().map(BlockReaction::Light),
-            _ if name.ends_with("candle") && !flag("lit") && !flag("waterlogged") => {
-                lit().map(BlockReaction::Light)
-            }
-            _ => None,
-        }
     }
     /// `Entity.applyEffectsFromBlocks`: the sweep keeps the arrow's bubble-column pushes and applies the fire effects; the part's contact fires at the batch that ticks it (Game::sweep_projectile_inside), on the shared walk, as items' and the other projectiles' do — this own walk no longer records it for the drain.
     fn apply_effects_from_blocks(&mut self, from: Vec3, to: Vec3) {
@@ -894,6 +852,54 @@ impl Ticker<'_, '_, '_, '_> {
     }
 }
 impl ArrowScene<'_, '_> {
+    /// `Projectile.mayInteract`: a projectile owned by anything but a player needs `mob_griefing`, or a mod's yes for a mob owner (NeoForge's `canEntityGrief(level, owner)`). A player's own answer is the caller's.
+    pub fn may_interact(
+        &self,
+        owner: Option<Who>,
+        owner_ref: Option<crate::store::owner::EntityOwner>,
+    ) -> bool {
+        match owner {
+            Some(Who::Mob(owner)) => match self.mob_hooks {
+                Some(hooks) => hooks.can_grief(owner, self.mob_griefing),
+                None => self.mob_griefing,
+            },
+            None => {
+                !owner_ref
+                    .map(|o| crate::store::base::u128_to_uuid(o.uuid()))
+                    .is_some_and(|u| self.owners.non_player_entity(u))
+                    || self.mob_griefing
+            }
+            Some(Who::Player) => true,
+        }
+    }
+    /// `onProjectileHit` of the blocks a burning projectile lights.
+    pub fn burning_reaction(
+        &self,
+        state: BlockStateId,
+        may_interact: impl Fn() -> bool,
+    ) -> Option<BlockReaction> {
+        let name = self.registry.state(state)?.name.as_str();
+        let flag = |key: &str| self.property(state, key) == Some("true");
+        let lit = || {
+            let mut definition = self.registry.state(state)?.clone();
+            definition.properties.insert("lit".into(), "true".into());
+            self.registry.id(&definition)
+        };
+        match name {
+            "minecraft:tnt" if may_interact() && self.tnt_explodes => Some(BlockReaction::PrimeTnt),
+            "minecraft:campfire" | "minecraft:soul_campfire"
+                if may_interact() && !flag("lit") && !flag("waterlogged") =>
+            {
+                lit().map(BlockReaction::Light)
+            }
+            // AbstractCandleBlock: candles also must be dry (CandleBlock.canBeLit).
+            _ if name.ends_with("candle_cake") && !flag("lit") => lit().map(BlockReaction::Light),
+            _ if name.ends_with("candle") && !flag("lit") && !flag("waterlogged") => {
+                lit().map(BlockReaction::Light)
+            }
+            _ => None,
+        }
+    }
     /// `Entity.isInRain`: at the feet or the top of the arrow-sized box.
     pub fn in_rain(&self, at: Vec3) -> bool {
         let p = BlockPos::containing(at);

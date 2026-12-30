@@ -1,0 +1,63 @@
+use crate::game::native_entity_refs::tests::with_game;
+use std::sync::Arc;
+use sunrise_core::geometry::Vec3;
+use sunrise_sim::projectiles::{Projectile, ProjectileKind};
+
+const POS: [i32; 3] = [1, 64, 1];
+
+/// The block a projectile of `kind` with `fire` ticks left leaves of `block`, and how many TNT are primed.
+fn hit(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    kind: ProjectileKind,
+    fire: i32,
+    block: &str,
+) -> (String, usize) {
+    game.run_command(lp, "setblock 1 64 1 air");
+    assert!(game.run_command(lp, &format!("setblock 1 64 1 {block}")));
+    let mut p = Projectile::new(kind, Vec3::new(1.5, 65.0, 1.5), None);
+    p.fire_ticks = fire;
+    game.burning_projectile_hit(lp, &p, POS);
+    let state = lp.common.lv.world.block(POS[0], POS[1], POS[2]);
+    let state = game.common.pack.assets.registry.state(state).unwrap();
+    let lit = state.properties.get("lit").map_or("", |lit| lit.as_str());
+    let left = format!("{} {lit}", state.name);
+    (left, lp.common.lv.bodies.tnts.iter().count())
+}
+
+#[test]
+#[ignore = "daily"]
+fn a_burning_projectile_lights_the_block_it_hits() {
+    with_game(|game| {
+        game.with_turn(|game, lp| {
+            game.set_allow_commands(true);
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+            lp.common
+                .lv
+                .block_ticks
+                .add_empty_chunk(sunrise_core::position::ChunkPos::new(0, 0))
+                .unwrap();
+            assert!(game.run_command(lp, "forceload add 0 0"));
+            for block in ["candle", "candle_cake", "campfire[lit=false]"] {
+                let name = block.split('[').next().unwrap();
+                for (fire, lit) in [(0, false), (20, true)] {
+                    for kind in [ProjectileKind::SmallFireball, ProjectileKind::Snowball] {
+                        let (left, _) = hit(game, lp, kind, fire, block);
+                        assert_eq!(left, format!("minecraft:{name} {lit}"));
+                    }
+                }
+            }
+            let wet = "candle[waterlogged=true]";
+            let (left, _) = hit(game, lp, ProjectileKind::SmallFireball, 20, wet);
+            assert_eq!(left, "minecraft:candle false");
+            let tnt = hit(game, lp, ProjectileKind::SmallFireball, 0, "tnt");
+            assert_eq!(tnt, ("minecraft:tnt ".into(), 0));
+            let tnt = hit(game, lp, ProjectileKind::SmallFireball, 20, "tnt");
+            assert_eq!(tnt, ("minecraft:air ".into(), 1));
+        });
+    });
+}

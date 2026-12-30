@@ -5917,6 +5917,7 @@ impl crate::game::ServerGame<'_> {
             && face != [0; 3]
         {
             self.projectile_block_impact(lp, &ProjectileHitter::of(p, pos), block, at, face)?;
+            self.burning_projectile_hit(lp, p, block);
             self.projectile_breaks_block(lp, shot, p, block);
         }
         lp.pl.combat.0.projectile_owner = match p.owner {
