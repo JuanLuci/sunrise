@@ -190,20 +190,19 @@ impl crate::game::ServerGame<'_> {
         strip_finalize_tree(&mut tag);
         let kind = self.target_type(lp, t);
         // What the write left alone is not read anew from here, though a mod it names be away.
-        let old = self
-            .names_an_absent_mod(&tag)
+        let old = (!self.common.level.away_namespaces.is_empty())
             .then(|| self.entity_tag_in_level(lp, t, false))
             .flatten();
-        self.settle_entity_items(&kind, &mut tag, &|name, given| match old
+        self.settle_entity_fields(&kind, &mut tag, &|name, given| match old
             .as_ref()
             .and_then(|old| old.get(name))
         {
+            Some(field) if field == given => true,
             Some(Tag::List(stacks)) => stacks.contains(given),
             Some(Tag::Compound(slots)) if name == "equipment" => {
                 slots.iter().any(|(_, stack)| stack == given)
             }
-            Some(stack) => stack == given,
-            None => false,
+            _ => false,
         });
         // `Entity.load`'s `setPos` moves the entity in its section storage like any other write.
         let before = self.target_position(lp, t);

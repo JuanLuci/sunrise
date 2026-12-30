@@ -188,6 +188,19 @@ fn namespaces() -> Option<Vec<String>> {
     USED.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// Whether `name`, with its namespace, is of a mod loaded now: [`set_namespaces`]' names and the
+/// code mods' ids.
+pub fn is_of_a_loaded_mod(name: &str) -> bool {
+    let space = name.split_once(':').map_or(name, |(space, _)| space);
+    let used = USED.read().unwrap_or_else(|e| e.into_inner());
+    if used.iter().flatten().any(|of| of == space || of == name) {
+        return true;
+    }
+    drop(used);
+    let loaded = LOADED.read().unwrap_or_else(|e| e.into_inner());
+    loaded.iter().flatten().any(|m| m.id == space)
+}
+
 /// The content-only mods loaded now, each with its version (`""` when unknown): what every
 /// `level.dat` written from here on records. Returns the list it replaced, for a test to put back.
 pub fn set_content_mods(mods: Option<Vec<ModRecord>>) -> Option<Vec<ModRecord>> {
