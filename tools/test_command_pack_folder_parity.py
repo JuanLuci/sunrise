@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT))
 from tools import test_command_exec_parity as driver
 
 WAITING = 'waiting-packs'
+SETUP = 'setup'
 KINDS = {
     'flags': lambda meta: meta | {'features': {'enabled': ['minecraft:redstone_experiments']}},
     'old': lambda meta: {'pack': {'description': 'old', 'pack_format': 10}},
@@ -40,7 +41,7 @@ def take(name):
 
 RELOAD, LIST = '/reload', '/datapack list'
 ENABLED, AVAILABLE = '/datapack list enabled', '/datapack list available'
-# The packs there from the start of each scenario, and what happens then. The first goes before anything is turned on or off.
+# The packs there from the start of each scenario, and what happens then.
 SCENARIOS = {
     'no toggle': (['a'], [put('b'), RELOAD, LIST, RELOAD, LIST]),
     'edited': (['a', 'c'], [put('c', 'edited'), disable('a'), '/function c:f', put('a', 'edited'), enable('a'),
@@ -78,6 +79,9 @@ def install(original):
             version = json.loads(archive.read('version.json'))['pack_version']
         fmt = [version['data_major'], version['data_minor']]
         meta = {'pack': {'description': 'waiting', 'min_format': fmt, 'max_format': fmt}}
+        setup = world / 'datapacks' / SETUP
+        setup.mkdir(parents=True, exist_ok=True)
+        (setup / 'pack.mcmeta').write_text(json.dumps(meta), encoding='utf-8')
         for index, (there, steps) in enumerate(SCENARIOS.values()):
             packs = {(name, 'ok') for name in there} | {step[1:] for step in steps if step[0] == 'put'}
             for name, kind in sorted(packs):
@@ -134,9 +138,9 @@ def scenario(index, name, there, steps):
 
 def groups():
     ops = [{'op': 'settle'}, {'op': 'tick', 'n': 10}]
-    # The Java driver's world never recorded the feature packs as off, as an opened world does: its first reload turns them on.
-    for line in (RELOAD, *(f'/datapack disable {pack}' for pack in ('minecart_improvements', 'redstone_experiments', 'trade_rebalance'))):
-        ops += [{'op': 'cmd', 'cmd': line, 'record': False}, {'op': 'settle'}, {'op': 'tick', 'n': 3}]
+    # The Java driver's world never recorded the feature packs as off, as an opened world does. A pack change records them.
+    ops += [{'op': 'cmd', 'cmd': disable(SETUP), 'record': False}, {'op': 'settle'}, {'op': 'tick', 'n': 3},
+            {'op': 'move_in_world', 'from': f'datapacks/{SETUP}', 'to': f'{WAITING}/{SETUP}'}]
     for index, (name, (there, steps)) in enumerate(SCENARIOS.items()):
         ops += scenario(index, name, there, steps)
     return [('packs of a running world', ops)]
