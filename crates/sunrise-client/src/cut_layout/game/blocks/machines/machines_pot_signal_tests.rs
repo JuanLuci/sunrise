@@ -165,7 +165,11 @@ fn new_data_of_a_block_wakes_the_comparator_beside_it() {
                 ticks.clear_area(sunrise_core::ticks::TickArea::new(comparator, comparator));
                 let before = ticks.count();
                 assert!(game.run_command(lp, &format!("data {command}")));
-                assert_eq!(lp.common.lv.block_ticks.blocks.count(), before + 1, "{block}: {command}");
+                assert_eq!(
+                    lp.common.lv.block_ticks.blocks.count(),
+                    before + 1,
+                    "{block}: {command}"
+                );
                 game.with_level(lp, |b, level, ticks| {
                     b.scheduled_block_tick(level, ticks, comparator)
                 });
