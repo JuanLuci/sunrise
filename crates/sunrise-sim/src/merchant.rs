@@ -106,9 +106,19 @@ impl Trader {
     }
     /// `allowedToRestock && needsToRestock`.
     pub fn restock_due(&self, game_time: i64) -> bool {
-        let allowed = self.restocks_today == 0
-            || self.restocks_today < 2 && game_time > self.last_restock + 2400;
-        allowed && self.offers.iter().any(|o| o.uses > 0)
+        self.allowed_to_restock(game_time) && self.offers.iter().any(|o| o.uses > 0)
+    }
+    /// `shouldRestock` of a villager whose offers are not made: whether it asks for them, and
+    /// the missed restocks they then catch up with.
+    pub fn should_make_offers(&mut self, game_time: i64, day: i64) -> Option<i32> {
+        let missed = match self.catch_up(game_time, day) {
+            Some(RestockStep::CatchUp(missed)) => missed,
+            _ => 0,
+        };
+        self.allowed_to_restock(game_time).then_some(missed)
+    }
+    fn allowed_to_restock(&self, game_time: i64) -> bool {
+        self.restocks_today == 0 || self.restocks_today < 2 && game_time > self.last_restock + 2400
     }
     /// `Villager.restock`.
     pub fn restock(&mut self, game_time: i64) {

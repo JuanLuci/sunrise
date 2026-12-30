@@ -3707,9 +3707,23 @@ impl crate::game::ServerGame<'_> {
                 }
                 MobEvent::VillagerMeet { mob, other } => self.villager_meet(lp, mob, other),
                 MobEvent::VillagerTrade { mob, player } => self.villager_traded_by(lp, mob, player),
-                MobEvent::VillagerOffers { mob } => {
+                MobEvent::VillagerOffers {
+                    mob,
+                    missed_restocks,
+                } => {
                     if let Some(key) = self.mob_key_by_id(lp, mob) {
                         self.ensure_offers(lp, key);
+                        if let Some(trade) = lp
+                            .common
+                            .lv
+                            .bodies
+                            .mobs
+                            .get_mut(key)
+                            .and_then(|m| m.extra.trade.as_mut())
+                        {
+                            sunrise_sim::merchant::RestockStep::CatchUp(missed_restocks)
+                                .apply(&mut trade.offers);
+                        }
                     }
                 }
 

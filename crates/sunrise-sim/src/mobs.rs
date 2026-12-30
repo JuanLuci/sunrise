@@ -2058,9 +2058,11 @@ pub enum MobEvent {
     },
     /// `AbstractVillager.getOffers` for a villager whose offers are not made
     /// yet: the level rolls them (the brain has no trade data), so the
-    /// behaviour that asked reads them from the next tick on.
+    /// behaviour that asked reads them from the next tick on. A work step's
+    /// new offers then catch up with the restocks the villager missed.
     VillagerOffers {
         mob: u32,
+        missed_restocks: i32,
     },
     /// Two villagers make a baby (`VillagerMakeLove.tryToGiveBirth`): the
     /// parent has eaten and, with a bed for the child, rests; the partner
