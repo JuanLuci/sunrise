@@ -100,10 +100,6 @@ pub fn silent_set_item(
     }
 }
 
-pub fn mixed_state_dropped(entity: &BlockEntity) -> bool {
-    !matches!(entity, BlockEntity::Mod(_)) && entity.slots().iter().any(Option::is_some)
-}
-
 /// A block entity's or a storage compound's NBT as a loot roll reads it.
 pub struct OwnedNbt {
     compound: Compound,
@@ -1192,9 +1188,6 @@ impl super::GameLevel<'_> {
         let Some(entity) = self.world.block_entities.get(&key) else {
             return;
         };
-        if mixed_state_dropped(entity) {
-            return;
-        }
         let mut slots = entity.slots().to_vec();
         if !self.fill_block_slots(key, &pending, &mut slots, player) {
             return;
@@ -1213,9 +1206,6 @@ impl super::GameLevel<'_> {
         let Some(pending) = removed.pending_loot.take() else {
             return;
         };
-        if mixed_state_dropped(&removed.row) {
-            return;
-        }
         let mut slots = removed.row.slots().to_vec();
         if self.fill_block_slots(key, &pending, &mut slots, None) {
             removed.row.replace_slots(&slots);

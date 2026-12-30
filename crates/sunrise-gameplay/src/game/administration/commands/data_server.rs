@@ -1750,6 +1750,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         use sunrise_command::block_fields::{report, settle};
         let errors = settle(kind, tag, &self.common.ui.registries);
+        sunrise_level::world::settle_block_components(kind, tag);
         if !errors.is_empty() {
             log::warn!(
                 "Serialization errors:\n{}",
