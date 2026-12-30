@@ -1017,6 +1017,13 @@ public final class VanillaCommandExecOracle {
                                 : net.minecraft.world.InteractionHand.MAIN_HAND,
                             net.minecraft.world.phys.Vec3.ZERO, false));
                     }
+                    case "entity_attack" -> {
+                        // The player's real Attack packet on any entity, by UUID.
+                        var entity = level.getEntity(UUID.fromString(op.get("uuid").getAsString()));
+                        if (entity == null) throw new IllegalStateException("entity punch: missing entity");
+                        player.connection.handleAttack(
+                            new net.minecraft.network.protocol.game.ServerboundAttackPacket(entity.getId()));
+                    }
                     case "player_command" -> {
                         // The player's real ServerboundPlayerCommandPacket, through its handler.
                         var action = switch (op.get("action").getAsString()) {
