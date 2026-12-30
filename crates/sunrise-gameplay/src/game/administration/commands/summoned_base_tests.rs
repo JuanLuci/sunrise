@@ -354,3 +354,32 @@ fn data_merge_loads_resting_entities() {
         });
     });
 }
+
+/// A fireball lights itself each tick, which thaws it; nothing thaws a snowball.
+#[test]
+#[ignore = "daily"]
+fn a_fireball_thaws_in_its_first_tick() {
+    let root = crate::prepared_test_root::prepared_root(&[WORLDGEN_INPUTS, SERVER_INPUTS]);
+    with_game_at(root, |game| {
+        game.with_turn(|game, lp| {
+            for (kind, frozen) in [
+                ("minecraft:fireball", None),
+                ("minecraft:small_fireball", None),
+                ("minecraft:snowball", Some(Tag::Int(9))),
+            ] {
+                let nbt = "{NoGravity:1b,TicksFrozen:9}";
+                let t = game
+                    .summon_with_nbt(lp, kind, [4.5, 200.0, 4.5], nbt)
+                    .unwrap()
+                    .expect("it is live");
+                let (shown, _) = shown_and_saved(game, lp, t);
+                assert_eq!(shown.get("TicksFrozen"), Some(&Tag::Int(9)), "{kind}");
+                game.tick_projectiles(lp).unwrap();
+                let (shown, saved) = shown_and_saved(game, lp, t);
+                let saved = saved.expect("saved with its chunk");
+                assert_eq!(shown.get("TicksFrozen"), frozen.as_ref(), "{kind}");
+                assert_eq!(saved.get("TicksFrozen"), frozen.as_ref(), "{kind}");
+            }
+        });
+    });
+}

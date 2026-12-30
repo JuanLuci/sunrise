@@ -1,10 +1,11 @@
-//! What a vanilla entity reads of the items in the NBT it is given. A field whose items can be read
-//! whole is left as it is written.
+//! What a vanilla entity reads of its items, its custom data and its frost in the NBT it is given. A
+//! field whose items can be read whole is left as it is written.
 use super::args::Registries;
 use super::block_fields::{codec, stack, stacks};
 use super::codec::get;
 use super::item_tests::{COMPONENTS, Check, component_as_read, entries, entry, named};
-use sunrise_core::nbt::{Compound, Tag, numeric_int};
+use sunrise_core::java_character;
+use sunrise_core::nbt::{Compound, Tag, numeric_int, parse_snbt};
 
 /// The registries an item is read with, and whether an item id is one of them.
 pub struct Known<'a> {
@@ -71,7 +72,39 @@ fn slots(kind: &str) -> Option<bool> {
     }
 }
 
-/// Leaves of the items of `tag` what an entity of its type reads, and gives the errors for the rest.
+/// Leaves the custom data and the frost as every entity saves them: a compound that isn't empty, which
+/// may be given as its text, and a whole number above 0.
+fn settle_common(map: &mut Compound) {
+    match map.get_str("data") {
+        None => {}
+        Some(Tag::Compound(data)) if !data.is_empty() => {}
+        Some(given) => {
+            let read = match given {
+                Tag::String(text) => custom_data(&text.to_string_lossy()),
+                _ => None,
+            };
+            put(map, "data", read);
+        }
+    }
+    match map.get_str("TicksFrozen") {
+        None | Some(Tag::Int(1..)) => {}
+        Some(given) => {
+            let ticks = numeric_int(given).filter(|ticks| *ticks > 0);
+            put(map, "TicksFrozen", ticks.map(Tag::Int));
+        }
+    }
+}
+
+fn custom_data(text: &str) -> Option<Tag> {
+    let (data, end) = parse_snbt(text).ok()?;
+    let whole = text[end..]
+        .encode_utf16()
+        .all(java_character::is_whitespace);
+    (whole && matches!(&data, Tag::Compound(data) if !data.is_empty())).then_some(data)
+}
+
+/// Leaves of the items, the custom data and the frost of `tag` what an entity of its type reads, and
+/// gives the errors for the items it can't.
 /// Passengers are not read here.
 pub fn settle(kind: &str, living: bool, tag: &mut Tag, known: &Known<'_>) -> Vec<String> {
     let Tag::Compound(map) = tag else {
@@ -79,17 +112,7 @@ pub fn settle(kind: &str, living: bool, tag: &mut Tag, known: &Known<'_>) -> Vec
     };
     let reg = known.registries;
     let mut errors = Vec::new();
-    // Neither is saved when it holds nothing.
-    if matches!(map.get_str("data"), Some(Tag::Compound(data)) if data.is_empty()) {
-        map.remove_str("data");
-    }
-    if map
-        .get_str("TicksFrozen")
-        .and_then(numeric_int)
-        .is_some_and(|ticks| ticks <= 0)
-    {
-        map.remove_str("TicksFrozen");
-    }
+    settle_common(map);
     for name in single(kind) {
         if let Some(given) = map.get_str(name)
             && !whole(given, false, known)

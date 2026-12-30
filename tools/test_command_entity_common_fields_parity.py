@@ -2,7 +2,8 @@
 """The fields every entity has, in vanilla and in Sunrise.
 
 Each type is summoned without them and with them, and what it then has is read. Some are read again from a chunk that was
-unloaded and from a structure block.
+unloaded and from a structure block. Then the forms that `data` and `TicksFrozen` can be given in, and which of the
+entities that keep little of what they are loaded with still have both after some ticks.
 """
 import sys
 from pathlib import Path
@@ -119,7 +120,7 @@ def again():
         cmd(f'data get entity @e[tag=far{i},limit=1]', f'{kind}, loaded again: all', record=False, trace=True)
     cmd(f'forceload remove {far} 0', 'unloaded chunk')
 
-    size = 'name:"t:unknown",posX:1,posY:0,posZ:0,sizeX:3,sizeY:3,sizeZ:3,ignoreEntities:0b,strict:0b'
+    size = 'name:"t:common",posX:1,posY:0,posZ:0,sizeX:3,sizeY:3,sizeZ:3,ignoreEntities:0b,strict:0b'
     for i, kind in enumerate(STAY):
         cmd('fill 0 200 8 4 203 12 air', 'structure', record=False)
         still = 'NoGravity:1b' if kind not in MOBS else 'NoGravity:1b,NoAI:1b,PersistenceRequired:1b'
@@ -140,10 +141,58 @@ def again():
     return ops
 
 
+LITTLE = ['fireball', 'small_fireball', 'dragon_fireball', 'wither_skull', 'wind_charge', 'breeze_wind_charge', 'snowball',
+          'egg', 'ender_pearl', 'experience_bottle', 'splash_potion', 'lingering_potion', 'arrow', 'spectral_arrow', 'trident',
+          'llama_spit', 'shulker_bullet', 'experience_orb', 'eye_of_ender', 'item', 'firework_rocket', 'marker', 'minecart']
+FORMS = ['TicksFrozen:9b', 'TicksFrozen:9.7f', 'TicksFrozen:4294967305L', 'TicksFrozen:"9"', 'TicksFrozen:-3', 'data:5',
+         'data:[1]', 'data:"{k:1}"', 'data:"{k:1} x"', 'data:"x"', 'data:"{}"', 'data:{}']
+
+
+def data_and_frost():
+    ops = []
+
+    def cmd(text, label, **more):
+        ops.append({'op': 'cmd', 'cmd': '/' + text, 'label': label, **more})
+
+    cmd('kill @e[type=!player]', 'setup', record=False)
+    cmd('fill 0 199 0 15 199 15 stone', 'setup', record=False)
+    cmd('fill 0 200 0 15 215 15 air', 'setup', record=False)
+    ops.append({'op': 'tick', 'n': 2})
+    for fire, name in (('', 'later'), ('Fire:60s,', 'on fire, later')):
+        for i, kind in enumerate(LITTLE):
+            e = f'@e[tag=late{i},limit=1]'
+            own = OWN[kind] + ',' if kind in OWN else ''
+            cmd(f'summon {kind} {1 + 2 * (i % 7)}.5 {202 + 3 * (i // 7)} 8.5 {{{own}{fire}NoGravity:1b,Tags:["late{i}"],data:{{k:1}},'
+                'TicksFrozen:9}', f'{kind}, {name}: summon')
+            for field in ('TicksFrozen', 'data'):
+                cmd(f'data get entity {e} {field}', f'{kind}, {name}: {field} at once')
+        ops.append({'op': 'tick', 'n': 2})
+        for i, kind in enumerate(LITTLE):
+            for field in ('TicksFrozen', 'data'):
+                cmd(f'data get entity @e[tag=late{i},limit=1] {field}', f'{kind}, {name}: {field} after 2 ticks')
+        for i in range(len(LITTLE)):
+            cmd(f'kill @e[tag=late{i}]', 'cleanup', record=False)
+        ops.append({'op': 'tick', 'n': 2})
+    for kind in ('snowball', 'arrow', 'marker', 'item_display', 'lightning_bolt', 'eye_of_ender', 'armor_stand', 'cow'):
+        own = OWN[kind] + ',' if kind in OWN else ''
+        for form in FORMS:
+            for way in ('summon', 'merge'):
+                e = '@e[tag=form,limit=1]'
+                given = f',{form}' if way == 'summon' else ''
+                cmd(f'summon {kind} 4.5 206 4.5 {{{own}NoGravity:1b,Tags:["form"]{given}}}', f'{kind}, {form}: summon')
+                if way == 'merge':
+                    cmd(f'data merge entity {e} {{{form}}}', f'{kind}, {form}: merge')
+                cmd(f'data get entity {e} {form.split(":")[0]}', f'{kind}, {form}: {way}, read')
+                cmd(f'kill {e}', f'{kind}, {form}: kill', record=False)
+        ops.append({'op': 'tick', 'n': 25 if kind == 'cow' else 2})
+    return ops
+
+
 def main():
     if '--work-dir' not in sys.argv:
-        sys.argv += ['--work-dir', str(driver.lab.LOCAL / 'entity-unknown-fields')]
-    driver.corpus_module.groups = lambda: [('unknown fields', program(KINDS)), ('unknown fields read again', again())]
+        sys.argv += ['--work-dir', str(driver.lab.LOCAL / 'entity-common-fields')]
+    driver.corpus_module.groups = lambda: [
+        ('common fields', program(KINDS)), ('common fields read again', again()), ('data and frost', data_and_frost())]
     return driver.main()
 
 

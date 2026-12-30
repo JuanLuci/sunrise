@@ -49,6 +49,7 @@ use sunrise_sim::health::source_damage_type;
 use sunrise_sim::mobs::{MobRead, MobSyncedRef, MobSyncedWork};
 use sunrise_sim::store::{
     base::{BaseFlags, EntityBase},
+    classes_generated::EntityC,
     entity_store::{RuntimeBits, SyncBits},
     key::EntityKey,
     occupant::ServerOccupant,
@@ -9501,20 +9502,37 @@ impl crate::game::ServerGame<'_> {
         random: &sunrise_core::random::EntityRandom,
         p: &Projectile,
     ) {
+        let base = lp.common.lv.store.base(key);
+        let fire = p.arrow.as_deref().map_or(p.fire_ticks, |a| a.fire_ticks);
+        // Being set on fire thaws it, and a fireball is every tick.
+        let thaws = base.is_some_and(|base| {
+            base.synced().ticks_frozen != 0 && (p.kind.is_item_fireball() || fire > base.fire_ticks)
+        });
         let mut edit = self.edit_server(lp);
+        if thaws {
+            if let Some(mut synced) = edit.synced(ServerOccupant::Entity(key))
+                && let Some(mut view) = synced.view::<EntityC>()
+            {
+                view.set(EntityC::DATA_TICKS_FROZEN, 0);
+            }
+            edit.mutate_raw(key, |raw| {
+                if let Some(sunrise_core::nbt::Tag::Compound(fields)) = raw {
+                    fields.remove_str("TicksFrozen");
+                }
+            });
+        }
         let _ = edit.set_position(ServerOccupant::Entity(key), pos);
         if let Some((mut actor, _)) = edit.turn_view(key) {
             actor.set_velocity(vel);
             actor.set_rotation(p.yaw, p.pitch);
             actor.set_on_ground(p.ground.on_ground);
+            actor.set_fire_ticks(fire);
             if let Some(arrow) = p.arrow.as_deref() {
-                actor.set_fire_ticks(arrow.fire_ticks);
                 actor.set_fall_distance(arrow.fall_distance);
                 actor
                     .flags_mut()
                     .set(BaseFlags::NO_PHYSICS, arrow.no_physics);
             } else {
-                actor.set_fire_ticks(p.fire_ticks);
                 actor.set_fall_distance(p.fall_distance);
             }
         }

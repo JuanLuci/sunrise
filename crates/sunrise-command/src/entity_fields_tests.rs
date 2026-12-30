@@ -97,19 +97,27 @@ fn an_entity_keeps_the_readable_part_of_its_items() {
     }
 }
 
-/// The short way says yes only where the codec does, and leaves the value as it is.
 #[test]
-fn custom_data_and_frost_that_hold_nothing_are_not_kept() {
+fn custom_data_and_frost_are_left_as_they_are_saved() {
     for (given, read) in [
         ("{data:{},TicksFrozen:0,Air:0}", "{Air:0}"),
         ("{TicksFrozen:-3}", "{}"),
         ("{data:{k:1},TicksFrozen:9}", "{data:{k:1},TicksFrozen:9}"),
+        ("{TicksFrozen:9b}", "{TicksFrozen:9}"),
+        ("{TicksFrozen:9.7f}", "{TicksFrozen:9}"),
+        ("{TicksFrozen:4294967305L}", "{TicksFrozen:9}"),
+        (r#"{TicksFrozen:"9",data:5}"#, "{}"),
+        ("{data:[1]}", "{}"),
+        (r#"{data:"{k:1}"}"#, "{data:{k:1}}"),
+        (r#"{data:"{k:1} x"}"#, "{}"),
+        (r#"{data:"{}"}"#, "{}"),
     ] {
         let read = parse_snbt(read).unwrap().0;
         assert_eq!(settled("marker", false, given), (read, vec![]), "{given}");
     }
 }
 
+/// The short way says yes only where the codec does, and leaves the value as it is.
 #[test]
 fn a_plain_component_is_one_its_codec_reads_as_written() {
     let registries = Registries {
