@@ -167,7 +167,7 @@ impl crate::game::ServerGame<'_> {
             let block = lp.common.lv.world.block(head[0], head[1], head[2]);
             let bed_exists = self.common.res.facts().get(block).name.ends_with("_bed");
             let modded = !mod_api::__private::mods().is_empty();
-            let name = if modded {
+            let name = if modded && !gone {
                 self.server
                     .lan
                     .as_ref()
@@ -175,11 +175,10 @@ impl crate::game::ServerGame<'_> {
             } else {
                 None
             };
-            let mut keep_sleeping = true;
-            let mut wake_immediately = false;
-            // Player.tick's bed-rule check precedes living-entity continuation,
-            // for a dead player and a spectator too.
-            if bed_exists {
+            let mut keep_sleeping = !gone;
+            let mut wake_immediately = gone;
+            // Player.tick's bed-rule check precedes living-entity continuation.
+            if keep_sleeping && bed_exists {
                 let problem = self.sleep_problem(lp, true, true);
                 let mut may_continue = None;
                 if let Some(name) = name.as_deref() {
@@ -195,10 +194,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 keep_sleeping = may_continue.unwrap_or(problem.is_none());
             }
-            if keep_sleeping && gone {
-                keep_sleeping = false;
-                wake_immediately = true;
-            } else if keep_sleeping {
+            if keep_sleeping {
                 let problem = self.sleep_problem(lp, bed_exists, false);
                 let mut may_continue = None;
                 if let Some(name) = name.as_deref() {
