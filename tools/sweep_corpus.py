@@ -81,11 +81,16 @@ def entities(label, kinds='type=!player'):
     return shown(label, f'/execute as @e[{kinds},x=-8,y=150,z=-8,dx=32,dy=120,dz=32] run data get entity @s')
 
 
+def kill():
+    """Nothing alive is left: a dead body goes after twenty ticks, a cube of the smallest size leaves no others."""
+    return quiet(
+        '/clear @s', *[f'/execute as @e[type={kind}] run data merge entity @s {{Size:0}}' for kind in ('slime', 'magma_cube', 'sulfur_cube')],
+        '/kill @e[type=!player]', '/kill @e[type=!player]') + tick(21) + quiet('/kill @e[type=!player]') + tick(1) + sent('', False)
+
+
 def clear(floor='dirt', low=199):
     """An empty floor without neighbour updates, and nothing alive on it."""
-    return quiet(f'/fill 0 {low} 0 15 209 15 air strict', f'/fill 0 {low} 0 15 199 15 {floor} strict', '/clear @s',
-                 '/execute as @e[type=!player] run data merge entity @s {DeathTime:19s,Size:0}', '/kill @e[type=!player]',
-                 '/kill @e[type=!player]') + tick(2) + quiet('/kill @e[type=!player]') + tick(1) + sent('', False)
+    return quiet(f'/fill 0 {low} 0 15 209 15 air strict', f'/fill 0 {low} 0 15 199 15 {floor} strict') + kill()
 
 
 def setup(mode='survival'):

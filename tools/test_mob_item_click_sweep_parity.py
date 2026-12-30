@@ -21,21 +21,20 @@ TAMED = ['wolf', 'cat', 'parrot', 'horse', 'donkey', 'mule', 'llama', 'trader_ll
 
 
 def clicked(cases, first):
-    for index, batch in sweep.rounds(cases, [None] * 20):
+    for index, batch in sweep.rounds(cases, sweep.WIDE):
         ops = sweep.clear()
-        for n, _, (mob, nbt, item) in batch:
-            n += first
+        for n, (x, z), (mob, nbt, item) in batch:
+            ops += sweep.sync(first + n)
+            ops += sweep.quiet(f'/summon {mob} {x}.5 200 {z}.5 {{NoAI:1b,PersistenceRequired:1b,UUID:[I;7,0,0,{first + n}]{nbt}}}')
+        ops += sweep.tick(1) + sweep.sent('', False)
+        for n, (x, z), (mob, nbt, item) in batch:
             label = f'{item} on {mob}{{{nbt}}}'
-            who = f'00000007-0000-0000-0000-{n:012x}'
-            ops += sweep.sync(n) + sweep.quiet(f'/summon {mob} 8.5 200 8.5 {{NoAI:1b,PersistenceRequired:1b,UUID:[I;7,0,0,{n}]{nbt}}}',
-                                               f'/item replace entity @s weapon.mainhand with {item}{"" if item == "air" else " 2"}')
-            ops += sweep.tick(1) + sweep.sent('', False) + [{'op': 'mob_interact', 'uuid': who}, {'op': 'close_menu'}]
+            ops += sweep.sync(first + n) + sweep.quiet(f'/item replace entity @s weapon.mainhand with {item}{"" if item == "air" else " 2"}')
+            ops += [{'op': 'mob_interact', 'uuid': f'00000007-0000-0000-0000-{first + n:012x}'}, {'op': 'close_menu'}]
             ops += sweep.shown(label, '/data get entity @s Inventory', '/execute on vehicle run data get entity @s Pos')
-            ops += sweep.quiet('/ride @s dismount', '/tp @s 8.5 211 8.5 0 0') + sweep.tick(1)
-            ops += sweep.entities(label) + sweep.sent(label)
-            ops += sweep.quiet('/clear @s', '/execute as @e[type=!player] run data merge entity @s {DeathTime:19s,Size:0}', '/kill @e[type=!player]',
-                               '/kill @e[type=!player]') + sweep.tick(2) + sweep.quiet('/kill @e[type=!player]') + sweep.tick(1)
-        yield ops
+            ops += sweep.quiet('/ride @s dismount', '/tp @s 8.5 211 8.5 0 0', '/clear @s')
+        names = f'round {first + batch[0][0]}: ' + '; '.join(f'{x},{z} {item} on {mob}{{{nbt}}}' for _, (x, z), (mob, nbt, item) in batch)
+        yield ops + sweep.entities(names) + sweep.tick(1) + sweep.entities('+1 ' + names) + sweep.sent(names)
 
 
 def groups():
