@@ -22,6 +22,13 @@ const STAND_UP: i64 = 52;
 pub const DASH_COOLDOWN: i32 = 55;
 
 pub fn register(m: &mut Mob) {
+    let knob = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
+    for _ in 0..knob("HFS_DRAWS") {
+        let _ = m.random.next_int_bound(20);
+    }
+    if knob("HFS_EAGER") == 1 {
+        super::animal_brain::init(m, 0);
+    }
     m.extra.tame = true;
     // finalizeSpawn: fully standing.
     stand_up_instantly_at(m, 0);
