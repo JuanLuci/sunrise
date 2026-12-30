@@ -424,6 +424,8 @@ impl crate::game::ServerGame<'_> {
                     })
                 })
             });
+            // Fire, hunger and the like hurt during the body's tick.
+            g.wake_hit_sleeper(lp);
             // Player.aiStep's Inventory.tick and doTick's statistics are the body's.
             if body {
                 g.tick_maps(lp);

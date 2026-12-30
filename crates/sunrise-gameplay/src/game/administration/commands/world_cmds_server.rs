@@ -556,6 +556,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             if !skip {
+                self.wake_teleported(lp, t);
                 self.teleport_to(lp, t, to, None, false);
                 self.teleport_stops(lp, t);
             }
