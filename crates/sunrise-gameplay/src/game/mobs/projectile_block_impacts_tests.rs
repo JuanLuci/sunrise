@@ -1,6 +1,9 @@
 use crate::game::native_entity_refs::tests::with_game;
 use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
+use sunrise_gameplay_common::game::creatures::SpawnSite;
+use sunrise_sim::entities::arrows::OwnerLookup as _;
+use sunrise_sim::mobs::spawn_rules::Reason;
 use sunrise_sim::projectiles::{Projectile, ProjectileKind};
 
 const POS: [i32; 3] = [1, 64, 1];
@@ -66,6 +69,30 @@ fn a_burning_projectile_lights_the_block_it_hits() {
             assert_eq!(tnt, ("minecraft:tnt ".into(), 0));
             let tnt = hit(game, lp, ProjectileKind::SmallFireball, 20, "tnt", &[]);
             assert_eq!(tnt, ("minecraft:air ".into(), 1));
+        });
+    });
+}
+
+/// The ender dragon is kept apart from the mobs; its shots still have an owner, whom mods are asked about.
+#[test]
+#[ignore = "daily"]
+fn the_ender_dragon_is_the_owner_of_its_shots() {
+    with_game(|game| {
+        game.with_turn(|game, lp| {
+            let dragon = game
+                .spawn_dragon_facing(
+                    lp,
+                    [0.5, 100.0, 0.5],
+                    SpawnSite::Finalizing(Reason::Command),
+                    Some(0.0),
+                )
+                .unwrap();
+            let at = crate::game::server_side::ServerAtRef {
+                g: &*game,
+                lp: &*lp,
+            };
+            assert!(at.owner_present(dragon));
+            assert!(!at.owner_present(dragon + 1000));
         });
     });
 }

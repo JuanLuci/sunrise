@@ -51,32 +51,51 @@ def cases():
             yield block, 'blaze down', rule
         yield block, 'gone blaze down', 'no griefing'
         yield block, 'arrow of a gone blaze down', 'no griefing'
+        if block in ('campfire', 'tnt'):
+            for away in ('moved', 'Nether'):
+                for rule in (None, 'no griefing'):
+                    yield block, f'{away} blaze down', rule
+                    yield block, f'arrow of a {away} blaze down', rule
         for rule in (None, 'no griefing', 'adventure'):
             yield block, 'player down', rule
         for rule in ('no griefing', 'no tnt'):
             yield block, 'dispenser down', rule
+    # The fire beside the block, which a mob's fireball needs `mob_griefing` for.
+    for shot in ('blaze', 'gone blaze', 'moved blaze', 'Nether blaze'):
+        yield 'stone', f'{shot} down', 'no griefing'
+
+
+def spot(n):
+    """The z of case n. A fire asks for its next tick 30 to 39 ticks ahead, and that tick stays when the fire is
+    cleared: a later case's fire at the same place would get it early and could burn the TNT, by chance."""
+    return 2 + 4 * (n % 4)
 
 
 def shots(kind, n):
-    """The commands that shoot at (8, Y, 8)."""
+    """The commands that shoot at (8, Y, z)."""
+    z = spot(n)
     kind, way = kind.rsplit(' ', 1)
     down = way == 'down'
-    at = f'8.5 {Y + 2.2} 8.5' if down else f'6.2 {Y + 0.4} 8.5'
+    at = f'8.5 {Y + 2.2} {z}.5' if down else f'6.2 {Y + 0.4} {z}.5'
     motion = 'Motion:[0d,-0.6d,0d]' if down else 'Motion:[0.6d,0d,0d]'
     if kind == 'dispenser':
         # Close by, as its aim is drawn from the level's random numbers.
         x, y = (8, Y + 2) if down else (6, Y)
-        return [f'/setblock {x} {y} 8 dispenser[facing={way}]{{Items:[{{Slot:0b,id:"minecraft:fire_charge",count:1}}]}}',
-                f'/setblock {x} {y + 1} 8 redstone_block']
+        return [f'/setblock {x} {y} {z} dispenser[facing={way}]{{Items:[{{Slot:0b,id:"minecraft:fire_charge",count:1}}]}}',
+                f'/setblock {x} {y + 1} {z} redstone_block']
     if kind == 'blaze':
         return [f'/summon blaze 13.5 {Y} 13.5 {{NoAI:1b,Silent:1b,UUID:[I;1,2,3,{n}]}}',
                 f'/summon small_fireball {at} {{{motion},Owner:[I;1,2,3,{n}]}}']
-    if kind.endswith('gone blaze'):
-        # Slow and from higher up, so that the blaze is dead and removed (20 ticks) before the hit.
+    if kind.endswith(('gone blaze', 'moved blaze', 'Nether blaze')):
+        # Slow and from higher up, so that a killed blaze is removed (20 ticks) before the hit. The others live on in
+        # the Nether: one goes there after the shot, one was never here.
         shot = ('arrow', 'Motion:[0d,-0.2d,0d],NoGravity:1b,Fire:100s') if kind.startswith('arrow') else (
             'small_fireball', 'Motion:[0d,-0.19d,0d],acceleration_power:0.01d')
-        return [f'/summon blaze 13.5 {Y} 13.5 {{NoAI:1b,Silent:1b,UUID:[I;1,2,3,{n}]}}',
-                f'/summon {shot[0]} 8.5 {Y + 6.2} 8.5 {{{shot[1]},Owner:[I;1,2,3,{n}]}}', '/kill @e[type=blaze]']
+        here = '/execute in the_nether run summon' if kind.endswith('Nether blaze') else '/summon'
+        then = {'gone': ['/kill @e[type=blaze]'],
+                'moved': ['/execute in the_nether run tp @e[type=blaze] 8.5 100 8.5']}.get(kind.split()[-2], [])
+        return [f'{here} blaze 13.5 {Y} 13.5 {{NoAI:1b,Silent:1b,UUID:[I;1,2,3,{n}]}}',
+                f'/summon {shot[0]} 8.5 {Y + 6.2} {z}.5 {{{shot[1]},Owner:[I;1,2,3,{n}]}}', *then]
     if kind == 'player':
         return [f'/summon small_fireball {at} {{{motion},{PLAYER}}}']
     data = {'snowball': ',Fire:100s', 'arrow': ',Fire:100s', 'wither_skull': ',Fire:100s',
@@ -95,10 +114,12 @@ def program():
     cmd('/gamerule random_tick_speed 0', 'random ticks')
     cmd('/gamemode creative', 'mode', record=False)
     cmd('/forceload add 0 0', 'force')
+    cmd('/execute in the_nether run forceload add 0 0', 'force the Nether')
     cmd(f'/setblock 1 {Y + 12} 1 barrier', 'perch')
     cmd(f'/tp @s 1.5 {Y + 13} 1.5', 'perch the player', record=False)
     ops.append({'op': 'settle', 'required_chunks': [[0, 0]]})
     for n, (block, shot, rule) in enumerate(cases()):
+        z = spot(n)
         name = f'{shot} on {block}' + (f', {rule}' if rule else '')
         for text in RESET:
             cmd(text, f'{name}: reset', record=False)
@@ -107,7 +128,7 @@ def program():
         ops.append({'op': 'tick', 'n': 3})
         cmd('/kill @e[type=!player]', f'{name}: kill', record=False)
         cmd(f'/fill 0 {Y - 1} 0 15 {Y - 1} 15 stone', f'{name}: floor')
-        cmd(f'/setblock 8 {Y} 8 {BLOCKS[block]}', f'{name}: block', expect_result=1)
+        cmd(f'/setblock 8 {Y} {z} {BLOCKS[block]}', f'{name}: block', expect_result=1)
         for text in RULES.get(rule, ()):
             cmd(text, f'{name}: rule', record=False)
         ops.append({'op': 'tick', 'n': 1})
@@ -116,10 +137,12 @@ def program():
         for text in shots(shot, n):
             cmd(text, f'{name}: shoot', expect_result=1)
         base = BLOCKS[block].split('[')[0]
-        if 'gone blaze' in shot:
+        if any(f'{away} blaze' in shot for away in ('gone', 'moved', 'Nether')):
             ops.append({'op': 'tick', 'n': 25})
-            cmd('/execute if entity @e[type=blaze]', f'{name}: the blaze is gone')
-            cmd(f'/execute if block 8 {Y} 8 {base}', f'{name}: before the hit')
+            cmd('/execute if entity @e[type=blaze]', f'{name}: the blaze is alive in some dimension',
+                **({} if 'gone' in shot else {'expect_result': 1}))
+            cmd(f'/execute positioned 8 {Y} 8 if entity @e[type=blaze,distance=0..]', f'{name}: the blaze is here')
+            cmd(f'/execute if block 8 {Y} {z} {base}', f'{name}: before the hit')
             cmd('/execute if entity @e[type=!player]', f'{name}: the shot is still there')
         for tick in range(1, 13):
             if shot.startswith('wither_skull'):
@@ -128,11 +151,11 @@ def program():
                 ops.append({**sync, 'entity_id': sync['entity_id'] + 16 * tick})
             ops.append({'op': 'tick', 'n': 1})
             label = f'{name} tick {tick}'
-            cmd(f'/execute if block 8 {Y} 8 {base}', f'{label} block')
+            cmd(f'/execute if block 8 {Y} {z} {base}', f'{label} block')
             if base not in ('tnt', 'stone'):
-                cmd(f'/execute if block 8 {Y} 8 {base}[lit=true]', f'{label} lit')
+                cmd(f'/execute if block 8 {Y} {z} {base}[lit=true]', f'{label} lit')
             for x, y in ((8, Y), (8, Y + 1), (7, Y)):
-                cmd(f'/execute if block {x} {y} 8 fire', f'{label} fire at {x} {y}')
+                cmd(f'/execute if block {x} {y} {z} fire', f'{label} fire at {x} {y}')
             for field in ('fuse', 'owner'):
                 cmd(f'/data get entity @e[type=tnt,limit=1] {field}', f'{label} tnt {field}')
     for text in RESET:
