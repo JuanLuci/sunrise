@@ -252,14 +252,21 @@ impl OwnerLookup for ArmorStand {
     fn non_player_entity(&self, uuid: [i32; 4]) -> bool {
         uuid == [1, 2, 3, 4]
     }
+    fn owner_present(&self, id: u32) -> bool {
+        id == 5
+    }
 }
 fn primes_tnt(owner_uuid: Option<[i32; 4]>, mob_griefing: bool) -> bool {
+    primes_tnt_of(None, owner_uuid, mob_griefing)
+}
+fn primes_tnt_of(mob: Option<u32>, owner_uuid: Option<[i32; 4]>, mob_griefing: bool) -> bool {
     let rules = Rules {
         mob_griefing,
         owners: &ArmorStand,
         server: true,
     };
     let steps = run_in(&[([1, 18, 0], TNT)], 2, false, rules, |p, _| {
+        p.owner = mob.map(Who::Mob);
         p.owner_ref = owner_uuid
             .map(|u| crate::store::owner::EntityOwner::new(crate::store::base::uuid_to_u128(u)));
     });
@@ -283,6 +290,9 @@ fn an_arrow_owned_by_an_armor_stand_needs_mob_griefing_to_prime_tnt() {
     // An owner that isn't loaded is no owner (getOwner is null).
     assert!(primes_tnt(Some([9, 9, 9, 9]), false));
     assert!(primes_tnt(None, false));
+    // Nor is a mob that is gone, but one that is there needs the rule.
+    assert!(primes_tnt_of(Some(6), Some([9, 9, 9, 9]), false));
+    assert!(!primes_tnt_of(Some(5), Some([9, 9, 9, 9]), false));
 }
 
 #[test]
