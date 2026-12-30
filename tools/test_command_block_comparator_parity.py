@@ -94,6 +94,32 @@ def others():
     return ops
 
 
+def clones():
+    """A clone's data reaches the comparators there, with updates or without, over the same block or another."""
+    ops = []
+    fills = {}
+    for block, data, _ in BLOCKS:
+        fills.setdefault(block, data)
+    for block in ('chest', 'barrel', 'hopper[enabled=false]', 'furnace', 'crafter', 'jukebox[has_record=true]', 'lectern[has_book=true]', 'oak_shelf', 'command_block'):
+        for there, given in ((block, ''), (block, fills[block]), ('stone', '')):
+            source = '' if given else fills[block]
+            for mode in ('', ' replace', ' strict'):
+                ops += commands('clone', f'/setblock 10 200 10 {block}{{{source}}}')
+                if there == 'stone':
+                    ops += [op for op in play('stone', '', f'/clone 10 200 10 10 200 10 4 200 4{mode}') if op.get('cmd') != '/setblock 4 200 4 stone{}']
+                else:
+                    ops += play(there, given, f'/clone 10 200 10 10 200 10 4 200 4{mode}')
+        # The comparator comes along, before its block or after it.
+        for at, facing in ((9, 'east'), (11, 'west')):
+            for mode in ('', ' strict'):
+                label = f'{block} and a comparator at {at}{mode}'
+                ops += commands(label, f'/setblock 10 200 10 {block}{{{fills[block]}}}', f'/setblock {at} 200 10 comparator[facing={facing}]', f'/clone 9 200 10 11 200 10 3 200 6{mode}')
+                for _ in range(4):
+                    ops += [{'op': 'tick', 'n': 1}, *commands(label, f'/data get block {at - 6} 200 6 OutputSignal')]
+                ops += commands(label, '/fill 9 200 10 11 200 10 air', '/fill 3 200 6 5 200 6 air', '/kill @e[type=item,distance=..20]')
+    return ops
+
+
 def double():
     """The other half of a double chest hears nothing of its own."""
     ops = []
@@ -112,7 +138,7 @@ def double():
 def groups():
     setup = commands('setup', '/forceload add 0 0', '/gamemode creative @s', '/fill 0 199 0 15 199 15 stone', '/tp @s 8.5 200 8.5')
     setup += [{'op': 'wait_chunks', 'chunks': [[0, 0]]}, {'op': 'settle'}, {'op': 'tick', 'n': 40}, {'op': 'settle'}]
-    return [('block comparator setup', setup), ('block comparator', cases()), ('block comparator others', others()), ('block comparator double', double())]
+    return [('block comparator setup', setup), ('block comparator', cases()), ('block comparator others', others()), ('block comparator double', double()), ('block comparator clones', clones())]
 
 
 driver.corpus_module.groups = groups
