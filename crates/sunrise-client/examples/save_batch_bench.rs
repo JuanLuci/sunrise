@@ -297,8 +297,7 @@ fn main() -> sunrise_client::Result<()> {
             for (a, b) in before.iter_mut().zip(&after) {
                 assert_eq!(a.block_names, b.block_names);
                 // The scan lists a chunk's in no order, the snapshot in the order of its map.
-                let place: HashMap<_, _> =
-                    b.block_entities.iter().map(|(p, _)| *p).zip(0..).collect();
+                let place: HashMap<_, _> = b.block_entities.iter().map(|(p, _)| *p).zip(0..).collect();
                 a.block_entities.sort_by_key(|(p, _)| place[p]);
             }
             let encoded = serialize(&before, &registry, &biomes);
