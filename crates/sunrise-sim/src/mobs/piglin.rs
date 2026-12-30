@@ -476,19 +476,6 @@ pub fn brain_step(m: &mut Mob, cx: &mut Cx) {
     }
     update_activity(m, cx.base, cx.synced.read(), cx.w, cx.events);
 }
-/// `Zoglin.customServerAiStep` after the brain: `Zoglin.updateActivity` plays
-/// the angry grunt when the fight activity starts.
-pub(crate) fn zoglin_step(m: &mut Mob, cx: &mut Cx) {
-    let now = if m.ai.target.is_some() {
-        Activity::Fight
-    } else {
-        Activity::Idle
-    };
-    let before = std::mem::replace(&mut m.extra.piglin.activity, now);
-    if now == Activity::Fight && before != Activity::Fight {
-        m.voice(cx.base, cx.synced.read(), "entity.zoglin.angry", cx.events);
-    }
-}
 /// `HoglinAi.updateActivity`, `PiglinAi.updateActivity` and
 /// `PiglinBruteAi.updateActivity`: take the first valid activity and, when it
 /// is not the one it was in, make the sound that goes with the new one; a
@@ -1843,25 +1830,6 @@ pub(crate) fn register_hoglin(m: &mut Mob) {
         }),
     );
 }
-pub(crate) fn register_zoglin(m: &mut Mob) {
-    let g = &mut m.ai.goals;
-    g.add(0, Float);
-    // Zoglin.initMemories: MeleeAttack.create(40) for adults, 15 for babies.
-    g.add(2, MeleeAttack::new(1.0, true).intervals(40, 15));
-    g.add(5, Stroll::avoiding_water(0.4));
-    g.add(6, LookAtPlayer::new(8.0));
-    m.ai.targets.add(1, HurtByTarget::new());
-    m.ai.targets.add(2, NearestTarget::player(true));
-    // Zoglin.isTargetable: anything but creepers and other zoglins.
-    m.ai.targets.add(
-        3,
-        NearestTarget::new(
-            Prey::Filter(|s| !matches!(s.species, Species::Creeper | Species::Zoglin)),
-            true,
-        )
-        .interval(10),
-    );
-}
 /// `SetWalkTargetAwayFrom.pos(NEAREST_REPELLENT, 1.0, 8, true)` of the hoglin's
 /// idle activity: closer than 8 blocks to a repellent, walk away from it.
 #[derive(Clone, Debug)]
@@ -2466,13 +2434,16 @@ fn throw_target(m: &mut Mob, who: Who, cx: &mut Cx) {
     if power <= 0.0 {
         return;
     }
+    let Ok(random) = cx.level.random() else {
+        return;
+    };
     let position = cx.base.position();
     let away = Vec3::new(t.position.x - position.x, 0.0, t.position.z - position.z);
     // `yRot` takes the random whole number of degrees as radians, as vanilla does.
-    let angle = (m.random.next_int_bound(21).unwrap_or(10) - 10) as f32;
-    let scale = power * f64::from(m.random.next_float() * 0.5 + 0.2);
+    let angle = (random.next_int_bound(21).unwrap_or(10) - 10) as f32;
+    let scale = power * f64::from(random.next_float() * 0.5 + 0.2);
     let push = away.normalize().scale(scale).rotate_y(angle);
-    let up = power * f64::from(m.random.next_float()) * 0.5;
+    let up = power * f64::from(random.next_float()) * 0.5;
     let event = MobEvent::Push {
         target: who,
         velocity: [push.x, up, push.z],
@@ -2511,15 +2482,23 @@ pub(crate) fn hoglin_hurt_target(m: &mut Mob, who: Who, cx: &mut Cx) {
         event: 4,
         at: [position.x, position.y, position.z],
     });
+    let sound = if m.species() == Species::Zoglin {
+        "entity.zoglin.attack"
+    } else {
+        "entity.hoglin.attack"
+    };
+    m.voice(cx.base, cx.synced.read(), sound, cx.events);
     if m.species() == Species::Hoglin {
         on_hit_target(m, who, cx);
     }
     let attack = m.attrs.attack_damage;
-    let amount = if !m.is_baby() && attack as i32 > 0 {
-        attack / 2.0 + m.random.next_int_bound(attack as i32).unwrap_or(0) as f32
-    } else {
-        attack
-    };
+    let mut amount = attack;
+    if !m.is_baby()
+        && attack as i32 > 0
+        && let Ok(random) = cx.level.random()
+    {
+        amount = attack / 2.0 + random.next_int_bound(attack as i32).unwrap_or(0) as f32;
+    }
     let from = [position.x, position.y, position.z];
     match who {
         Who::Player => cx
@@ -2535,18 +2514,6 @@ pub(crate) fn hoglin_hurt_target(m: &mut Mob, who: Who, cx: &mut Cx) {
     if !m.is_baby() {
         throw_target(m, who, cx);
     }
-    let sound = if m.species() == Species::Zoglin {
-        "entity.zoglin.attack"
-    } else {
-        "entity.hoglin.attack"
-    };
-    let center = m.center(cx.base);
-    cx.events.push(MobEvent::Sound(
-        sound,
-        [center.x, center.y, center.z],
-        1.0,
-        1.0,
-    ));
 }
 /// `AbstractPiglinModel.setupAnim`: the ears flap around their default angle
 /// (30 degrees for adults, 5 for babies).
