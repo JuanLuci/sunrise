@@ -132,6 +132,80 @@ fn a_saved_guarded_anger_loads_its_uuid_and_ticks() {
     }
 }
 
+/// A piglin saved while it admires goes on admiring for the time it had left, and one that
+/// refuses gold after a hit goes on refusing it.
+#[test]
+fn a_saved_admiring_and_its_ban_load_with_their_ticks() {
+    let flag = |ttl: i64| Tag::compound([("value", Tag::Byte(1)), ("ttl", Tag::Long(ttl))]);
+    let template = mob();
+    let types = [(template.kind.id.clone(), template.kind.clone())].into();
+    for held in [true, false] {
+        let mut tag = vec![
+            ("id", Tag::String("minecraft:piglin".into())),
+            (
+                "Pos",
+                Tag::List(vec![
+                    Tag::Double(0.0f64.to_bits()),
+                    Tag::Double(64.0f64.to_bits()),
+                    Tag::Double(0.0f64.to_bits()),
+                ]),
+            ),
+            (
+                "Brain",
+                Tag::compound([(
+                    "memories",
+                    Tag::compound([
+                        ("minecraft:admiring_item", flag(40)),
+                        ("minecraft:admiring_disabled", flag(300)),
+                    ]),
+                )]),
+            ),
+        ];
+        if held {
+            let ingot = Tag::compound([
+                ("id", Tag::String("minecraft:gold_ingot".into())),
+                ("count", Tag::Int(1)),
+            ]);
+            tag.push(("equipment", Tag::compound([("offhand", ingot)])));
+        }
+        let (_, mut loaded, _) = mob_from_nbt(&Tag::compound(tag), &types, 2, None).unwrap();
+        let b = &loaded.extra.piglin;
+        let (used, unused) = if held {
+            (b.held_admire, b.seen_admire)
+        } else {
+            (b.seen_admire, b.held_admire)
+        };
+        assert_eq!((used.left(), unused.left()), (Some(40), None), "{held}");
+        assert_eq!(b.admire_disabled.left(), Some(300));
+        let save = |m: &Mob, loaded: Option<&Tag>| {
+            mob_to_nbt(
+                m,
+                &body(m),
+                MobSyncedWork::for_mob(m, None).read(),
+                loaded,
+                None,
+                |_| None,
+                &Default::default(),
+            )
+        };
+        let entry = |saved: &Tag, key: &str| {
+            let memories = saved.get("Brain").unwrap().get("memories").unwrap();
+            memories.get(key).cloned()
+        };
+        let saved = save(&loaded, None);
+        assert_eq!(entry(&saved, "minecraft:admiring_item"), Some(flag(40)));
+        assert_eq!(
+            entry(&saved, "minecraft:admiring_disabled"),
+            Some(flag(300))
+        );
+        // What ended is not saved again from the tag it was loaded from.
+        loaded.extra.piglin = Default::default();
+        let saved = save(&loaded, Some(&saved));
+        assert_eq!(entry(&saved, "minecraft:admiring_item"), None);
+        assert_eq!(entry(&saved, "minecraft:admiring_disabled"), None);
+    }
+}
+
 #[test]
 fn expired_owned_memory_cannot_resurrect_stale_raw_anger() {
     let mut m = mob();
