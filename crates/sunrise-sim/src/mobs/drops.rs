@@ -1,5 +1,5 @@
 //! `LivingEntity.die`'s drops around the game's loot rolls: `death_prelude` before them, `finish_death` after.
-use super::{Mob, MobSyncedWork, Species, equine, gear, raider};
+use super::{Mob, MobSyncedWork, Species, equine, gear, raider, species::is_animal};
 use crate::items::ItemStack;
 use std::sync::Arc;
 use sunrise_core::{
@@ -86,47 +86,6 @@ fn xp_reward(m: &Mob) -> i32 {
         s if is_monster(s) => 5,
         _ => 0,
     }
-}
-/// The mobs that extend `Animal`.
-pub fn is_animal(s: Species) -> bool {
-    use Species as S;
-    matches!(
-        s,
-        S::Armadillo
-            | S::Axolotl
-            | S::Bee
-            | S::Camel
-            | S::CamelHusk
-            | S::Cat
-            | S::Chicken
-            | S::Cow
-            | S::Donkey
-            | S::Fox
-            | S::Frog
-            | S::HappyGhast
-            | S::Goat
-            | S::Hoglin
-            | S::Horse
-            | S::Llama
-            | S::Mooshroom
-            | S::Mule
-            | S::Nautilus
-            | S::Ocelot
-            | S::Panda
-            | S::Parrot
-            | S::Pig
-            | S::PolarBear
-            | S::Rabbit
-            | S::Sheep
-            | S::SkeletonHorse
-            | S::Sniffer
-            | S::Strider
-            | S::TraderLlama
-            | S::Turtle
-            | S::Wolf
-            | S::ZombieHorse
-            | S::ZombieNautilus
-    )
 }
 /// AgeableWaterCreature and WaterAnimal.
 fn is_water_creature(s: Species) -> bool {

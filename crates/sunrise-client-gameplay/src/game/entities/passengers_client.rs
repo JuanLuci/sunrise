@@ -11,8 +11,8 @@ use sunrise_gameplay_common::game::seats_common::Seat;
 use sunrise_gameplay_common::minecart_seat::cart_seat_offset;
 use sunrise_level::fast_hash::FxHashMap;
 use sunrise_sim::mobs::MobRides as _;
-use sunrise_sim::mobs::drops::is_animal;
 use sunrise_sim::mobs::riders;
+use sunrise_sim::mobs::species::is_animal;
 use sunrise_sim::store::base::EntityBase;
 use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::store::occupant::ClientOccupant;
@@ -736,7 +736,7 @@ impl ClientGame<'_> {
         let attach = sunrise_gameplay_common::game::CommonGame::mob_passenger_attachment(
             vehicle,
             &vehicle_base,
-            sunrise_sim::mobs::drops::is_animal(rider.species()),
+            sunrise_sim::mobs::species::is_animal(rider.species()),
             place.0,
             place.1,
         );
