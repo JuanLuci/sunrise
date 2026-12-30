@@ -1,0 +1,3 @@
+# Comparators and decorated pots keep their data through commands.
+# PACKAGE TEST TARGET daily REASON; exact logical libtest identities, sorted.
+sunrise-client cut_layout::game::server_side::commands::data::unmapped_block_data_tests::a_comparator_and_a_pot_keep_components_and_clones_of_them_too lib daily resources

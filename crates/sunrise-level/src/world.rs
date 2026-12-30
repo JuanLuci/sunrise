@@ -1820,6 +1820,22 @@ fn read_components(components: &sunrise_core::nbt::Compound) -> Option<sunrise_c
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_block_entitys_data_holds_the_components_it_reads() {
+        let settled = |text: &str| {
+            let (mut tag, _) = sunrise_core::nbt::parse_snbt(text).unwrap();
+            super::settle_block_components("minecraft:banner", &mut tag);
+            tag
+        };
+        let tag = |text: &str| sunrise_core::nbt::parse_snbt(text).unwrap().0;
+        assert_eq!(
+            settled("{components:{repair_cost:5,nothing:1},a:1}"),
+            tag("{components:{\"minecraft:repair_cost\":5},a:1}")
+        );
+        assert_eq!(settled("{components:3}"), tag("{components:{}}"));
+        assert_eq!(settled("{a:1}"), tag("{a:1}"));
+    }
+
+    #[test]
     fn a_block_entity_drops_the_components_no_codec_takes() {
         let read = |text: &str| {
             let (tag, _) = sunrise_core::nbt::parse_snbt(text).unwrap();
