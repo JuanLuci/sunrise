@@ -22,6 +22,9 @@ const STAND_UP: i64 = 52;
 pub const DASH_COOLDOWN: i32 = 55;
 
 pub fn register(m: &mut Mob) {
+    if std::env::var("HFS_EAGER").is_ok() {
+        super::animal_brain::init(m, 0);
+    }
     m.extra.tame = true;
     // finalizeSpawn: fully standing.
     stand_up_instantly_at(m, 0);

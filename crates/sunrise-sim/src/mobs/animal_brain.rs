@@ -427,7 +427,15 @@ pub fn init(m: &mut Mob, shuffle_seed: i64) {
     b.list = match kind {
         Kind::Axolotl => axolotl_package(shuffle_seed),
         Kind::Sniffer => sniffer_package(shuffle_seed),
-        Kind::Camel => camel_package(shuffle_seed),
+        Kind::Camel => {
+            if std::env::var("HFS_EAGER").is_ok() {
+                let follow = sunrise_level::random_source::unique_seed();
+                let idle = sunrise_level::random_source::unique_seed();
+                camel_package(follow, idle)
+            } else {
+                camel_package(shuffle_seed, shuffle_seed)
+            }
+        }
         Kind::Ghastling => ghastling_package(shuffle_seed),
         Kind::CopperGolem => copper_golem_package(shuffle_seed),
         Kind::Tadpole => tadpole_package(shuffle_seed),
@@ -2552,7 +2560,7 @@ fn look_around(m: &mut Mob, base: &EntityBase) {
     mm.gaze_cooldown_ticks.set(wait);
 }
 /// `CamelAi.getActivities`, in `availableBehaviorsByPriority` order.
-fn camel_package(seed: i64) -> Vec<Entry> {
+fn camel_package(follow: i64, idle: i64) -> Vec<Entry> {
     use Act::*;
     let e = |prio: i32, act, b| Entry { prio, act, b };
     vec![
@@ -2583,7 +2591,7 @@ fn camel_package(seed: i64) -> Vec<Entry> {
             2,
             Idle,
             B::Gate(Box::new(Gate::run_one(
-                seed,
+                follow,
                 vec![
                     (
                         B::FollowTemptation {
@@ -2612,7 +2620,7 @@ fn camel_package(seed: i64) -> Vec<Entry> {
             Idle,
             B::Gate(Box::new(
                 Gate::run_one(
-                    seed,
+                    idle,
                     vec![
                         (
                             B::Stroll {
