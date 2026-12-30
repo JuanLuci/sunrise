@@ -1772,6 +1772,27 @@ impl Default for HealthRules {
     }
 }
 
+/// Leaves in the `components` of a block entity's data what one of `block` reads of them. A mod's
+/// own type keeps them as they were given.
+pub fn settle_block_components(block_entity: &str, tag: &mut sunrise_core::nbt::Tag) {
+    use sunrise_core::nbt::Tag;
+    if sunrise_game_data::block_entity_types::declared(block_entity) {
+        return;
+    }
+    if let Tag::Compound(map) = tag
+        && let Some(given) = map.get_str("components")
+    {
+        let read = match given {
+            Tag::Compound(given) => read_components(given),
+            _ => None,
+        };
+        map.insert(
+            "components".into(),
+            read.unwrap_or_else(|| Tag::Compound(Default::default())),
+        );
+    }
+}
+
 /// `components` as a block entity reads them: each under its full id and as its codec writes it,
 /// without the ones that no codec takes. `None` when none is left.
 fn read_components(components: &sunrise_core::nbt::Compound) -> Option<sunrise_core::nbt::Tag> {

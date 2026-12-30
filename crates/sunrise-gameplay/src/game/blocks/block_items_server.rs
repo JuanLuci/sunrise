@@ -1,6 +1,7 @@
 //! Server-owned block entity item helpers and placement tests.
 use crate::game::ServerGame;
 use sunrise_core::nbt::Tag;
+use sunrise_gameplay_common::game::block_items::components;
 use sunrise_gameplay_common::hoppers::HopperState;
 #[allow(unused_imports)]
 use sunrise_items::{item_data, items::ItemStack};
@@ -73,6 +74,22 @@ impl ServerGame<'_> {
         }
         if lp.common.lv.world.block_entities.get(&key).is_some() {
             self.apply_placed_item(lp, pos, stack, game_master);
+        } else if let Some(saved) = self.unmapped_block_data(lp, pos) {
+            let defaults = self
+                .common
+                .res
+                .items()
+                .component_defaults
+                .get(stack.item.as_ref());
+            let (placed, _) = block_entity_item::place_with_load_result(
+                &saved,
+                &components(stack),
+                game_master,
+                defaults,
+            );
+            if placed != saved {
+                self.load_unmapped_block_data(lp, pos, &placed);
+            }
         }
     }
 

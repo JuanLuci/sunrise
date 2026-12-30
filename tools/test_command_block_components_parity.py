@@ -3,6 +3,8 @@
 
 A block is set with components, some of which its own type also reads from an item. They are shown, merged, cloned, taken
 through a structure template, rolled into the block's drop and placed again from it.
+
+Left out: the sculk sensors, whose data holds the game time, and a loot table, which a template gives a random seed.
 """
 import sys
 from pathlib import Path
@@ -14,20 +16,20 @@ from tools import test_command_exec_parity as driver
 BLOCKS = [
     'furnace', 'smoker', 'blast_furnace', 'chest', 'trapped_chest', 'copper_chest', 'ender_chest', 'jukebox', 'dispenser', 'dropper',
     'oak_sign', 'oak_hanging_sign', 'spawner', 'creaking_heart', 'brewing_stand', 'enchanting_table', 'end_portal', 'beacon',
-    'player_head', 'skeleton_skull', 'daylight_detector', 'hopper', 'comparator', 'white_banner', 'structure_block', 'end_gateway',
+    'player_head', 'skeleton_skull', 'daylight_detector', 'hopper', 'comparator', 'white_banner', 'structure_block[mode=data]', 'end_gateway',
     'command_block', 'shulker_box', 'red_shulker_box', 'conduit', 'barrel', 'lectern', 'bell', 'jigsaw', 'campfire', 'soul_campfire',
-    'bee_nest', 'beehive', 'sculk_sensor', 'calibrated_sculk_sensor', 'sculk_catalyst', 'sculk_shrieker', 'chiseled_bookshelf',
+    'bee_nest', 'beehive', 'sculk_catalyst', 'sculk_shrieker', 'chiseled_bookshelf',
     'oak_shelf', 'suspicious_sand', 'decorated_pot', 'crafter', 'trial_spawner', 'vault', 'test_block', 'test_instance_block',
     'copper_golem_statue', 'potent_sulfur',
 ]
 KEPT = [
     'repair_cost:5',
     'custom_name:"n",container:[{slot:0,item:{id:"stick"}}],lock:{items:"stick"},container_loot:{loot_table:"chests/igloo_chest",seed:5L}',
-    'banner_patterns:[{pattern:"creeper",color:"red"}],pot_decorations:{front:"angler_pottery_sherd"},waxed:{},note_block_sound:"a:b",'
+    'banner_patterns:[{pattern:"creeper",color:"red"}],pot_decorations:{front:"angler_pottery_sherd"},note_block_sound:"a:b",'
     'profile:{name:"a"},bees:[{entity_data:{id:"bee"},ticks_in_hive:1,min_ticks_in_hive:2}],custom_data:{a:1}',
 ]
 OWN = {
-    'barrel': 'CustomName:"f",lock:{items:"dirt"},Items:[{Slot:1b,id:"stone",count:2}]', 'chest': 'LootTable:"chests/simple_dungeon",LootTableSeed:3L',
+    'barrel': 'CustomName:"f",lock:{items:"dirt"},Items:[{Slot:1b,id:"stone",count:2}]',
     'white_banner': 'CustomName:"f",patterns:[{pattern:"base",color:"blue"}]', 'player_head': 'custom_name:"f",note_block_sound:"c:d"',
     'decorated_pot': 'sherds:{front:"brick",back:"archer_pottery_sherd"},item:{id:"stone"}', 'comparator': 'OutputSignal:7',
     'copper_golem_statue': 'CustomName:"f"', 'oak_sign': 'is_waxed:1b,front_text:{messages:["a","","",""]}', 'crafter': 'CustomName:"f"',

@@ -397,6 +397,8 @@ fn collected_with(saved: &Tag, id: &str, mapped: &[(String, String)]) -> Compoun
         if let Some((component, value)) = collect(part, saved) {
             match value {
                 Some(v) => collected.insert(component.into(), v),
+                // Set only from data that has one: the block entity's own component stays.
+                None if matches!(part, Part::Loot | Part::Lock | Part::Waxed) => None,
                 None => collected.remove(&JavaString::from(component)),
             };
         }
