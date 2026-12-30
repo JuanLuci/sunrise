@@ -560,6 +560,34 @@ def scenarios():
         'player 40.5 -60 0.5',
         'mob minecraft:wither 0.5 -58 0.5 0 42',
     ], 'difficulty=2 time=18000')
+    # Zoglins (Zoglin.BRAIN_PROVIDER): strolling, looking and standing with nothing to hunt, then
+    # hunting a player and other mobs, adults and babies striking at their own rhythm, but never
+    # creepers and one another.
+    for i, seed in enumerate([401, 402, 403]):
+        add(f'zoglin_alone_{i}', 400, [f'mob minecraft:zoglin 0.5 -60 0.5 {90 * i} {seed} persistent'])
+    add('zoglin_player', 300, ['player 9.5 -60 3.5', 'mob minecraft:zoglin 0.5 -60 0.5 0 404 persistent'])
+    add('zoglin_baby_player', 300, ['player 7.5 -60 -4.5', 'mob minecraft:zoglin 0.5 -60 0.5 0 405 persistent baby'])
+    add('zoglin_creative_player', 300, ['player 5.5 -60 0.5 creative', 'mob minecraft:zoglin 0.5 -60 0.5 0 406 persistent'])
+    add('zoglin_spares', 300, ['mob minecraft:zoglin 0.5 -60 0.5 0 407 persistent',
+                               'mob minecraft:zoglin 4.5 -60 2.5 0 408 persistent baby',
+                               'mob minecraft:creeper 6.5 -60 0.5 0 409 persistent noai',
+                               'mob minecraft:ghast 0.5 -58 9.5 0 410 persistent noai'], 'difficulty=2 time=18000')
+    add('zoglin_hunts', 300, ['mob minecraft:zoglin 0.5 -60 0.5 0 411 persistent',
+                              'mob minecraft:ravager 9.5 -60 0.5 90 412 persistent noai',
+                              'mob minecraft:warden -4.5 -60 12.5 90 413 persistent noai'], 'difficulty=2 time=18000')
+    # Out of the follow range, a blow still makes the attacker its target, for 200 ticks.
+    add('zoglin_hurt_from_afar', 420, ['player 24.5 -60 0.5', 'mob minecraft:zoglin 0.5 -60 0.5 0 414 persistent',
+                                       'hurt 30 0', 'hurt 36 0', 'hurt 270 0'])
+    # It cannot get to the player on the pillar: 200 ticks later it lets go.
+    add('zoglin_cannot_reach', 500, ['fill 6 -60 0 6 -54 0 minecraft:stone', 'player 6.5 -53 0.5',
+                                     'mob minecraft:zoglin 0.5 -60 0.5 0 415 persistent'])
+    # It has no Swim: it walks on the bottom.
+    add('zoglin_pool', 300, ['fill -8 -64 -8 8 -61 8 minecraft:water', 'mob minecraft:zoglin 0.5 -62 0.5 0 416 persistent'])
+    # A herd: each hunts the nearest one it may attack.
+    add('zoglin_herd', 400, [f'mob minecraft:zoglin {3 * (i % 4)}.5 -60 {3 * (i // 4)}.5 {45 * i} {420 + i} persistent'
+                             + (' baby' if i % 3 == 0 else '') for i in range(12)]
+        + ['mob minecraft:iron_golem 14.5 -60 4.5 90 440 persistent noai',
+           'mob minecraft:ravager -6.5 -60 4.5 90 441 persistent noai'], 'difficulty=2 time=18000')
 
     return s
 

@@ -1,5 +1,6 @@
-//! The brains of the breeze (`Breeze.BRAIN_PROVIDER`, `BreezeAi`) and the
-//! creaking (`Creaking.BRAIN_PROVIDER`, `CreakingAi`), ported behaviour for
+//! The brains of the breeze (`Breeze.BRAIN_PROVIDER`, `BreezeAi`), the
+//! creaking (`Creaking.BRAIN_PROVIDER`, `CreakingAi`) and the zoglin
+//! (`Zoglin.BRAIN_PROVIDER`), ported behaviour for
 //! behaviour on the villager brain's memories (`villager_brain::Slot`):
 //! sensors with vanilla's scan delays, the core, idle and fight activities,
 //! and their behaviours started and ticked in `Brain.tick`'s order
@@ -51,7 +52,7 @@ impl Act {
     }
 }
 
-/// The memories either brain registers.
+/// The memories any of these brains registers.
 #[derive(Clone, Debug, Default)]
 pub struct Memories {
     pub attack_target: Slot<Who>,
@@ -117,7 +118,7 @@ enum Sensor {
     BreezeAttack,
 }
 
-/// A breeze's or creaking's brain.
+/// A breeze's, creaking's or zoglin's brain.
 #[derive(Clone, Debug)]
 pub struct Brain {
     pub(super) generation: u64,
@@ -127,6 +128,8 @@ pub struct Brain {
     pub activity: Act,
     default_activity: Act,
     list: Vec<Entry>,
+    /// Who hit a zoglin since its last tick, in order.
+    hits: Vec<Who>,
 }
 #[derive(Clone, Debug)]
 struct Entry {
@@ -153,7 +156,7 @@ pub(super) fn mem_ref(m: &Mob) -> &Memories {
 }
 /// Whether the species thinks with this brain.
 pub fn has_brain(s: Species) -> bool {
-    matches!(s, Species::Breeze | Species::Creaking)
+    matches!(s, Species::Breeze | Species::Creaking | Species::Zoglin)
 }
 
 /// `Brain.Provider.makeBrain`: the sensors' first scans are delayed by draws
@@ -174,10 +177,10 @@ pub fn init(m: &mut Mob, shuffle_seed: i64) {
         .iter()
         .map(|&k| (k, i64::from(m.random.next_int_bound(20).unwrap_or(0))))
         .collect();
-    let (list, default_activity) = if breeze {
-        (breeze_packages(shuffle_seed), Act::Fight)
-    } else {
-        (creaking_packages(shuffle_seed), Act::Idle)
+    let (list, default_activity) = match m.species() {
+        Species::Breeze => (breeze_packages(shuffle_seed), Act::Fight),
+        Species::Zoglin => (zoglin_packages(shuffle_seed), Act::Idle),
+        _ => (creaking_packages(shuffle_seed), Act::Idle),
     };
     let generation = m.next_brain_generation();
     m.extra.brain = Some(Box::new(Brain {
@@ -187,6 +190,7 @@ pub fn init(m: &mut Mob, shuffle_seed: i64) {
         activity: default_activity,
         default_activity,
         list,
+        hits: Vec::new(),
     }));
     m.stage_brain_behaviors(super::mod_behaviors::BehaviorTarget::Monster(generation));
 }
@@ -209,8 +213,7 @@ struct Bx<'a, 'w, 'l> {
     now: i64,
 }
 
-/// `Brain.tick`, then the species' `updateActivity`
-/// (`Breeze.customServerAiStep`, `Creaking.customServerAiStep`).
+/// `Brain.tick`, then the species' `updateActivity` in its `customServerAiStep`.
 pub fn tick(
     m: &mut Mob,
     base: &mut EntityBase,
@@ -245,10 +248,50 @@ pub fn tick(
         }
     }
     brain_mut(m).list = list;
+    let before = brain_mut(m).activity;
     update_activity(m);
     sync_target(m);
+    if m.species() == Species::Zoglin {
+        // An angry grunt as the fight starts.
+        if brain_mut(m).activity == Act::Fight && before != Act::Fight {
+            m.voice(cx.base, cx.synced.read(), "entity.zoglin.angry", cx.events);
+        }
+        let angry = mem_ref(m).attack_target.present();
+        cx.synced.set_aggressive(angry);
+    }
 }
-/// `BreezeAi.updateActivity` and `CreakingAi.updateActivity`.
+/// `Zoglin.hurtServer` past a blow it took: the attacker waits for the
+/// zoglin's next `aiStep`, where the world is at hand.
+pub(super) fn note_hit(m: &mut Mob, base: &EntityBase, attacker: Option<Who>) {
+    if m.species() == Species::Zoglin
+        && let Some(who) = attacker
+    {
+        ensure_brain(m, base);
+        brain_mut(m).hits.push(who);
+    }
+}
+/// The attacker becomes the target for 200 ticks if it may be attacked and is
+/// not more than 4 blocks further away than the current target.
+pub(super) fn zoglin_answers(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
+    if brain(m).is_none() {
+        return;
+    }
+    for who in std::mem::take(&mut brain_mut(m).hits) {
+        let Some(attacker) = w.target_info(who) else {
+            continue;
+        };
+        let current = mem_ref(m).attack_target.value();
+        let much_further = current.and_then(|t| w.target_info(t)).is_some_and(|t| {
+            m.distance_sqr(base, attacker.position) > m.distance_sqr(base, t.position) + 16.0
+        });
+        if can_attack(m, w, who) && !much_further {
+            let mm = mem(m);
+            mm.cant_reach_walk_target_since.clear();
+            mm.attack_target.set_ttl(who, 200);
+        }
+    }
+}
+/// The first valid activity: the fight while its memories allow it, else idle.
 fn update_activity(m: &mut Mob) {
     let frozen = m.species() == Species::Creaking && !super::creaking::can_move(m);
     let b = brain_mut(m);
@@ -267,7 +310,7 @@ fn fight_requirements(b: &Brain) -> bool {
     b.mem.attack_target.present()
         && (b.default_activity != Act::Fight || !b.mem.walk_target.present())
 }
-/// `Mob.getTarget` is `getTargetFromBrain` for both species.
+/// `Mob.getTarget` is `getTargetFromBrain` for these species.
 fn sync_target(m: &mut Mob) {
     m.ai.target = mem_ref(m).attack_target.value();
 }
@@ -367,15 +410,28 @@ fn sense_hurt(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
 fn targetable(m: &mut Mob, base: &EntityBase, w: &MobWorld, who: Who) -> bool {
     let range = m.attrs.follow_range;
     match who {
-        Who::Player => m.can_see_player(base, w, range),
-        Who::Mob(id) => {
-            let Some(s) = w.seen(id) else { return false };
-            s.alive && m.distance_sqr(base, s.position) <= range * range && m.sees(base, w, who)
+        Who::Player => {
+            let hidden = mem_ref(m).attack_target.value() != Some(who);
+            m.player_in_range(base, w, range, true, hidden)
         }
+        Who::Mob(_) => mob_in_sight(m, base, w, who),
     }
 }
-/// `LivingEntity.canAttack` with the species' own rule (`Breeze.canAttack`:
-/// players and iron golems only).
+/// `TargetingConditions.test`'s range and line of sight for a mob: how visible
+/// it is shortens the range, but not for the current `ATTACK_TARGET`.
+fn mob_in_sight(m: &mut Mob, base: &EntityBase, w: &MobWorld, who: Who) -> bool {
+    let Who::Mob(id) = who else { return false };
+    let Some(s) = w.seen(id) else { return false };
+    let range = m.attrs.follow_range;
+    let reach = if mem_ref(m).attack_target.value() == Some(who) {
+        range.max(2.0).powi(2)
+    } else {
+        w.reach_sqr(id, m, base, range)
+    };
+    s.alive && m.distance_sqr(base, s.position) <= reach && m.sees(base, w, who)
+}
+/// `Mob.canAttack` with the species' own rule (`Breeze.canAttack`: players
+/// and iron golems only).
 fn can_attack(m: &Mob, w: &MobWorld, who: Who) -> bool {
     match who {
         Who::Player => w
@@ -385,6 +441,7 @@ fn can_attack(m: &Mob, w: &MobWorld, who: Who) -> bool {
             let Some(s) = w.seen(id) else { return false };
             s.alive
                 && s.seen_as_enemy()
+                && s.species != Species::Ghast
                 && (m.species() != Species::Breeze || s.species == Species::IronGolem)
         }
     }
@@ -407,9 +464,9 @@ fn attackable(
     match who {
         Who::Player if current => m.can_keep_target_player(base, synced, w, range),
         Who::Player => m.can_target_player(base, synced, w, range, true),
-        Who::Mob(id) => {
-            let Some(s) = w.seen(id) else { return false };
-            m.distance_sqr(base, s.position) <= range * range && m.sees(base, w, who)
+        Who::Mob(_) => {
+            let own = w.teams.of(Who::Mob(base.id.get()));
+            !crate::scoreboard::teams_allied(own, w.teams.of(who)) && mob_in_sight(m, base, w, who)
         }
     }
 }
@@ -434,11 +491,13 @@ fn find_closest(
     m: &mut Mob,
     base: &EntityBase,
     w: &MobWorld,
-    filter: impl Fn(&Mob, Who) -> bool,
+    mut filter: impl FnMut(&mut Mob, Who) -> bool,
 ) -> Option<Who> {
-    let list = mem_ref(m).visible_mobs.get()?.list.clone();
-    list.into_iter()
-        .find(|&who| filter(m, who) && visible_test(m, base, w, who))
+    let count = mem_ref(m).visible_mobs.get()?.list.len();
+    (0..count).find_map(|i| {
+        let who = *mem_ref(m).visible_mobs.get()?.list.get(i)?;
+        (filter(m, who) && visible_test(m, base, w, who)).then_some(who)
+    })
 }
 /// `NearestVisibleLivingEntities.contains(entity)`.
 fn visible_contains(m: &mut Mob, base: &EntityBase, w: &MobWorld, who: Who) -> bool {
@@ -500,9 +559,46 @@ enum Finder {
     HurtBy,
     /// The creaking's `NEAREST_VISIBLE_ATTACKABLE_PLAYER`, while active.
     ActiveCreaking,
+    /// The nearest visible entity a zoglin may attack, neither a zoglin nor a
+    /// creeper.
+    ZoglinPrey,
+}
+/// When `StopAttackingIfTargetInvalid` lets go of a target that is still alive,
+/// reachable and attackable.
+#[derive(Clone, Copy, Debug)]
+enum StopWhen {
+    /// The breeze's: it was not attackable within the last 100 ticks.
+    Unseen,
+    /// The creaking's: it is no visible attackable player.
+    Unreachable,
+    /// The zoglin's.
+    Never,
+}
+/// Whose `MeleeAttack` it is, which decides when it may strike.
+#[derive(Clone, Copy, Debug)]
+enum Striker {
+    Creaking,
+    AdultZoglin,
+    BabyZoglin,
+}
+impl Striker {
+    fn ready(self, m: &Mob) -> bool {
+        match self {
+            Striker::Creaking => super::creaking::can_move(m),
+            Striker::AdultZoglin => !m.is_baby(),
+            Striker::BabyZoglin => m.is_baby(),
+        }
+    }
+    /// `ATTACK_COOLING_DOWN`'s time to live.
+    fn cooldown(self) -> i64 {
+        match self {
+            Striker::Creaking | Striker::AdultZoglin => 40,
+            Striker::BabyZoglin => 15,
+        }
+    }
 }
 
-/// The behaviours of both brains.
+/// The behaviours of these brains.
 #[derive(Clone, Debug)]
 enum B {
     Swim {
@@ -520,12 +616,11 @@ enum B {
         slide: bool,
     },
     StartAttacking(bool, Finder),
-    /// `StopAttackingIfTargetInvalid`: the breeze's while the target was
-    /// attackable within the last 100 ticks (`positives_left`), the
-    /// creaking's while a visible attackable player.
+    /// `StopAttackingIfTargetInvalid`; `positives_left` counts for
+    /// `StopWhen::Unseen`.
     StopAttacking {
         running: bool,
-        breeze: bool,
+        when: StopWhen,
         positives_left: i32,
     },
     /// A mod's behavior (#824), wrapped by `mod_behaviors`.
@@ -537,9 +632,9 @@ enum B {
         running: bool,
         until_next: i32,
     },
-    SetWalkTargetFromLookTarget(bool),
+    SetWalkTargetFromLookTarget(bool, f32),
     SetWalkTargetFromAttackTarget(bool),
-    MeleeAttack(bool),
+    MeleeAttack(bool, Striker),
     Shoot(Timed),
     LongJump(Timed),
     ShootWhenStuck(Timed),
@@ -605,9 +700,9 @@ impl B {
             | B::StopAttacking { running: r, .. }
             | B::RandomStroll(r, _)
             | B::SetEntityLookTargetSometimes { running: r, .. }
-            | B::SetWalkTargetFromLookTarget(r)
+            | B::SetWalkTargetFromLookTarget(r, _)
             | B::SetWalkTargetFromAttackTarget(r)
-            | B::MeleeAttack(r) => *r,
+            | B::MeleeAttack(r, _) => *r,
             B::Mod(e) => e.running(),
             B::RunOne(g) => g.running,
         }
@@ -711,6 +806,18 @@ impl B {
                         }
                         mem(m).nearest_visible_targetable_player.value()
                     }
+                    Finder::ZoglinPrey => {
+                        let (base, synced, w) = (&*cx.base, cx.synced.read(), cx.w);
+                        find_closest(m, base, w, |m, who| {
+                            let fair = match who {
+                                Who::Player => true,
+                                Who::Mob(id) => w.seen(id).is_some_and(|s| {
+                                    !matches!(s.species, Species::Zoglin | Species::Creeper)
+                                }),
+                            };
+                            fair && attackable(m, base, synced, w, who)
+                        })
+                    }
                 };
                 let Some(target) = target else { return false };
                 if !can_attack(m, cx.w, target) {
@@ -728,7 +835,7 @@ impl B {
             }
             B::StopAttacking {
                 running,
-                breeze,
+                when,
                 positives_left,
             } => {
                 let Some(target) = mem(m).attack_target.value() else {
@@ -739,23 +846,27 @@ impl B {
                     .cant_reach_walk_target_since
                     .value()
                     .is_some_and(|since| cx.now - since > 200);
-                let stop_when = if *breeze {
+                let stop_when = match when {
                     // Sensor.wasEntityAttackableLastNTicks(100).negate()
-                    if attackable(m, cx.base, cx.synced.read(), cx.w, target) {
-                        *positives_left = 100;
-                        false
-                    } else {
-                        *positives_left -= 1;
-                        *positives_left < 0
+                    StopWhen::Unseen => {
+                        if attackable(m, cx.base, cx.synced.read(), cx.w, target) {
+                            *positives_left = 100;
+                            false
+                        } else {
+                            *positives_left -= 1;
+                            *positives_left < 0
+                        }
                     }
-                } else {
                     // CreakingAi.isAttackTargetStillReachable
-                    let reachable = target == Who::Player
-                        && mem(m)
-                            .nearest_visible_targetable_players
-                            .get()
-                            .is_some_and(|l| l.contains(&Who::Player));
-                    !reachable
+                    StopWhen::Unreachable => {
+                        let reachable = target == Who::Player
+                            && mem(m)
+                                .nearest_visible_targetable_players
+                                .get()
+                                .is_some_and(|l| l.contains(&Who::Player));
+                        !reachable
+                    }
+                    StopWhen::Never => false,
                 };
                 if (!can_attack(m, cx.w, target) || tired || !alive || stop_when)
                     && let super::TargetChange::Set(target) =
@@ -815,7 +926,7 @@ impl B {
                 *running = true;
                 true
             }
-            B::SetWalkTargetFromLookTarget(running) => {
+            B::SetWalkTargetFromLookTarget(running, speed) => {
                 let mm = mem(m);
                 if mm.walk_target.present() {
                     return false;
@@ -825,7 +936,7 @@ impl B {
                 };
                 mm.walk_target.set(WalkTarget {
                     target: look,
-                    speed: 0.3,
+                    speed: *speed,
                     close: 3,
                 });
                 *running = true;
@@ -852,7 +963,10 @@ impl B {
                 *running = true;
                 true
             }
-            B::MeleeAttack(running) => {
+            B::MeleeAttack(running, striker) => {
+                if !striker.ready(m) {
+                    return false;
+                }
                 let mm = mem(m);
                 let Some(target) = mm.attack_target.value() else {
                     return false;
@@ -864,10 +978,7 @@ impl B {
                 let in_reach = w
                     .target_info(target)
                     .is_some_and(|t| m.within_melee_range(cx.base, cx.synced.read(), w, &t));
-                if !super::creaking::can_move(m)
-                    || !in_reach
-                    || !visible_contains(m, cx.base, w, target)
-                {
+                if !in_reach || !visible_contains(m, cx.base, w, target) {
                     return false;
                 }
                 mem(m).look_target.set(Tracker::Entity(target, true));
@@ -880,7 +991,7 @@ impl B {
                     events: cx.events,
                 };
                 super::ai::do_hurt_target(m, target, &mut gcx);
-                mem(m).attack_cooling_down.set_ttl(true, 40);
+                mem(m).attack_cooling_down.set_ttl(true, striker.cooldown());
                 *running = true;
                 true
             }
@@ -1022,9 +1133,9 @@ impl B {
             | B::StopAttacking { running: r, .. }
             | B::RandomStroll(r, _)
             | B::SetEntityLookTargetSometimes { running: r, .. }
-            | B::SetWalkTargetFromLookTarget(r)
+            | B::SetWalkTargetFromLookTarget(r, _)
             | B::SetWalkTargetFromAttackTarget(r)
-            | B::MeleeAttack(r) => *r = false,
+            | B::MeleeAttack(r, _) => *r = false,
             B::Swim { t, .. } => {
                 if now > t.end || !swim_condition(m, cx.base) {
                     self.do_stop(m, cx);
@@ -1124,9 +1235,9 @@ impl B {
             | B::StopAttacking { running: r, .. }
             | B::RandomStroll(r, _)
             | B::SetEntityLookTargetSometimes { running: r, .. }
-            | B::SetWalkTargetFromLookTarget(r)
+            | B::SetWalkTargetFromLookTarget(r, _)
             | B::SetWalkTargetFromAttackTarget(r)
-            | B::MeleeAttack(r) => *r = false,
+            | B::MeleeAttack(r, _) => *r = false,
             B::Swim { t, .. } | B::DoNothing(t) | B::ShootWhenStuck(t) | B::Slide(t) => {
                 t.running = false
             }
@@ -1612,15 +1723,7 @@ fn breeze_packages(seed: i64) -> Vec<Entry> {
                 ],
             ),
         ),
-        (
-            0,
-            Fight,
-            B::StopAttacking {
-                running: false,
-                breeze: true,
-                positives_left: 0,
-            },
-        ),
+        (0, Fight, stop_attacking(StopWhen::Unseen)),
         (1, Fight, B::Shoot(timed(20, 20))),
         (2, Fight, B::LongJump(timed(200, 200))),
         (3, Fight, B::ShootWhenStuck(timed(60, 60))),
@@ -1650,29 +1753,51 @@ fn creaking_packages(seed: i64) -> Vec<Entry> {
                 until_next: 0,
             },
         ),
-        (
-            12,
-            Idle,
-            run_one(
-                seed,
-                vec![
-                    (B::RandomStroll(false, 0.3), 2),
-                    (B::SetWalkTargetFromLookTarget(false), 2),
-                    (B::DoNothing(timed(30, 60)), 1),
-                ],
-            ),
-        ),
+        (12, Idle, wander(seed, 0.3)),
         (10, Fight, B::SetWalkTargetFromAttackTarget(false)),
-        (11, Fight, B::MeleeAttack(false)),
+        (11, Fight, B::MeleeAttack(false, Striker::Creaking)),
+        (12, Fight, stop_attacking(StopWhen::Unreachable)),
+    ])
+}
+/// The idle `RunOne` of a creaking and a zoglin: stroll, walk to what it looks
+/// at, or stand.
+fn wander(seed: i64, speed: f32) -> B {
+    run_one(
+        seed,
+        vec![
+            (B::RandomStroll(false, speed), 2),
+            (B::SetWalkTargetFromLookTarget(false, speed), 2),
+            (B::DoNothing(timed(30, 60)), 1),
+        ],
+    )
+}
+fn stop_attacking(when: StopWhen) -> B {
+    B::StopAttacking {
+        running: false,
+        when,
+        positives_left: 0,
+    }
+}
+/// `Zoglin.getActivities`: it has no `Swim`, so a zoglin sinks.
+fn zoglin_packages(seed: i64) -> Vec<Entry> {
+    use Act::*;
+    sorted(vec![
+        (0, Core, B::LookAtTargetSink(timed(45, 90))),
+        (1, Core, move_sink(150, 250, false)),
+        (10, Idle, B::StartAttacking(false, Finder::ZoglinPrey)),
         (
-            12,
-            Fight,
-            B::StopAttacking {
+            11,
+            Idle,
+            B::SetEntityLookTargetSometimes {
                 running: false,
-                breeze: false,
-                positives_left: 0,
+                until_next: 0,
             },
         ),
+        (12, Idle, wander(seed, 0.4)),
+        (10, Fight, B::SetWalkTargetFromAttackTarget(false)),
+        (11, Fight, B::MeleeAttack(false, Striker::AdultZoglin)),
+        (12, Fight, B::MeleeAttack(false, Striker::BabyZoglin)),
+        (13, Fight, stop_attacking(StopWhen::Never)),
     ])
 }
 
@@ -1781,3 +1906,6 @@ pub fn describe(m: &Mob) -> Option<(String, String)> {
 #[cfg(test)]
 #[path = "monster_brain/target_hook_tests.rs"]
 mod target_hook_tests;
+#[cfg(test)]
+#[path = "monster_brain/zoglin_tests.rs"]
+mod zoglin_tests;

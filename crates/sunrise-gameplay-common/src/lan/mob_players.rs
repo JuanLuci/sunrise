@@ -45,6 +45,10 @@ pub fn acts_on_player(e: &MobEvent) -> bool {
                 target: Who::Player,
                 ..
             }
+            | MobEvent::HoglinThrow {
+                target: Who::Player,
+                ..
+            }
             | MobEvent::EffectPlayer { .. }
             | MobEvent::AxolotlSupportPlayer { .. }
             | MobEvent::ParrotToShoulder { .. }

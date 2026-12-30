@@ -361,6 +361,14 @@ impl crate::game::ServerGame<'_> {
                         st.brain = was.brain;
                     }
                     slot.ai = old.ai;
+                    // A new brain starts with no attack target.
+                    if sunrise_sim::mobs::monster_brain::has_brain(slot.species()) {
+                        if unreadable_brain {
+                            slot.extra.brain = old.extra.brain;
+                        } else {
+                            slot.ai.target = None;
+                        }
+                    }
                     // Mob.readAdditionalSaveData updates persistent home fields,
                     // while retaining the rest of the live AI/runtime state.
                     entity_nbt::read_mob_home(slot, &tag);

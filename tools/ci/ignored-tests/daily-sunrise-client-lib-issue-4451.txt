@@ -85,6 +85,8 @@ sunrise-sim mobs::living::tests::living_jump_power_respects_honey_block_and_jump
 sunrise-sim mobs::living::tests::mob_edge_bounce_uses_supporting_column lib daily resources
 sunrise-client-lib mobs::model_layers::tests::the_humanoid_mesh_bakes_as_vanillas_zombie lib daily resources
 sunrise-sim mobs::monster_brain::target_hook_tests::start_attacking_brain_honors_cancel_and_redirect lib daily resources
+sunrise-sim mobs::monster_brain::zoglin_tests::a_baby_zoglin_strikes_more_often lib daily resources
+sunrise-sim mobs::monster_brain::zoglin_tests::a_zoglin_turns_on_who_hit_it_for_200_ticks lib daily resources
 sunrise-sim mobs::nautilus::cooldown_memory_tests::actual_mob_ticks_retain_noai_lifetime_and_apply_active_memory_boundaries lib daily resources
 sunrise-sim mobs::nav::tests::surface_search_from_above_keeps_the_top_nonsolid_block lib daily resources
 sunrise-sim mobs::nav::tests::surface_search_uses_the_world_build_range lib daily resources
