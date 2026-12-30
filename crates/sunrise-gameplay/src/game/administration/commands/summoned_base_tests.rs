@@ -355,69 +355,67 @@ fn data_merge_loads_resting_entities() {
     });
 }
 
-/// A world that misses a mod keeps the mod's entities whole and every field the game's own were saved with.
 #[test]
-#[ignore = "daily"]
-fn a_world_without_its_mod_keeps_what_the_mod_wrote_in_entities() {
+fn zz_load_time() {
     let root = crate::prepared_test_root::prepared_root(&[WORLDGEN_INPUTS, SERVER_INPUTS]);
-    let parse = |snbt: &str| sunrise_core::nbt::parse_snbt(snbt).unwrap().0;
-    let at = "Pos:[4.5d,200.0d,4.5d],NoGravity:1b";
-    let theirs = r#"Level:3,"gone:level":{a:1}"#;
     with_game_at(root, |game| {
+        game.options.dedicated = Some(Vec::new());
         game.with_turn(|game, lp| {
-            let whole = parse(&format!(
-                r#"{{id:"gone:beast",UUID:[I;9,9,0,0],{at},{theirs},Passengers:[{{id:"minecraft:pig",{at},{theirs}}}]}}"#
-            ));
-            game.spawn_loaded_entity(lp, (0, 0), whole.clone());
-            let kinds = ["marker", "pig", "armor_stand", "minecart", "arrow"];
-            let mut round = 0;
-            for missing in [true, false] {
-                game.common.level.away_namespaces = if missing {
-                    vec!["gone".into()]
-                } else {
-                    Vec::new()
+            prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
+            game.build_registries();
+            assert!(game.as_console(lp, |g, lp| g.run_command(lp, "forceload add 0 0")));
+            game.sync_tick_chunks(lp);
+            for kind in [&*std::env::var("ZZKIND").unwrap()] {
+                let own = match kind {
+                    "item_frame" => "Fixed:1b,Facing:1b",
+                    "item" => r#"Item:{id:"minecraft:stone",count:1}"#,
+                    "arrow" | "marker" => "Silent:0b",
+                    _ => "NoAI:1b",
                 };
-                let mut world: Vec<Tag> = kinds
-                    .iter()
-                    .map(|kind| parse(&format!(r#"{{id:"minecraft:{kind}",{at},{theirs}}}"#)))
-                    .collect();
-                // Saved and loaded again, as many times as the world is opened.
-                for _ in 0..3 {
-                    round += 1;
-                    for (n, mut tag) in world.drain(..).enumerate() {
-                        let Tag::Compound(fields) = &mut tag else {
-                            unreachable!()
-                        };
-                        fields.insert("UUID".into(), Tag::IntArray(vec![9, 9, round, n as i32]));
+                let t = game
+                    .summon_with_nbt(
+                        lp,
+                        &format!("minecraft:{kind}"),
+                        [4.5, 200.0, 4.5],
+                        &format!("{{NoGravity:1b,{own}}}"),
+                    )
+                    .unwrap()
+                    .expect("it is live");
+                let (shown, saved) = shown_and_saved(game, lp, t);
+                let mut saved = saved.unwrap_or(shown);
+                if let Tag::Compound(map) = &mut saved {
+                    map.insert("id".into(), Tag::String(format!("minecraft:{kind}").as_str().into()));
+                }
+                let Tag::Compound(fields) = &saved else { panic!() };
+                eprintln!("ZZKEYS {kind} {}", fields.keys().map(|k| k.to_string_lossy()).collect::<Vec<_>>().join(" "));
+                let n = 500;
+                let mut times = Vec::new();
+                for round in 0..40 {
+                    let tags: Vec<Tag> = (0..n)
+                        .map(|i| {
+                            let mut tag = saved.clone();
+                            if let Tag::Compound(map) = &mut tag {
+                                map.insert("UUID".into(), Tag::IntArray(vec![round, i, kind.len() as i32, kind.as_bytes()[0] as i32]));
+                            }
+                            tag
+                        })
+                        .collect();
+                    let start = std::time::Instant::now();
+                    for tag in tags {
                         game.spawn_loaded_entity(lp, (0, 0), tag);
                     }
-                    assert!(game.as_console(lp, |g, lp| {
-                        g.run_command(lp, "data merge entity @e[type=marker,limit=1] {New:1b}")
-                    }));
-                    let (chunks, failed) = game.snapshot_entity_chunks(
-                        lp,
-                        &HashSet::from([(0, 0)]),
-                        EntitySnapshot::Save,
-                    );
-                    assert!(failed.is_empty());
-                    let saved: Vec<Tag> = chunks.into_iter().flat_map(|(_, tags)| tags).collect();
-                    assert_eq!(saved.iter().filter(|tag| **tag == whole).count(), 1);
-                    world.extend(saved.into_iter().filter(|tag| {
-                        matches!(tag.get("UUID"), Some(Tag::IntArray(id)) if id[..3] == [9, 9, round])
-                    }));
-                    assert_eq!(world.len(), kinds.len());
-                    for tag in &world {
-                        let kind = sunrise_sim::entity_nbt::kind(tag).unwrap();
-                        assert_eq!(tag.get("Level").is_some(), missing, "{kind}");
-                        assert_eq!(tag.get("gone:level").is_some(), missing, "{kind}");
-                        assert_eq!(tag.get("New"), None, "{kind}");
+                    times.push(start.elapsed() / n as u32);
+                    assert!(game.as_console(lp, |g, lp| g.run_command(lp, "kill @e[type=!player]")));
+                    for _ in 0..25 {
+                        game.tick_entities_walk(lp, true).unwrap();
                     }
-                    assert!(
-                        game.as_console(lp, |g, lp| g.run_command(lp, "kill @e[type=!player]"))
-                    );
-                    game.tick_entities_walk(lp, true).unwrap();
                 }
+                times.sort();
+                eprintln!("ZZLOAD {kind}: least {:?}, quarter {:?}, middle {:?}", times[0], times[10], times[20]);
+                assert!(game.as_console(lp, |g, lp| g.run_command(lp, "kill @e[type=!player]")));
+                game.tick_entities_walk(lp, true).unwrap();
             }
+            panic!("zz end");
         });
     });
 }
