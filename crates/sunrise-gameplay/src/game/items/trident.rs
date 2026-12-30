@@ -10,6 +10,7 @@ use sunrise_core::{
     position::BlockPos,
     random::{EntityRandom, RandomSource},
 };
+use sunrise_gameplay_common::game::creatures::ProjectileHitter;
 use sunrise_gameplay_common::game::{dragon_common::SPECIAL, level_sounds_common::LevelSound};
 use sunrise_items::items::ItemStack;
 use sunrise_sim::{
@@ -1212,14 +1213,25 @@ impl crate::game::ServerGame<'_> {
                 } else {
                     false
                 };
-                if !refused_block && let Some((at, block, _)) = clip {
-                    self.trident_breaks_block(
-                        lp,
-                        id,
-                        &t,
-                        flight.length(),
-                        [block.x, block.y, block.z],
-                    );
+                if !refused_block && let Some((at, block, face)) = clip {
+                    // The state before the block answers, so a trident whose block changed or broke lets go next tick.
+                    t.last_state = Some(lp.common.lv.world.block(block.x, block.y, block.z));
+                    let cell = [block.x, block.y, block.z];
+                    let hitter = ProjectileHitter {
+                        // A guest here is `Who::Mob` in `owner_who`.
+                        owner: if owner.is_some() {
+                            Some(Who::Player)
+                        } else {
+                            owner_who
+                        },
+                        guest: t.guest,
+                        arrow: true,
+                        kind: "minecraft:trident",
+                        position: pos,
+                    };
+                    self.projectile_block_impact(lp, &hitter, cell, at, face)?;
+                    self.trident_breaks_block(lp, id, &t, flight.length(), cell);
+                    self.target_block_hit(lp, &hitter, cell, at, face);
                     t.stick_in_block(&mut pos, &mut vel, at, flight);
                     // AbstractArrow.onHitBlock: setCritArrow(false).
                     t.critical = false;
@@ -1231,7 +1243,6 @@ impl crate::game::ServerGame<'_> {
                         owner_who,
                         [block.x, block.y, block.z],
                     );
-                    t.last_state = Some(lp.common.lv.world.block(block.x, block.y, block.z));
                     let sound = t.hit_ground_sound();
                     self.server_play_sound(&sound, [stop.x, stop.y, stop.z], 1.0, 1.0);
                     let holder = owner_who.and_then(|owner| match owner {

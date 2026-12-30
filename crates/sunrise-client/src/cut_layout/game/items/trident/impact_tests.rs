@@ -91,4 +91,56 @@ fn an_already_discarded_trident_is_not_ticked_before_sweep() {
 
 use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 
+/// The player's trident 71 one block west of `block`, a tick from its west face.
+fn throw_at(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    block: &str,
+) -> EntityKey {
+    aim_trident_at_wall(game, lp);
+    let state = game.pack.assets.registry.default_state(block).unwrap();
+    lp.common.lv.world.set(2, 64, 0, state).unwrap();
+    let owner = game
+        .own_profile_uuid(lp)
+        .map(sunrise_sim::store::base::u128_to_uuid);
+    let key = trident_key(lp).unwrap();
+    let trident = lp.common.lv.bodies.tridents.get_mut(key).unwrap();
+    trident.set_owner_uuid(owner);
+    key
+}
+
+#[test]
+#[ignore = "daily"]
+fn a_trident_powers_a_target_block_and_counts_the_hit() {
+    with_probe(Action::Allow, true, |game, _| {
+        game.with_turn(|game, lp| {
+            let key = throw_at(game, lp, "minecraft:target");
+            game.tick_trident_body(lp, key).unwrap();
+            let state = lp.common.lv.world.block(2, 64, 0);
+            let state = game.pack.assets.registry.state(state).unwrap();
+            assert_eq!(state.properties.get("power").unwrap(), "15");
+            assert_eq!(lp.common.pl.stats.get("custom", "minecraft:target_hit"), 1);
+        });
+    });
+}
+
+#[test]
+#[ignore = "daily"]
+fn a_trident_falls_the_tick_after_it_breaks_its_block() {
+    with_probe(Action::Allow, true, |game, _| {
+        game.with_turn(|game, lp| {
+            let key = throw_at(game, lp, "minecraft:chorus_flower");
+            let stuck = |lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+                lp.common.lv.bodies.tridents.get(key).unwrap().in_ground
+            };
+            game.tick_trident_body(lp, key).unwrap();
+            let state = lp.common.lv.world.block(2, 64, 0);
+            assert_eq!(&*game.res.facts().get(state).name, "minecraft:air");
+            assert!(stuck(lp));
+            game.tick_trident_body(lp, key).unwrap();
+            assert!(!stuck(lp));
+        });
+    });
+}
+
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;

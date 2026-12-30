@@ -947,4 +947,46 @@ fn a_wither_killing_a_player_without_mob_griefing_drops_the_rose() {
     });
 }
 
+/// `TargetBlock` and `BellBlock` count a hit for the player who threw the trident, not for the host.
+#[test]
+#[ignore = "daily"]
+fn a_guests_trident_counts_its_block_hits_for_the_guest() {
+    if fresh(
+        "a_guests_trident_counts_its_block_hits_for_the_guest",
+        &["trident"],
+    ) {
+        return;
+    }
+    let mut resources = None;
+    let mut fixture = game(&mut resources);
+    let game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        for (id, z, block, stat) in [
+            (401, 2, "target", "minecraft:target_hit"),
+            (402, 5, "bell[facing=east]", "minecraft:bell_ring"),
+        ] {
+            assert!(game.run_command(lp, &format!("setblock 10 100 {z} {block}")));
+            let at = Vec3::new(8.5, 100.5, f64::from(z) + 0.5);
+            let mut base = sunrise_sim::store::base::EntityBase::new(
+                mod_api::EntityId::new(id).unwrap(),
+                mod_api::__private::entity_types::TRIDENT,
+                [0, 0, 0, id as i32],
+                at,
+                sunrise_sim::store::base::DEFAULT_MAX_AIR,
+            );
+            base.velocity = Vec3::new(4.0, 0.0, 0.0);
+            let mut trident = sunrise_sim::thrown_trident::ThrownTrident::remote(at, 0.0, 0.0);
+            trident.set_owner_uuid(Some(sunrise_sim::store::base::u128_to_uuid(u128::from(
+                CONN,
+            ))));
+            let random =
+                sunrise_core::random::EntityRandom::own(sunrise_core::random::LegacyRandom::new(0));
+            let key = game.spawn_trident(lp, base, trident, random).unwrap();
+            game.tick_trident_body(lp, key).unwrap();
+            assert_eq!(guest_stats(game, CONN).get("custom", stat), 1, "{block}");
+            assert_eq!(lp.common.pl.stats.get("custom", stat), 0, "{block}");
+        }
+    });
+}
+
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

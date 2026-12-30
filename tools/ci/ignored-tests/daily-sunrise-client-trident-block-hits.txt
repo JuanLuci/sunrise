@@ -1,0 +1,2 @@
+sunrise-client cut_layout::game::server_side::trident::impact_tests::a_trident_falls_the_tick_after_it_breaks_its_block lib daily resources
+sunrise-client cut_layout::game::server_side::trident::impact_tests::a_trident_powers_a_target_block_and_counts_the_hit lib daily resources
