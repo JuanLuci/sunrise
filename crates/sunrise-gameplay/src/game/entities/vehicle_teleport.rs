@@ -251,7 +251,7 @@ impl ServerGame<'_> {
             let attachment = sunrise_gameplay_common::game::CommonGame::mob_passenger_attachment(
                 self.mob_object(lp, root).unwrap(),
                 &vehicle_base,
-                sunrise_sim::mobs::drops::is_animal(m.species()),
+                sunrise_sim::mobs::species::is_animal(m.species()),
                 seat,
                 children.len(),
             );

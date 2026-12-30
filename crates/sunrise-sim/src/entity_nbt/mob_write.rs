@@ -723,7 +723,7 @@ pub fn write_mob(
         }
     }
     // Animal.addAdditionalSaveData: the love ticks left, whatever the save had.
-    if is_animal(id) {
+    if crate::mobs::species::is_animal(species) {
         map.insert("InLove".into(), Tag::Int(m.extra.in_love));
         // Animal.addAdditionalSaveData: the player who fed it.
         if let Some(cause) = m.extra.love_cause {
