@@ -138,24 +138,12 @@ impl crate::game::ServerGame<'_> {
         let Tag::Compound(compound) = tag else {
             return None;
         };
-        let mut posed = compound.clone();
-        let (at, velocity) = (base.position(), base.velocity);
-        let doubles = |v: [f64; 3]| Tag::List(v.map(|d| Tag::Double(d.to_bits())).to_vec());
-        posed.insert("Pos".into(), doubles([at.x, at.y, at.z]));
-        posed.insert(
-            "Motion".into(),
-            doubles([velocity.x, velocity.y, velocity.z]),
-        );
-        posed.insert(
-            "Rotation".into(),
-            Tag::List(vec![
-                Tag::Float(base.yaw.to_bits()),
-                Tag::Float(base.pitch.to_bits()),
-            ]),
-        );
+        let (at, velocity, rotation) = (base.position(), base.velocity, [base.yaw, base.pitch]);
         base.id = EntityId::new(id)?;
         let mut parts = (base, ColdBase::with_random(random));
-        EntityBaseCodec.read_base(&posed, &mut parts).ok()?;
+        EntityBaseCodec
+            .read_base_at(compound, at, velocity, rotation, &mut parts)
+            .ok()?;
         parts.0.uuid = uuid;
         Some(parts)
     }

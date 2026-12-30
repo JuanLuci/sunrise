@@ -30,10 +30,10 @@ use sunrise_sim::{
         base::{BaseFlags, EntityBase, SHARED_FLAG_ON_FIRE},
         classes_generated::{EntityC, ExperienceOrbC},
         codec::{
-            Anchor, BASE_KNOWN_KEYS, FamilyCodec as _, NESTED_TOP, NodeOutcome, Occurrence,
-            PlanRoot, PlanState, Provenance, RecordPlan, RetainedBranch, SavePurpose,
-            SectionLedger, TopEncode, UnknownNbtView, capture_unknown_top_level,
-            merge_passenger_order, write_tags, write_unknown_overlay,
+            Anchor, FamilyCodec as _, NESTED_TOP, NodeOutcome, Occurrence, PlanRoot, PlanState,
+            Provenance, RecordPlan, RetainedBranch, SavePurpose, SectionLedger, TopEncode,
+            UnknownNbtView, capture_unknown_top_level, merge_passenger_order, write_tags,
+            write_unknown_overlay,
         },
         cold::ColdBase,
         entity_store::{EntityStore, FamilyBody},
@@ -222,9 +222,7 @@ pub(in crate::game) fn capture_unknown_on_load(
     let Tag::Compound(fields) = tag else {
         return;
     };
-    let mut unknown = capture_unknown_top_level(fields, known_keys);
-    unknown.retain(|(key, _)| !BASE_KNOWN_KEYS.contains(&key.as_str()));
-    cold.unknown_nbt = unknown;
+    cold.unknown_nbt = capture_unknown_top_level(fields, known_keys);
 }
 
 /// Writes preserved unknown top-level keys from `unknown` after modelled keys without overwriting them.
