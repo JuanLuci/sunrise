@@ -201,7 +201,9 @@ impl crate::game::ClientGame<'_> {
         held.filter(|stack| &*stack.item == "minecraft:armor_stand")
             .is_some_and(|stack| {
                 self.common
-                    .armor_stand_spawn(&lp.common, hit, stack)
+                    .armor_stand_spawn(&lp.common, hit, stack, |room| {
+                        self.client_entity_in(lp, room)
+                    })
                     .is_some()
             })
     }
