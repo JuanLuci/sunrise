@@ -357,8 +357,8 @@ impl crate::game::ServerGame<'_> {
 
     /// `ComparatorBlockEntity.loadAdditional` (`getIntOr("OutputSignal", 0)`)
     /// for a comparator at `p`: None for any other block; else whether the
-    /// loaded output differs from the one it had (None inside when the tag
-    /// does not decode). The block's own metadata comes from `comparator_data`.
+    /// loaded output or components differ from those it had (None inside when
+    /// the tag does not decode). The block's own metadata comes from `comparator_data`.
     pub(in crate::game::server_side) fn load_comparator_output(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -366,7 +366,12 @@ impl crate::game::ServerGame<'_> {
         tag: &Tag,
     ) -> Option<Option<bool>> {
         let mut input = self.comparator_data(lp, p)?;
-        let before = input.get("OutputSignal").cloned();
+        let before = input.clone();
+        let components = match tag.get("components") {
+            Some(given @ Tag::Compound(_)) => given.clone(),
+            _ => empty(),
+        };
+        set_key(&mut input, "components", components);
         if let Some(value) = tag.get("OutputSignal") {
             set_key(&mut input, "OutputSignal", value.clone());
         } else if let Tag::Compound(map) = &mut input {
@@ -384,7 +389,24 @@ impl crate::game::ServerGame<'_> {
                 .comparator_outputs
                 .insert(pos, value);
         }
-        Some(Some(output != before))
+        if normalized.get("components") != before.get("components") {
+            // Kept with the chunk's data, all but the output.
+            let mut kept = normalized.clone();
+            if let Tag::Compound(map) = &mut kept {
+                map.remove_str("keepPacked");
+                map.remove_str("OutputSignal");
+            }
+            sunrise_gameplay_common::game::spill_common::put_saved_entity(
+                &mut lp.common.lv.world,
+                p,
+                kept,
+            );
+        }
+        Some(Some(
+            ["OutputSignal", "components"]
+                .iter()
+                .any(|key| normalized.get(key) != before.get(key)),
+        ))
     }
 
     /// `ComparatorBlockEntity.saveAdditional`: expose the circuit's live output,
@@ -398,43 +420,62 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         let pos = sunrise_core::position::BlockPos::new(p[0], p[1], p[2]);
+        let kept = lp
+            .common
+            .lv
+            .world
+            .chunks
+            .get(&(p[0] >> 4, p[2] >> 4))
+            .and_then(|chunk| chunk.saved.as_deref())
+            .and_then(|saved| {
+                saved.block_entities.iter().find(|t| {
+                    [t.get("x"), t.get("y"), t.get("z")]
+                        .map(|v| save::number(v).unwrap_or(0) as i32)
+                        == p
+                        && save::text(t.get("id")).as_deref() == Some("minecraft:comparator")
+                })
+            })
+            .and_then(sunrise_game_data::block_entity_nbt::canonical);
+        let kept = |key: &str| kept.as_ref().and_then(|tag| tag.get(key)).cloned();
         let output = lp
             .common
             .lv
             .block_ticks
             .comparator_outputs
             .get(&pos)
-            .copied()
-            .or_else(|| {
-                let saved = lp
-                    .common
-                    .lv
-                    .world
-                    .chunks
-                    .get(&(p[0] >> 4, p[2] >> 4))?
-                    .saved
-                    .as_deref()?;
-                let tag = saved.block_entities.iter().find(|t| {
-                    [t.get("x"), t.get("y"), t.get("z")]
-                        .map(|v| save::number(v).unwrap_or(0) as i32)
-                        == p
-                        && save::text(t.get("id")).as_deref() == Some("minecraft:comparator")
-                })?;
-                let tag = sunrise_game_data::block_entity_nbt::canonical(tag)?;
-                match tag.get("OutputSignal") {
-                    Some(Tag::Int(v)) => Some(*v),
-                    _ => None,
-                }
-            })
-            .unwrap_or(0);
+            .map(|&output| Tag::Int(output))
+            .or_else(|| kept("OutputSignal"))
+            .unwrap_or(Tag::Int(0));
         Some(Tag::compound([
-            ("OutputSignal", Tag::Int(output)),
-            ("components", empty()),
+            ("OutputSignal", output),
+            ("components", kept("components").unwrap_or_else(empty)),
             ("id", Tag::String("minecraft:comparator".into())),
             ("x", Tag::Int(p[0])),
             ("y", Tag::Int(p[1])),
             ("z", Tag::Int(p[2])),
         ]))
+    }
+
+    /// The data of a block entity that is in no level map: a comparator's or a decorated pot's.
+    pub(in crate::game::server_side) fn unmapped_block_data(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        p: [i32; 3],
+    ) -> Option<Tag> {
+        self.comparator_data(lp, p)
+            .or_else(|| self.common.pot_data(&lp.common, p))
+    }
+
+    /// Loads `tag` into the block entity [`Self::unmapped_block_data`] reads at `p`, if any.
+    pub(in crate::game::server_side) fn load_unmapped_block_data(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        p: [i32; 3],
+        tag: &Tag,
+    ) {
+        if self.load_comparator_output(lp, p, tag).is_none() {
+            self.set_pot_data(lp, p, tag);
+        }
     }
 
     // ---- accessors -----------------------------------------------------
@@ -588,16 +629,22 @@ impl crate::game::ServerGame<'_> {
             |row| self.capture_block_entity_payload(lp, key, &name, row, items),
         );
         // Over the NBT it was loaded from, as the chunk save and a loot roll read it.
-        Some(
-            sunrise_gameplay_common::game::spill_common::live_full_metadata(
-                &lp.common.lv.world,
-                key,
-                e,
-                &name,
-                items,
-                current,
-            ),
-        )
+        let mut tag = sunrise_gameplay_common::game::spill_common::live_full_metadata(
+            &lp.common.lv.world,
+            key,
+            e,
+            &name,
+            items,
+            current,
+        );
+        // `trySaveLootTable`: the items beside a loot table are not written.
+        if pending.is_some()
+            && matches!(e, sunrise_level::containers::BlockEntity::Chest(_))
+            && let Tag::Compound(map) = &mut tag
+        {
+            map.remove_str("Items");
+        }
+        Some(tag)
     }
     /// `BlockEntity.loadWithComponents` for the block entity at `key` from its full saved
     /// `tag` (id and position included): false when the tag doesn't decode.

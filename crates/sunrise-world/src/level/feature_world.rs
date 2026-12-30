@@ -147,7 +147,13 @@ impl<L: LevelAccess + ?Sized> PlacementContext for LevelFeatureWorld<'_, '_, L> 
         position: [i32; 3],
         nbt: sunrise_core::nbt::Compound,
     ) -> Result<(), PlacementQueryError> {
-        self.sim.level.load_block_entity(pos(position), nbt);
+        let at = pos(position);
+        if (self.sim.b).instance_of(self.sim.state(at), super::classes::Class::Comparator) {
+            // Its output is the circuit's.
+            let output = crate::datafix::dynamic::as_int(nbt.get_str("OutputSignal"), 0);
+            self.sim.ticks.comparator_outputs.insert(at, output);
+        }
+        self.sim.level.load_block_entity(at, nbt);
         Ok(())
     }
     fn ensure_template_block_entity(

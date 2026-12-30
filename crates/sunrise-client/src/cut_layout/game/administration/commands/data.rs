@@ -527,6 +527,9 @@ pub(crate) mod residency_tests;
 #[cfg(test)]
 pub(crate) mod hopper_cooldown_tests;
 
+#[cfg(test)]
+pub(crate) mod unmapped_block_data_tests;
+
 #[cfg(any(test, feature = "parity-fixtures"))]
 #[path = "data/rotation_tests.rs"]
 pub(crate) mod rotation_tests;

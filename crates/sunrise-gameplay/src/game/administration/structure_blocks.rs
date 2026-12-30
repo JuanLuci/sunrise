@@ -120,9 +120,11 @@ impl ServerGame<'_> {
                     if Some(state) == void || Some(state) == air {
                         continue;
                     }
-                    let stored = lp.common.lv.world.block_entities.contains_key(&at);
+                    let pos = [at.0, at.1, at.2];
+                    let stored = lp.common.lv.world.block_entities.contains_key(&at)
+                        || self.unmapped_block_data(lp, pos).is_some();
                     let nbt = stored.then(|| {
-                        let tag = self.full_block_entity_data(lp, [at.0, at.1, at.2]);
+                        let tag = self.full_block_entity_data(lp, pos);
                         let Some(Tag::Compound(mut c)) = tag else {
                             return Compound::new();
                         };
@@ -324,15 +326,35 @@ impl ServerGame<'_> {
         }
         // The block entities the template loaded reach the clients.
         let area = template.bounding_box([at.x, at.y, at.z], rotation, settings.pivot, mirror);
-        let keys: Vec<Pos> = lp
-            .common
-            .lv
-            .world
+        let world = &lp.common.lv.world;
+        let mut keys: Vec<Pos> = world
             .block_entities
             .keys()
             .copied()
             .filter(|k| area.is_inside([k.0, k.1, k.2]))
             .collect();
+        // Pots are in the chunks' data alone.
+        for cx in area.min[0] >> 4..=area.max[0] >> 4 {
+            for cz in area.min[2] >> 4..=area.max[2] >> 4 {
+                let saved = world
+                    .chunks
+                    .get(&(cx, cz))
+                    .and_then(|chunk| chunk.saved.as_deref());
+                let rows = saved.into_iter().flat_map(|saved| &saved.block_entities);
+                keys.extend(
+                    rows.filter(|tag| {
+                        sunrise_sim::save::text(tag.get("id")).as_deref()
+                            == Some("minecraft:decorated_pot")
+                    })
+                    .map(|tag| {
+                        ["x", "y", "z"]
+                            .map(|k| sunrise_sim::save::number(tag.get(k)).unwrap_or(0) as i32)
+                    })
+                    .filter(|&at| area.is_inside(at))
+                    .map(|[x, y, z]| (x, y, z)),
+                );
+            }
+        }
         for key in keys {
             self.mark_block_entity_updated(lp, key);
         }

@@ -397,6 +397,8 @@ fn collected_with(saved: &Tag, id: &str, mapped: &[(String, String)]) -> Compoun
         if let Some((component, value)) = collect(part, saved) {
             match value {
                 Some(v) => collected.insert(component.into(), v),
+                // Set only from data that has one: the block entity's own component stays.
+                None if matches!(part, Part::Loot | Part::Lock | Part::Waxed) => None,
                 None => collected.remove(&JavaString::from(component)),
             };
         }
@@ -689,11 +691,17 @@ fn place_with_inner(
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     tag.insert("components".into(), Tag::Compound(own));
-    let tag = Tag::Compound(tag);
-    (
-        canonical(&tag).unwrap_or(tag),
-        custom_data_loaded || mapped_changed,
-    )
+    let mut placed = canonical(&Tag::Compound(tag.clone())).unwrap_or(Tag::Compound(tag.clone()));
+    // Items set beside a loot table both stay, though a save writes the table alone.
+    if tag.remove(&JavaString::from("LootTable")).is_some()
+        && tag.contains_key(&JavaString::from("Items"))
+        && let Some(items) =
+            canonical(&Tag::Compound(tag)).and_then(|tag| tag.get("Items").cloned())
+        && let Tag::Compound(placed) = &mut placed
+    {
+        placed.insert("Items".into(), items);
+    }
+    (placed, custom_data_loaded || mapped_changed)
 }
 
 #[cfg(test)]
@@ -738,6 +746,50 @@ fn container_slots(container: Option<&Tag>) -> impl Iterator<Item = (i32, Compou
 
 #[cfg(test)]
 mod tests {
+
+    /// A shulker box without loot of its own gives the loot among its components.
+    #[test]
+    fn a_components_loot_lock_and_wax_stay_when_the_data_has_none() {
+        let kept =
+            r#""minecraft:container_loot":{loot_table:"a:b"},"minecraft:lock":{items:"a:c"}"#;
+        let saved = snbt(&format!(
+            r#"{{id:"minecraft:shulker_box",components:{{{kept},"minecraft:custom_name":"n"}}}}"#
+        ));
+        let collected = Tag::Compound(collected_components(&saved));
+        let wanted = snbt(&format!(r#"{{{kept},"minecraft:container":[]}}"#));
+        assert_eq!(collected, wanted);
+        let sign = snbt(r#"{id:"minecraft:sign",components:{"minecraft:waxed":{}}}"#);
+        assert!(
+            collected_components(&sign)
+                .get_str("minecraft:waxed")
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn a_container_takes_its_items_and_its_loot_table() {
+        for id in ["barrel", "chest", "shulker_box"] {
+            let saved = snbt(&format!(r#"{{id:"minecraft:{id}",x:0,y:0,z:0}}"#));
+            let components = patch(
+                r#"{"minecraft:container":[{slot:3,item:{id:"minecraft:diamond",count:7}}],"minecraft:container_loot":{loot_table:"a:b",seed:5L}}"#,
+            );
+            let (placed, _) = place_with(
+                &saved,
+                &format!("minecraft:{id}"),
+                &[],
+                &components,
+                false,
+                None,
+            );
+            assert_eq!(
+                placed.get("Items"),
+                Some(&snbt(r#"[{Slot:3b,id:"minecraft:diamond",count:7}]"#)),
+                "{id}"
+            );
+            assert_eq!(placed.get("LootTable"), Some(&Tag::String("a:b".into())));
+            assert_eq!(placed.get("LootTableSeed"), Some(&Tag::Long(5)));
+        }
+    }
 
     #[test]
     fn pick_strips_only_declared_keys() {
