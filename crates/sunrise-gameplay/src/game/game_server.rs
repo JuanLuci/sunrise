@@ -2224,7 +2224,7 @@ impl crate::game::ServerGame<'_> {
                             // The anger is at its target; without one nothing says at which player.
                             let named = m.ai.target != Some(mobs::Who::Player)
                                 || self.selected_mob_player_conn(lp, key) == sleeper;
-                            mobs::neutral_anger::angry_at_player(m, named, universal_anger, angry)
+                            mobs::neutral_anger::angry_at_player(m, named || true, universal_anger, angry)
                         })
             });
             if found {
