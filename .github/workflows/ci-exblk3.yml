@@ -1,0 +1,15 @@
+name: ci-exblk3
+on: { push: { branches: [ci-exblk3] } }
+permissions: { contents: read }
+jobs:
+  game:
+    runs-on: windows-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: rustup toolchain install 1.99.1 --profile minimal
+      - shell: bash
+        run: cargo +1.99.1 build --locked --profile fast -p sunrise-client-lib --example save_batch_bench && mkdir out && cp target/fast/examples/save_batch_bench.exe out/ && (cp target/fast/deps/*.dll out/ 2>/dev/null || true)
+      - uses: actions/upload-artifact@v4
+        with: { name: game-exblk3, path: out, retention-days: 5 }
