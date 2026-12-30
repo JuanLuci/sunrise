@@ -1,0 +1,4 @@
+# Which monsters keep a player from sleeping needs prepared resources.
+sunrise-gameplay game::server_side::beds::bed_monsters_tests::a_giants_head_alone_does_not_keep_the_player_up lib daily resources
+sunrise-gameplay game::server_side::beds::bed_monsters_tests::a_monsters_own_box_has_to_reach_the_one_round_the_bed lib daily resources
+sunrise-gameplay game::server_side::beds::bed_monsters_tests::a_zombified_piglin_has_to_be_angry_at_the_player lib daily resources
