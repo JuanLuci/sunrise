@@ -45,7 +45,8 @@ def program():
     cmd('execute if entity @s[type=player,nbt={Health:20f,Pos:[16d,205d,16d],playerGameType:3}]','owner-state',1)
     cmd('data get entity @s UUID','owner-uuid',4)
     cmd('scoreboard objectives add h268 dummy','objective',1)
-    cmd('execute store result score #start h268 run time query gametime','epoch-start',raw=True)
+    # Not compared: vanilla's driver runs ticks while it settles, Sunrise's doesn't. The clock's advance, below, is.
+    cmd('execute store result score #start h268 run time query gametime','epoch-start',record=False)
     for n,(name,kind,pos) in enumerate(ACTORS,1):
         at=' '.join(str(float(v)) for v in pos);coords='['+','.join(str(v)+'d' for v in pos)+']'
         extra=',NoAI:1b,Health:10f,PersistenceRequired:1b' if kind=='pig' else ',Health:20f' if kind=='armor_stand' else ',Item:{id:"minecraft:stone",count:1},PickupDelay:32767s'
@@ -80,7 +81,7 @@ def program():
     for name,kind,pos in ACTORS:
         cmd('execute if entity @e[type='+kind+',nbt={UUID:'+words(name)+',NoGravity:1b,Pos:['+','.join(str(v)+'d' for v in pos)+']}]',name+'-unchanged-state',1)
         cmd('data get entity '+uid(name),name+'-full-after',raw=True)
-    cmd('execute store result score #now h268 run time query gametime','epoch-end',raw=True)
+    cmd('execute store result score #now h268 run time query gametime','epoch-end',record=False)
     cmd('scoreboard players operation #now h268 -= #start h268','relative-clock-op',0)
     cmd('scoreboard players get #now h268','relative-clock',0)
     cmd('kill @e[tag=h268]','cleanup-actors',6)
