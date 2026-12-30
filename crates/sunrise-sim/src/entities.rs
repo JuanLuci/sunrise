@@ -1000,7 +1000,14 @@ impl ItemEntity {
                 "minecraft:cobweb" => {
                     stuck = Some(Vec3::new(0.25, f64::from(0.05_f32), 0.25));
                 }
-                "minecraft:powder_snow" => {
+                "minecraft:powder_snow"
+                    if stuck.is_some()
+                        || !crate::collisions::PowderSnowSubject::falls_above(
+                            *fall_distance,
+                            lo.y,
+                            cell[1],
+                        ) =>
+                {
                     stuck = Some(Vec3::new(f64::from(0.9_f32), 1.5, f64::from(0.9_f32)));
                 }
                 _ => {}
@@ -1465,10 +1472,13 @@ impl ExperienceOrb {
             base.pos.z.floor() as i32,
         );
         let bounds = self.bounds_at(*base.pos);
+        let subject = Some(crate::collisions::PowderSnowSubject::falling(
+            *base.fall_distance,
+        ));
         let mut scene = SceneCollisions {
             world,
             binding: collision,
-            subject: None,
+            subject,
         };
         // `boolean colliding = !level.noCollision(getBoundingBox())`: an orb
         // inside blocks takes no gravity until it is pushed out below.
@@ -1530,16 +1540,19 @@ impl ExperienceOrb {
         }
         // Entity.collide: the world border's walls and the entities that
         // `canBeCollidedWith` it (a boat, a shulker) stop the orb too.
-        let border = border.map(|b| (b, [base.pos.x, base.pos.z]));
-        let moved = crate::move_gate::scene_resolve_in_border_with(
+        let mut collisions = EntityCollisions {
+            blocks: scene,
+            entities,
+            border: border.map(|b| (b, [base.pos.x, base.pos.z])),
+        };
+        let moved = crate::move_gate::entities_resolve_with_context(
             &mut gate,
-            scene,
+            &mut collisions,
             bounds,
             wanted,
             0.0,
             self.ground.on_ground,
-            border,
-            entities,
+            crate::motion::BodyMotion::entity_context(base.id, *base.pos),
         )
         .unwrap_or(Vec3::ZERO);
         let from = *base.pos;
@@ -1553,7 +1566,7 @@ impl ExperienceOrb {
                     movement: (wanted, moved),
                     authoritative: server,
                     context: crate::motion::BodyMotion::entity_context(base.id, *base.pos),
-                    subject: None,
+                    subject,
                 },
                 &mut self.ground,
             );
@@ -4624,6 +4637,52 @@ mod entity_collision_tests {
             "the web holds it: {web} vs {free}"
         );
         assert!(snow < free, "powder snow slows it: {snow} vs {free}");
+    }
+
+    /// After a fall of more than 2.5 blocks an item lands on the snow's 0.9 high top, then sinks.
+    #[test]
+    #[ignore = "daily"]
+    fn a_fallen_item_lands_on_powder_snow() {
+        let Some(v) = crate::test_fixtures::vanilla() else {
+            return;
+        };
+        let (assets, facts) = (&v.assets, &v.facts);
+        let fluids = crate::motion::FluidResources::new(assets, facts).unwrap();
+        let collision = &v.collision;
+        let mut world = World::test_scene_with_placements(assets, &[], 3).unwrap();
+        let snow = assets
+            .registry
+            .default_state("minecraft:powder_snow")
+            .unwrap();
+        world.set(20, 10, 20, snow).unwrap();
+        for (fallen, lands) in [(3.0, true), (2.0, false)] {
+            let mut item = falling_item(20.5, 11.125, 20.5, 0.0, -0.4, 0.0);
+            item.fall_distance = fallen;
+            let mut tick = |item: &mut placed::Placed<ItemEntity>| {
+                item.tick(
+                    &world,
+                    assets.registry,
+                    facts,
+                    collision,
+                    false,
+                    &fluids,
+                    &[],
+                    None,
+                    None,
+                );
+            };
+            tick(&mut item);
+            assert_eq!(item.ground.on_ground, lands, "after {fallen} blocks");
+            let top = 10.0 + f64::from(0.9_f32);
+            if lands {
+                assert_eq!(item.pos.y, top);
+                assert_eq!(item.fall_distance, 0.0);
+                for _ in 0..12 {
+                    tick(&mut item);
+                }
+            }
+            assert!(item.pos.y < top, "it sinks, y={}", item.pos.y);
+        }
     }
 
     #[test]

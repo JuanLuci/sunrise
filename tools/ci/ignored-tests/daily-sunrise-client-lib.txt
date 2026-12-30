@@ -35,6 +35,7 @@ sunrise-sim entities::armor_stand_motion_tests::honey_slide_runs_after_stand_tra
 sunrise-sim entities::armor_stand_motion_tests::leather_boots_walk_on_powder_snow lib daily resources
 sunrise-sim entities::armor_stand_motion_tests::the_world_border_stops_an_armor_stand lib daily resources
 sunrise-sim entities::entity_collision_tests::a_cobweb_and_powder_snow_slow_an_item lib daily resources
+sunrise-sim entities::entity_collision_tests::a_fallen_item_lands_on_powder_snow lib daily resources
 sunrise-sim entities::entity_collision_tests::an_item_lands_on_an_entity_box_under_it lib daily resources
 sunrise-sim entities::fluids::tests::a_boat_box_is_pushed_by_the_current_it_sits_in lib daily resources
 sunrise-sim entities::fluids::tests::an_orb_whose_eye_dips_into_water_floats_with_its_feet_in_air lib daily resources

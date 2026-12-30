@@ -2,11 +2,10 @@ use super::minecarts::Minecart;
 use crate::game::ServerGame;
 use sunrise_core::{geometry::Vec3, position::BlockPos};
 use sunrise_gameplay_common::game::collision_source::Mover;
-use sunrise_level::collisions::SceneCollisions;
+use sunrise_level::collisions::{PowderSnowSubject, SceneCollisions};
 use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::store::move_gate::{MoveGate as StoreMoveGate, MoveOutcome};
 use sunrise_sim::store::occupant::ServerOccupant;
-use sunrise_world::collision_context::CollisionContext;
 
 #[cfg(test)]
 #[path = "minecart_slope_collision_tests.rs"]
@@ -58,10 +57,11 @@ impl ServerGame<'_> {
             c.stuck = Vec3::ZERO;
             velocity = Vec3::ZERO;
         }
+        let subject = Some(PowderSnowSubject::falling(c.fall_distance));
         let scene = SceneCollisions {
             world: &lp.common.lv.world,
             binding: self.common.collision,
-            subject: None,
+            subject,
         };
         // A zero move stays zero whatever surrounds it, so a cart at rest gathers no entity boxes.
         let entities = if delta.length_squared() == 0.0 {
@@ -83,7 +83,7 @@ impl ServerGame<'_> {
             delta,
             0.0,
             c.ground.on_ground,
-            CollisionContext::position(bounds.min_position().y)
+            sunrise_sim::motion::BodyMotion::entity_context(id, position)
                 .passing(self.blocks_cart_passes(lp, id, position)),
         ) {
             let from = position;
@@ -129,7 +129,7 @@ impl ServerGame<'_> {
                         authoritative: true,
                         context: sunrise_sim::motion::BodyMotion::entity_context(id, position)
                             .passing(passed),
-                        subject: None,
+                        subject,
                     },
                     &mut c.ground,
                 );
