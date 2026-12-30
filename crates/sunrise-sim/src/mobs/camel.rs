@@ -31,6 +31,10 @@ pub fn register(m: &mut Mob) {
     }
     m.extra.tame = true;
     let tempt = m.kind.tempt.clone();
+    if std::env::var("HFS_NOGOALS").is_ok() {
+        stand_up_instantly_at(m, 0);
+        return;
+    }
     let g = &mut m.ai.goals;
     // CamelAi speed modifiers (times the 0.09 movement speed attribute).
     g.add(0, Float);
