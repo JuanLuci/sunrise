@@ -1,0 +1,15 @@
+name: ci-tunk1
+on:
+  push:
+    branches: [ci-tunk1]
+permissions:
+  contents: read
+jobs:
+  t:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: rustup toolchain install 1.99.1 --profile minimal
+      - run: cargo +1.99.1 test --locked --profile fast -p sunrise-command --lib zz_time -- --nocapture 2>&1 | grep -aE "ZZTIME|^error|test result" -A5

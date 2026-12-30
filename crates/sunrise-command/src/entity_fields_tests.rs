@@ -309,3 +309,38 @@ fn an_entity_of_a_mod_keeps_every_field() {
         assert_eq!(read(kind, false, &[], given), whole, "{kind}");
     }
 }
+
+#[test]
+fn zz_time() {
+    let given = r#"{id:"minecraft:cow",Pos:[0d,0d,0d],Motion:[0d,0d,0d],Rotation:[0f,0f],fall_distance:0d,Fire:-1s,Air:300s,OnGround:1b,Invulnerable:0b,PortalCooldown:0,UUID:[I;1,2,3,4],Health:10f,HurtTime:0s,HurtByTimestamp:0,DeathTime:0s,AbsorptionAmount:0f,attributes:[],FallFlying:0b,Brain:{memories:{}},CanPickUpLoot:0b,PersistenceRequired:0b,drop_chances:{},LeftHanded:0b,Age:0,ForcedAge:0,InLove:0,variant:"minecraft:temperate",sound_variant:"minecraft:classic"}"#;
+    let registries = Registries::default();
+    let known = Known {
+        registries: &registries,
+        item: &|_| true,
+        had: &|_, _| true,
+        away: &[],
+        owned: &|_| false,
+    };
+    let mut tag = parse_snbt(given).unwrap().0;
+    let n = 200_000u32;
+    let whole = tag.clone();
+    for _ in 0..3 {
+        let t = std::time::Instant::now();
+        for _ in 0..n {
+            drop_unread("minecraft:cow", std::hint::black_box(&mut tag), &known);
+        }
+        let a = t.elapsed() / n;
+        let t = std::time::Instant::now();
+        for _ in 0..n {
+            settle("minecraft:cow", true, std::hint::black_box(&mut tag), &known);
+        }
+        let b = t.elapsed() / n;
+        let t = std::time::Instant::now();
+        for _ in 0..n {
+            std::hint::black_box(whole.clone());
+        }
+        println!("ZZTIME drop {a:?} settle {b:?} one copy {:?}", t.elapsed() / n);
+    }
+    assert_eq!(tag, whole);
+    panic!("ZZTIME end");
+}
