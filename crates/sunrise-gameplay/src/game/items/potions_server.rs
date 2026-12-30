@@ -800,6 +800,7 @@ impl crate::game::ServerGame<'_> {
                 }
 
                 lp.pl.combat.0.forget_noted(canceled);
+                self.wake_hit_sleeper(lp);
                 self.finish_guest_damage(lp);
             }
             EffectAction::Poison => {
@@ -819,6 +820,7 @@ impl crate::game::ServerGame<'_> {
                         id,
                         1.0,
                     );
+                    self.wake_hit_sleeper(lp);
                     self.finish_guest_damage(lp);
                 }
             }

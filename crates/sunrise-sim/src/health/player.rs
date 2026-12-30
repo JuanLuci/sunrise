@@ -397,6 +397,8 @@ pub(crate) struct Environment<'a> {
     pub(crate) level: DamageLevel<'a>,
     /// The player's entity id, and the causing entity's (0: none or not known).
     pub(crate) entity: i32,
+    /// Asleep, until this hit gets past the immunities.
+    pub(crate) sleeping: bool,
     /// Where the player stands and looks, for the incoming-damage hook.
     pub(crate) victim: Victim,
     pub(crate) victim_motion: (f64, bool),
