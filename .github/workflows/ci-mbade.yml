@@ -1,0 +1,28 @@
+# Throwaway: compiles the fork's command fix and builds the Windows game, to compare with vanilla on a PC. Delete the branch after.
+name: ci-mbade
+on:
+  push:
+    branches: [ci-mbade]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  SUNRISE_TELEMETRY_URL: "off"
+jobs:
+  game:
+    runs-on: windows-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: rustup toolchain install 1.99.1 --profile minimal
+      - shell: bash
+        run: |
+          cargo +1.99.1 build --locked --profile fast -p sunrise-game --bin sunrise-client --no-default-features --features audio
+          cargo +1.99.1 build --locked --profile fast -p sunrise-prepare
+          mkdir out && cp target/fast/sunrise-client.exe target/fast/sunrise-prepare.exe out/
+          cp target/fast/*.dll out/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        with: { name: game-mbade, path: out, retention-days: 5 }
