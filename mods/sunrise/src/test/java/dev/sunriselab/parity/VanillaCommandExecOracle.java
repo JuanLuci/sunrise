@@ -182,6 +182,7 @@ public final class VanillaCommandExecOracle {
         }
 
         ServerPlayer player;
+        boolean respawned;
 
         // The fallback table has no random_sequence. Use the actual rod item,
         // so the level-random pitch draw happens at vanilla's real call site.
@@ -654,6 +655,16 @@ public final class VanillaCommandExecOracle {
                         var baseSource = op.has("source") && op.get("source").getAsString().equals("console")
                                 ? this.createCommandSourceStack().withSource(player.commandSource())
                                 : player.createCommandSourceStack();
+                        // The game's own player after a respawn: its feedback is still ours to read.
+                        if (respawned) baseSource = baseSource.withSource(new net.minecraft.commands.CommandSource() {
+                            @Override public void sendSystemMessage(Component message) {
+                                messages.add(spans(message));
+                                rawMessages.add(message);
+                            }
+                            @Override public boolean acceptsSuccess() { return true; }
+                            @Override public boolean acceptsFailure() { return true; }
+                            @Override public boolean shouldInformAdmins() { return true; }
+                        });
                         var source = baseSource.withCallback((success, value) -> {
                             JsonArray r = new JsonArray();
                             r.add(success);
@@ -1017,11 +1028,21 @@ public final class VanillaCommandExecOracle {
                                 : net.minecraft.world.InteractionHand.MAIN_HAND,
                             net.minecraft.world.phys.Vec3.ZERO, false));
                     }
+                    case "respawn" -> {
+                        // The death screen's button, through the handler of its packet.
+                        var dead = player;
+                        player.connection.handleClientCommand(new net.minecraft.network.protocol.game.ServerboundClientCommandPacket(
+                            net.minecraft.network.protocol.game.ServerboundClientCommandPacket.Action.PERFORM_RESPAWN));
+                        player = player.connection.player;
+                        respawned = true;
+                        if (player == dead) throw new IllegalStateException("respawn: the player did not come back");
+                    }
                     case "player_command" -> {
                         // The player's real ServerboundPlayerCommandPacket, through its handler.
                         var action = switch (op.get("action").getAsString()) {
                             case "start_riding_jump" -> net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket.Action.START_RIDING_JUMP;
                             case "stop_riding_jump" -> net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket.Action.STOP_RIDING_JUMP;
+                            case "start_fall_flying" -> net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket.Action.START_FALL_FLYING;
                             default -> throw new IllegalStateException("player command: unknown action");
                         };
                         player.connection.handlePlayerCommand(new net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket(
