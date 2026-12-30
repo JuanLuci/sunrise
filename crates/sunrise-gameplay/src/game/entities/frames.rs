@@ -5,7 +5,6 @@
 use super::paintings::{hanging_box, with_invisible};
 use super::{Hit, InteractTarget};
 use crate::game::server_side::creatures_server::borrowed_tick::drain_effect_latches;
-use crate::game::server_side::lan_entities::{advance_entity_id_counter, candidate_entity_id};
 use sunrise_core::{
     geometry::{Aabb, Vec3},
     position::BlockPos,
@@ -254,7 +253,8 @@ impl crate::game::ServerGame<'_> {
             self.server.use_failed = true;
             return true;
         }
-        let id = candidate_entity_id(self.server.next_entity);
+        // A frame that does not survive has taken its id already.
+        let id = self.take_entity_id();
         let mut frame = ItemFrame {
             attachment_lifetime: Default::default(),
             pos,
@@ -295,7 +295,6 @@ impl crate::game::ServerGame<'_> {
         if self.hanging_place_cancelled(lp, kind, pos) {
             return true;
         }
-        advance_entity_id_counter(&mut self.server.next_entity);
         self.server_play_sound(&sound(&frame, "place"), center(&frame), 1.0, 1.0);
         // HangingEntityItem.useOn: ENTITY_PLACE at the frame, by the player, before it is
         // added; ItemStack.useOn then counts the use.

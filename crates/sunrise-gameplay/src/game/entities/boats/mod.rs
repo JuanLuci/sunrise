@@ -1252,10 +1252,14 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
     ) -> bool {
-        let Some((boat, at)) = self.boat_to_place(lp, stack) else {
+        let Some((boat, at)) = self.boat_at_hit(lp, stack) else {
             return false;
         };
+        // A boat that does not fit has taken its id already.
         let id = commit_next_entity_id(&mut self.server.next_entity);
+        if !self.boat_fits(lp, &boat, at) {
+            return false;
+        }
         let Some(entity_id) = mod_api::EntityId::new(id) else {
             return false;
         };
