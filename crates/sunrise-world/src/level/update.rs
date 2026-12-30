@@ -584,6 +584,9 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
                 self.update_neighbors_at(pos, block);
             }
         }
+        if remove_entity {
+            self.level.unlist_block_entity(pos);
+        }
         let moved = update_flags & flags::UPDATE_MOVE_BY_PISTON != 0;
         let server_side = !self.level.is_client_side();
         if server_side
@@ -605,6 +608,14 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         let landed = self.state(pos);
         if self.block_of(landed) == new_block {
             ensure_entity(self.level, pos, landed);
+            // MovingPistonBlock.newBlockEntity makes none: the piston puts it.
+            if self
+                .b
+                .has_flag(landed, super::data::state_flags::BLOCK_ENTITY)
+                && new_block != self.b.named.moving_piston
+            {
+                self.level.list_block_entity(pos, landed);
+            }
         }
         true
     }

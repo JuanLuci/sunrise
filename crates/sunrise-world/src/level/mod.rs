@@ -1518,6 +1518,11 @@ pub trait LevelAccess: BlockEntityNeighbors {
     fn has_native_block_entity(&self, _state: BlockStateId) -> bool {
         false
     }
+    /// Vanilla has a block entity at `pos` from here on. Where the level keeps none of its own
+    /// (a comparator, a moving block), it still counts for the order of its chunk's.
+    fn list_block_entity(&mut self, _pos: BlockPos, _state: BlockStateId) {}
+    /// Vanilla has none at `pos` any more.
+    fn unlist_block_entity(&mut self, _pos: BlockPos) {}
     /// Whether a block entity a mod made lives at `pos` (`native_block_entity`),
     /// whatever its block's template: it is removed with its block, as for a
     /// template that has one, and a piston moves it only when the block's

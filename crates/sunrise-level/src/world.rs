@@ -566,6 +566,17 @@ impl World {
             crate::chunk::block_entity::BlockEntity,
         )>,
     ) {
+        self.load_column(chunk, entities, None);
+    }
+    fn load_column(
+        &mut self,
+        chunk: (i32, i32),
+        entities: Vec<(
+            crate::block_entities::Pos,
+            crate::chunk::block_entity::BlockEntity,
+        )>,
+        extras: Option<&crate::chunk::ChunkExtras>,
+    ) {
         if self.chunks.contains_key(&chunk) {
             let incoming: FxHashSet<_> = entities.iter().map(|(pos, _)| *pos).collect(); // LOOKUP
             crate::spans::time("unload_block_entities", || {
@@ -573,7 +584,26 @@ impl World {
                     .unload_column_where(chunk, |p| !incoming.contains(p));
             });
         }
+        let raw = extras.map_or(&[][..], |extras| &extras.block_entities);
+        if raw.is_empty() {
+            self.block_entities.load_chunk(entities);
+            return;
+        }
+        // The ones kept as raw data go in the chunk's map among the others, in the save's order.
+        let raw: Vec<_> = raw
+            .iter()
+            .map(sunrise_game_data::block_entity_nbt::position)
+            .collect();
+        let known: FxHashSet<_> = entities.iter().map(|(pos, _)| pos).chain(&raw).collect(); // LOOKUP
+        for pos in extras.iter().flat_map(|extras| &extras.block_entity_order) {
+            if known.contains(pos) {
+                self.block_entities.list_rowless(*pos);
+            }
+        }
         self.block_entities.load_chunk(entities);
+        for pos in raw {
+            self.block_entities.list_rowless(pos);
+        }
     }
     /// A loaded column's block entities, as fresh instances, with the attachment maps its save
     /// kept for them.
@@ -583,7 +613,7 @@ impl World {
         for (_, entity) in &mut entities {
             entity.settle_stacks(&self.item_catalog);
         }
-        self.load_chunk_block_entities(key, entities);
+        self.load_column(key, entities, chunk.saved.as_deref());
         if let Some(extras) = &chunk.saved {
             for (pos, attachments) in &extras.block_entity_attachments {
                 self.block_entities
@@ -1449,9 +1479,10 @@ impl World {
         self.shape.contains_y(y) && self.loaded(x, z)
     }
     /// The block entities of loaded chunks (taken-out ones included) in the box from `min`
-    /// (inclusive) to `max` (exclusive) and the build height, in no order. Empty for a box of
-    /// zero volume; None for reversed bounds. Walks the box's columns or the loaded chunks,
-    /// whichever are fewer, so no corner overflows or makes it scan past what is loaded.
+    /// (inclusive) to `max` (exclusive) and the build height: a chunk's in the order of its map,
+    /// the chunks in no order. Empty for a box of zero volume; None for reversed bounds. Walks the
+    /// box's columns or the loaded chunks, whichever are fewer, so no corner overflows or makes it
+    /// scan past what is loaded.
     pub fn block_entities_in_box(
         &self,
         min: [i32; 3],

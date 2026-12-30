@@ -117,6 +117,23 @@ impl LevelAccess for GameLevel<'_> {
         }
     }
     #[inline]
+    fn list_block_entity(&mut self, pos: BlockPos, state: BlockStateId) {
+        // One of a mod's block is there only if `ensure_block_entity` made it.
+        if !self.client_side && !self.world.block_entities.stateful_entity(state.0) {
+            self.world
+                .block_entities
+                .list_rowless((pos.x, pos.y, pos.z));
+        }
+    }
+    #[inline]
+    fn unlist_block_entity(&mut self, pos: BlockPos) {
+        if !self.client_side {
+            self.world
+                .block_entities
+                .unlist_rowless((pos.x, pos.y, pos.z));
+        }
+    }
+    #[inline]
     fn observe_block_changed(
         &self,
         pos: BlockPos,

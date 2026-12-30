@@ -1547,6 +1547,9 @@ pub struct ChunkExtras {
         (i32, i32, i32),
         sunrise_mod_runtime::attachments::Attachments,
     )>,
+    /// Every block entity's position in the order of the chunk's own map, on a save snapshot:
+    /// those of `block_entities` below too.
+    pub block_entity_slots: Vec<(i32, i32, i32)>,
     /// Chunk root keys written back as loaded (structures, PostProcessing,
     /// InhabitedTime, blending data, ...).
     pub root: Compound,

@@ -32,6 +32,8 @@ use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
 };
+use sunrise_core::{java_hash_map::JavaKey, java_hash_set::JavaHashSet};
+use sunrise_game_data::fastutil_order::{Open, OpenKey};
 use sunrise_mod_runtime::attachments::{Attachments, observer::AttachmentObserver};
 
 mod carry;
@@ -166,6 +168,17 @@ struct DeferredRetirement {
     notices: RemovalNotices,
     attachment_maps: Vec<(Pos, u64, Attachments)>,
     stopped_generations: Vec<(Pos, u64)>,
+    /// Each chunk's `columns` entry as it was before its first change after a mark.
+    images: Vec<((i32, i32), Option<ColumnMap>)>,
+    /// The chunks in `images` since the last mark.
+    imaged: FxHashSet<(i32, i32)>, // LOOKUP
+}
+
+/// A point in an open transaction that an abort goes back to.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RetirementMark {
+    notices: usize,
+    images: usize,
 }
 
 #[derive(Default)]
@@ -238,8 +251,9 @@ pub struct BlockEntities {
     /// (`take`) stays listed until `put` or `remove`.
     mods: FxHashMap<(i32, i32), FxHashSet<Pos>>, // LOOKUP
     /// Every block entity's position by chunk, taken-out ones (`take`) included until `put` or
-    /// `remove`, so a column unloads without scanning the whole map.
-    columns: FxHashMap<(i32, i32), FxHashSet<Pos>>, // LOOKUP
+    /// `remove`, and those with no row here (`list_rowless`), so a column unloads without scanning the whole map. Each chunk's are the keys of
+    /// its `Object2ObjectOpenHashMap`: the order they are saved in follows that table's.
+    columns: FxHashMap<(i32, i32), ColumnMap>, // LOOKUP
     /// The positions of the block entities that draw a bounding box (structure and test
     /// instance blocks, `shows_box`), so a frame looks at them without scanning the map.
     /// Like `mods`, one taken out stays listed until `put` or `remove`.
@@ -339,7 +353,7 @@ fn list(by_chunk: &mut FxHashMap<(i32, i32), FxHashSet<Pos>>, pos: Pos) {
     by_chunk.entry(chunk_of(pos)).or_default().insert(pos);
 }
 
-/// Takes `pos` out of its chunk's set of `by_chunk` (`mods`, `columns`).
+/// Takes `pos` out of its chunk's set of `by_chunk`.
 fn unlist(by_chunk: &mut FxHashMap<(i32, i32), FxHashSet<Pos>>, pos: Pos) {
     let chunk = chunk_of(pos);
     if let Some(set) = by_chunk.get_mut(&chunk) {
@@ -377,46 +391,44 @@ fn mix(x: i32) -> usize {
     (h ^ (h >> 16)) as usize
 }
 
+/// A `BlockPos` key of a chunk's own map of block entities.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PosKey(Pos);
+impl OpenKey for PosKey {
+    fn mixed(&self) -> usize {
+        mix(java_hash(self.0))
+    }
+}
+impl JavaKey for PosKey {
+    fn java_hash(&self) -> i32 {
+        java_hash(self.0)
+    }
+    fn tie_break(&self, _: &Self) -> std::cmp::Ordering {
+        std::cmp::Ordering::Less
+    }
+}
+type ColumnMap = Open<PosKey>;
+
 /// The order `values().forEach` visits a `new Object2ObjectOpenHashMap<>()`
 /// keyed by these positions, put in this order (repeats keep their first
 /// slot): open addressing with linear probing, a rehash to twice the size
 /// past three quarters full, and iteration from the last slot down.
 pub fn chunk_map_order(positions: impl IntoIterator<Item = Pos>) -> Vec<Pos> {
-    // HashCommon.arraySize(16, .75f), and maxFill of each size.
-    let mut slots: Vec<Option<Pos>> = vec![None; 32];
-    let max_fill = |n: usize| (n * 3).div_ceil(4).min(n - 1);
-    let mut size = 0;
+    let mut map = ColumnMap::default();
     for p in positions {
-        let mask = slots.len() - 1;
-        let mut at = mix(java_hash(p)) & mask;
-        let mut known = false;
-        while let Some(k) = slots[at] {
-            if k == p {
-                known = true;
-                break;
-            }
-            at = (at + 1) & mask;
-        }
-        if known {
-            continue;
-        }
-        slots[at] = Some(p);
-        // `if (size++ >= maxFill) rehash(arraySize(size + 1, f))`, which
-        // puts the keys back from the last slot down.
-        size += 1;
-        if size > max_fill(slots.len()) {
-            let n = ((size + 1) * 4).div_ceil(3).next_power_of_two();
-            let old = std::mem::replace(&mut slots, vec![None; n]);
-            for k in old.into_iter().rev().flatten() {
-                let mut at = mix(java_hash(k)) & (n - 1);
-                while slots[at].is_some() {
-                    at = (at + 1) & (n - 1);
-                }
-                slots[at] = Some(k);
-            }
-        }
+        map.insert(&PosKey(p));
     }
-    slots.into_iter().rev().flatten().collect()
+    map.slots_down().map(|key| key.0).collect()
+}
+
+/// The order a saved chunk lists its block entities in: a `java.util.HashSet` of the keys of the
+/// chunk's own map, given here in that map's order (`BlockEntities::chunk_slots`).
+pub fn saved_list_order(positions: impl IntoIterator<Item = Pos>) -> Vec<Pos> {
+    let mut set = JavaHashSet::default(); // ORDER: java.util.HashSet
+    for pos in positions {
+        set.insert(PosKey(pos));
+    }
+    set.iter().map(|key| key.0).collect()
 }
 
 impl BlockEntities {
@@ -445,16 +457,76 @@ impl BlockEntities {
     pub fn next_retired_mod(&mut self) -> Option<RetiredModBlockEntity> {
         self.retired_mods.pop_front()
     }
-    /// Offset saved alongside the first block entity image in each level journal.
-    pub fn retirement_offset(&self) -> usize {
-        self.retiring
-            .as_ref()
-            .map_or(0, |r| r.notices.entries.len())
+    /// The mark saved alongside the first block entity image in each level journal.
+    pub fn retirement_mark(&mut self) -> RetirementMark {
+        let Some(retiring) = &mut self.retiring else {
+            return RetirementMark::default();
+        };
+        retiring.imaged.clear();
+        RetirementMark {
+            notices: retiring.notices.entries.len(),
+            images: retiring.images.len(),
+        }
     }
     /// Discard notices from the writes being undone, including short-lived replacements.
-    pub fn rewind_retirements(&mut self, offset: usize) {
+    pub fn rewind_retirements(&mut self, mark: RetirementMark) {
         if let Some(retiring) = &mut self.retiring {
-            retiring.notices.rewind(offset);
+            retiring.notices.rewind(mark.notices);
+        }
+    }
+    /// Once the block entities since `mark` are back: gives each chunk's map the slots it had,
+    /// as if none had left. A chunk that holds others by now keeps its map.
+    pub fn rewind_columns(&mut self, mark: RetirementMark) {
+        let Some(retiring) = &mut self.retiring else {
+            return;
+        };
+        retiring.imaged.clear();
+        let from = mark.images.min(retiring.images.len());
+        // Back to front: a chunk's oldest image is the last one put.
+        for (chunk, image) in retiring.images.drain(from..).rev() {
+            if let (Some(image), Some(now)) = (image, self.columns.get_mut(&chunk))
+                && image.len() == now.len()
+                && now.slots_down().all(|key| image.contains(key))
+            {
+                *now = image;
+            }
+        }
+    }
+    /// Keeps the map of `chunk` for [`Self::rewind_columns`] before it changes.
+    fn image_column(&mut self, chunk: (i32, i32)) {
+        if let Some(retiring) = &mut self.retiring
+            && retiring.imaged.insert(chunk)
+        {
+            retiring
+                .images
+                .push((chunk, self.columns.get(&chunk).cloned()));
+        }
+    }
+    fn column_lists(&self, pos: Pos) -> bool {
+        self.columns
+            .get(&chunk_of(pos))
+            .is_some_and(|map| map.contains(&PosKey(pos)))
+    }
+    /// [`list`] for `columns`.
+    fn list_column(&mut self, pos: Pos) {
+        if !self.column_lists(pos) {
+            let chunk = chunk_of(pos);
+            self.image_column(chunk);
+            self.columns.entry(chunk).or_default().insert(&PosKey(pos));
+        }
+    }
+    /// [`unlist`] for `columns`. A table emptied key by key is back at its first size, as a new one.
+    fn unlist_column(&mut self, pos: Pos) {
+        if !self.column_lists(pos) {
+            return;
+        }
+        let chunk = chunk_of(pos);
+        self.image_column(chunk);
+        if let Some(map) = self.columns.get_mut(&chunk) {
+            map.remove(&PosKey(pos));
+            if map.is_empty() {
+                self.columns.remove(&chunk);
+            }
         }
     }
     fn capture_retired_mod(&mut self, pos: Pos) {
@@ -969,9 +1041,31 @@ impl BlockEntities {
     pub fn taken_type(&self, pos: &Pos) -> Option<TakenType> {
         self.out.get(pos).map(|taken| taken.kind)
     }
-    /// Every block entity of chunk `chunk`, in no order; one taken out is listed too.
+    /// Every block entity of chunk `chunk`, in the order of its map; one taken out is listed too.
     pub fn in_chunk(&self, chunk: (i32, i32)) -> impl Iterator<Item = &Pos> {
-        self.columns.get(&chunk).into_iter().flatten()
+        self.chunk_slots(chunk).filter(|pos| self.has_row(pos))
+    }
+    fn has_row(&self, pos: &Pos) -> bool {
+        self.map.contains_key(pos) || self.out.contains_key(pos)
+    }
+    /// Vanilla has a block entity at `pos` that has no row here, such as a comparator's or a
+    /// moving block's: it takes its slot in the chunk's map all the same. One already there stays.
+    pub fn list_rowless(&mut self, pos: Pos) {
+        self.list_column(pos);
+    }
+    /// The block entity without a row at `pos` is gone.
+    pub fn unlist_rowless(&mut self, pos: Pos) {
+        if !self.has_row(&pos) {
+            self.unlist_column(pos);
+        }
+    }
+    /// The keys of chunk `chunk`'s map in its order, with those that have no row here.
+    pub fn chunk_slots(&self, chunk: (i32, i32)) -> impl Iterator<Item = &Pos> {
+        self.columns
+            .get(&chunk)
+            .into_iter()
+            .flat_map(ColumnMap::slots_down)
+            .map(|key| &key.0)
     }
     /// `SignBlockEntity.playerWhoMayEdit` of the sign at `pos`.
     pub fn sign_editor(&self, pos: &Pos) -> Option<u128> {
@@ -1205,6 +1299,7 @@ impl BlockEntities {
             self.retire(pos);
             self.new_generation(pos);
         }
+        let was_out = self.out.contains_key(&pos);
         self.replace_taken(pos);
         let new_box = shows_box(&entity);
         let new_is_container = is_container_entity(&entity);
@@ -1227,7 +1322,11 @@ impl BlockEntities {
         } else if matches!(old, Some(BlockEntity::Sculk(_))) {
             self.retired_sculk.insert(pos);
         }
-        list(&mut self.columns, pos);
+        if new_identity && (old.is_some() || was_out) {
+            // Vanilla takes the old one out before it puts another type.
+            self.unlist_column(pos);
+        }
+        self.list_column(pos);
         if self.on_load_enabled && new_identity && new_is_mod {
             self.on_load.push_back((pos, self.generations[&pos]));
         }
@@ -1264,7 +1363,7 @@ impl BlockEntities {
             self.replace_taken(pos);
             self.new_generation(pos);
             unlist(&mut self.mods, pos);
-            list(&mut self.columns, pos);
+            self.list_column(pos);
             self.boxes.remove(&pos);
             self.add(pos);
         }
@@ -1308,7 +1407,7 @@ impl BlockEntities {
             self.retired_sculk.insert(*pos);
         }
         unlist(&mut self.mods, *pos);
-        unlist(&mut self.columns, *pos);
+        self.unlist_column(*pos);
         self.boxes.remove(pos);
         self.sign_editors.remove(pos);
         self.active_sculk.remove(pos);
@@ -1386,6 +1485,7 @@ impl BlockEntities {
         }
         self.capability_listeners.invalidate_pos(pos);
         self.out.insert(pos, snapshot.taken);
+        self.list_column(pos);
         if snapshot.is_mod {
             self.mods.entry(chunk_of(pos)).or_default().insert(pos);
         }
@@ -1407,6 +1507,7 @@ impl BlockEntities {
         if matches!(entity, BlockEntity::Mod(_)) {
             list(&mut self.mods, pos);
         }
+        debug_assert!(self.column_lists(pos), "{pos:?} is out of its chunk's map");
         self.note_box(pos, Some(&entity));
         self.note_sign_editor(pos, &entity);
         self.note_sculk(pos, &entity);
@@ -1478,7 +1579,11 @@ impl BlockEntities {
             return;
         };
         self.column_unload_entries += listed.len() as u64;
-        let doomed: Vec<Pos> = listed.iter().filter(|p| gone(p)).copied().collect();
+        let doomed: Vec<Pos> = listed
+            .slots_down()
+            .map(|key| key.0)
+            .filter(|p| gone(p))
+            .collect();
         for pos in doomed {
             if let Some(removed) = self.map.remove(&pos) {
                 if !self.container_count_dirty && is_container_entity(&removed) {
@@ -1548,7 +1653,7 @@ impl BlockEntities {
         self.pending.remove(&pos);
         self.wake_at(&pos);
         unlist(&mut self.mods, pos);
-        unlist(&mut self.columns, pos);
+        self.unlist_column(pos);
         self.boxes.remove(&pos);
         self.sign_editors.remove(&pos);
         self.active_sculk.remove(&pos);
@@ -1634,7 +1739,7 @@ impl BlockEntities {
                     self.container_count += 1;
                 }
             }
-            list(&mut self.columns, p);
+            self.list_column(p);
             if old.is_some() {
                 self.replaced.insert(p);
             }
@@ -2484,6 +2589,96 @@ mod tests {
         let many: Vec<Pos> = (0..100).map(|i| (i % 16, i / 16, 3)).collect();
         let order = chunk_map_order(many.iter().copied().chain(many.iter().copied()));
         assert_eq!(order.len(), 100);
+    }
+
+    /// The expected orders come from a JVM: fastutil 8.5.18's map, its keys added to a `HashSet`.
+    #[test]
+    fn a_saved_chunk_lists_block_entities_in_hash_set_order() {
+        let order = |cells: &[Pos], gone: &dyn Fn(usize) -> bool| {
+            let mut b = level();
+            for &p in cells {
+                b.insert(p, BlockEntity::Chest(vec![None; 27]));
+            }
+            for (_, p) in cells.iter().enumerate().filter(|(i, _)| gone(*i)) {
+                b.remove(p);
+            }
+            saved_list_order(b.in_chunk((0, 1)).copied())
+                .into_iter()
+                .map(|pos| cells.iter().position(|p| *p == pos).unwrap())
+                .collect::<Vec<_>>()
+        };
+        let row: Vec<Pos> = [4, 5, 6, 8, 12, 14].map(|x| (x, 200, 16)).to_vec();
+        assert_eq!(order(&row, &|_| false), [3, 4, 5, 0, 1, 2]);
+        let cells = |n: i32| -> Vec<Pos> {
+            (0..n)
+                .map(|i| (i * 7 % 16, i * 5 - 20, 16 + i * 3 % 16))
+                .collect()
+        };
+        // Under and over the sizes at which the two tables double, and one that shrank.
+        assert_eq!(
+            order(&cells(12), &|_| false),
+            [9, 6, 3, 0, 10, 7, 4, 1, 11, 8, 5, 2]
+        );
+        assert_eq!(
+            order(&cells(13), &|_| false),
+            [3, 0, 10, 7, 4, 1, 8, 2, 12, 9, 6, 11, 5]
+        );
+        assert_eq!(
+            order(&cells(24), &|_| false),
+            [
+                22, 3, 0, 10, 7, 4, 1, 14, 8, 21, 2, 15, 12, 9, 6, 19, 16, 13, 23, 20, 17, 11, 5,
+                18
+            ]
+        );
+        assert_eq!(
+            order(&cells(25), &|_| false),
+            [
+                22, 3, 10, 1, 8, 15, 6, 16, 13, 23, 20, 11, 18, 0, 7, 4, 14, 21, 2, 12, 9, 19, 17,
+                24, 5
+            ]
+        );
+        assert_eq!(
+            order(&cells(49), &|_| false),
+            [
+                22, 32, 29, 39, 36, 1, 46, 8, 15, 11, 18, 28, 25, 35, 0, 42, 7, 4, 14, 21, 38, 48,
+                45, 17, 24, 31, 3, 10, 27, 34, 44, 41, 6, 16, 13, 23, 20, 30, 37, 33, 40, 2, 47,
+                12, 9, 19, 26, 43, 5
+            ]
+        );
+        assert_eq!(
+            order(&cells(60), &|i| i % 4 != 0),
+            [28, 0, 32, 4, 36, 8, 40, 44, 12, 16, 48, 52, 20, 56, 24]
+        );
+    }
+
+    /// A push over 24 grows the chunk's table, which stays at its size once the block has landed.
+    #[test]
+    fn one_without_a_row_takes_its_slot_in_the_chunks_map() {
+        let cells: Vec<Pos> = (0..24).map(|i| (i * 7 % 16, i * 5, i * 3 % 16)).collect();
+        let (mut still, mut pushed) = (level(), level());
+        for b in [&mut still, &mut pushed] {
+            for &p in &cells {
+                b.insert(p, BlockEntity::Chest(vec![None; 27]));
+            }
+        }
+        let moving = (1, 200, 1);
+        pushed.list_rowless(moving);
+        assert!(!pushed.in_chunk((0, 0)).any(|p| *p == moving));
+        assert_eq!(pushed.chunk_slots((0, 0)).count(), 25);
+        // It has no part in what the level asks about block entities here.
+        pushed.unlist_rowless(cells[0]);
+        pushed.unlist_rowless(moving);
+        let order = |b: &BlockEntities| b.chunk_slots((0, 0)).copied().collect::<Vec<_>>();
+        assert_eq!(order(&pushed).len(), 24);
+        assert_ne!(order(&pushed), order(&still));
+        // A row for one that had none keeps the slot, and an unload takes both kinds.
+        pushed.list_rowless(moving);
+        let before = order(&pushed);
+        pushed.insert(moving, BlockEntity::Chest(vec![None; 27]));
+        assert_eq!(order(&pushed), before);
+        pushed.list_rowless((2, 200, 2));
+        pushed.unload_column((0, 0));
+        assert_eq!(pushed.chunk_slots((0, 0)).count(), 0);
     }
 
     /// A chunk loaded over a block entity already there: the new one replaces

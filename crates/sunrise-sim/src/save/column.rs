@@ -1,4 +1,5 @@
 use super::*;
+use sunrise_level::block_entities::{chunk_map_order, saved_list_order};
 
 /// A record's `free_tickets` from the POI file the chunk had, while the same
 /// POI is still there: a bed or job site a villager claimed stays claimed.
@@ -517,21 +518,38 @@ pub(super) fn encode_full(
             saved
         })
         .collect();
+    let mut positions: Vec<_> = chunk.block_entities.iter().map(|(p, _)| *p).collect();
+    let still_there = |pos: &(i32, i32, i32)| {
+        let state = chunk.get(pos.0 & 15, pos.1, pos.2 & 15) as usize;
+        tables.is_none_or(|t| t.block_entity.get(state).copied().unwrap_or(true))
+    };
     if let Some(extras) = extras {
         for raw in &extras.block_entities {
-            let pos = (
-                number(raw.get("x")).unwrap_or(0) as i32,
-                number(raw.get("y")).unwrap_or(0) as i32,
-                number(raw.get("z")).unwrap_or(0) as i32,
-            );
-            let state = chunk.get(pos.0 & 15, pos.1, pos.2 & 15) as usize;
-            let still_there =
-                tables.is_none_or(|t| t.block_entity.get(state).copied().unwrap_or(true));
-            if still_there && !chunk.block_entities.iter().any(|(p, _)| *p == pos) {
+            let pos = crate::block_entity_nbt::position(raw);
+            if still_there(&pos) && !chunk.block_entities.iter().any(|(p, _)| *p == pos) {
+                positions.push(pos);
                 block_entities
                     .push(crate::block_entity_nbt::canonical(raw).unwrap_or_else(|| raw.clone()));
             }
         }
+    }
+    if positions.len() > 1 {
+        let slots = extras.map_or(&[][..], |extras| &extras.block_entity_slots);
+        let held: FxHashSet<_> = slots.iter().collect(); // LOOKUP
+        let map: Vec<_> = if positions.iter().all(|pos| held.contains(pos)) {
+            // One that has nothing to save yet takes its place too.
+            let slots = slots.iter().copied();
+            slots.filter(still_there).collect()
+        } else if positions.len() == chunk.block_entities.len() {
+            positions.clone()
+        } else {
+            // Not the level's own snapshot: the raw ones come after the rest.
+            chunk_map_order(positions.iter().copied())
+        };
+        let place: FxHashMap<_, _> = saved_list_order(map).into_iter().zip(0..).collect(); // LOOKUP
+        let mut listed: Vec<_> = positions.into_iter().zip(block_entities).collect();
+        listed.sort_by_key(|(pos, _)| place.get(pos).copied().unwrap_or(usize::MAX));
+        block_entities = listed.into_iter().map(|(_, tag)| tag).collect();
     }
     let mut root = extras
         .map(|e| Tag::Compound(e.root.clone()))

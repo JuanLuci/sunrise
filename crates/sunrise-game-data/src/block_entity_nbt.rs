@@ -515,6 +515,12 @@ pub fn id(tag: &Tag) -> Option<String> {
     text(tag.get("id"))
 }
 
+/// The `x`, `y` and `z` of a block entity compound.
+pub fn position(tag: &Tag) -> (i32, i32, i32) {
+    let at = |key| int(tag.get(key)).unwrap_or(0);
+    (at("x"), at("y"), at("z"))
+}
+
 /// Every `BlockEntityType` id this module knows.
 pub const TYPES: [&str; 47] = [
     "minecraft:furnace",

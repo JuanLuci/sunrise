@@ -484,6 +484,14 @@ impl crate::game::ServerGame<'_> {
             .world
             .block_entities
             .chunk_attachments(chunk.x, chunk.z);
+        extras.block_entity_slots = lp
+            .common
+            .lv
+            .world
+            .block_entities
+            .chunk_slots((chunk.x, chunk.z))
+            .copied()
+            .collect();
         // ComparatorBlockEntity.saveAdditional: the output belongs to the
         // circuit, not the inventory map. Overlay only that field on the raw
         // compound so components and other saved data survive.

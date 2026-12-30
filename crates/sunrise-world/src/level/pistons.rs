@@ -168,9 +168,13 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
     // ---- moving piston block entities ----
     fn set_moving_piston(&mut self, pos: BlockPos, piston: MovingPiston) {
         self.ticks.add_moving_piston(pos, piston);
+        let state = self.state(pos);
+        self.level.list_block_entity(pos, state);
     }
     pub(crate) fn remove_moving_piston(&mut self, pos: BlockPos) -> Option<MovingPiston> {
-        self.ticks.take_moving_piston(pos)
+        let piston = self.ticks.take_moving_piston(pos)?;
+        self.level.unlist_block_entity(pos);
+        Some(piston)
     }
     /// The block entity the moving piston at `pos` carried, once it is done
     /// (#3184): installed at `pos`, where `moved` lands, or, when the block
