@@ -64,14 +64,6 @@ impl ServerGame<'_> {
         self.set_event_ai_target(lp, mob, Some(target), player);
     }
 
-    /// `ItemStack.has(DataComponents.BLOCKS_ATTACKS)` for an item id.
-    fn item_blocks_attacks(&self, item: &str) -> bool {
-        self.common
-            .res
-            .items()
-            .get(item)
-            .is_some_and(|i| i.blocks_attacks.is_some())
-    }
     /// `PiglinAi.isLovedItem` or a preferred weapon (`Piglin.canReplaceCurrentItem`).
     fn piglin_wanted(&self, m: &Mob, item: &str) -> bool {
         self.piglin_loved(item)
@@ -194,12 +186,14 @@ impl ServerGame<'_> {
         let old = item_stack(m, slot);
         let chance = stored_drop_chance(m, slot);
         let drop_old = old.is_some() && (m.random.next_float() - 0.1).max(0.0) < chance;
-        // The piglin keeps the stack whole: its components, enchantments and trim.
+        // The piglin keeps the stack whole: its components, enchantments and trim, and in a hand
+        // its count (`EquipmentSlot.limit`: only an armour slot holds one).
+        let count = if slot > 1 { 1 } else { stack.count };
         set_item_stack(
             m,
             slot,
             ItemStack {
-                count: 1,
+                count,
                 ..stack.clone()
             },
         );
@@ -246,9 +240,7 @@ impl ServerGame<'_> {
         key: EntityKey,
         stack: ItemStack,
     ) {
-        // Nuggets keep their whole stack in the inventory (a hand slot here
-        // holds one item id only).
-        if &*stack.item == "minecraft:gold_nugget" || !self.piglin_equip(lp, key, &stack) {
+        if !self.piglin_equip(lp, key, &stack) {
             self.piglin_stash(lp, key, stack);
         }
     }
@@ -553,8 +545,10 @@ impl ServerGame<'_> {
     /// stopped it (`piglin::stop_admiring`, which bars the barter). An adult
     /// barters currency after admiring it, loses it to a hit, and equips or keeps
     /// anything else. Babies equip the admired item, or hold it in the main hand
-    /// after stashing or throwing the old item. An empty off hand (a second stop
-    /// of the same hit) does nothing.
+    /// after stashing or throwing the old item. An item that blocks attacks stays
+    /// in the hand until a hit, which puts it away like any other: a shield goes
+    /// back to the off hand, now sure to drop. An empty off hand (a second stop of
+    /// the same hit) does nothing.
     pub fn finish_admiring(&mut self, lp: &mut crate::game::server_side::ServerTurn, mob: u32) {
         let Some(key) = self.mob_key_by_id(lp, mob) else {
             return;
@@ -563,14 +557,14 @@ impl ServerGame<'_> {
             return;
         };
         let barter = !std::mem::take(&mut m.extra.piglin.hit_stop);
-        if let Some(item) = m.extra.off_hand_id()
-            && self.item_blocks_attacks(item)
-        {
-            return;
-        }
         let Some(stack) = item_stack(m, OFFHAND) else {
             return;
         };
+        if barter
+            && stack.carries_component(self.items().get(&stack.item), "minecraft:blocks_attacks")
+        {
+            return;
+        }
         m.extra
             .set_slot_stack(sunrise_items::equipment::OFFHAND, None);
         set_slot_enchantments(m, OFFHAND, Vec::new());

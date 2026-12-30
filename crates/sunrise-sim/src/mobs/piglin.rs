@@ -1083,7 +1083,12 @@ pub fn receive_attack_target(
 /// `PiglinAi.wasHurtBy`'s `stopHoldingOffHandItem` without bartering: the
 /// admiring ends, and the game, handling the `FinishAdmiring` raised here,
 /// takes the off-hand item (currency is lost, anything else put away).
+///
+/// A brute's off hand is left alone: `PiglinBruteAi.wasHurtBy` never touches it.
 pub fn stop_admiring(m: &mut Mob, base: &EntityBase) {
+    if m.species() != Species::Piglin {
+        return;
+    }
     m.extra.piglin.held_admire.erase();
     if m.extra.off_hand_id().is_none() {
         return;
@@ -2241,17 +2246,27 @@ fn forget_outdated_memories(
             m.ai.target = target;
         }
     }
-    tick_held_admire(m, base, events);
+    tick_held_admire(m, base, w.items, events);
 }
-/// The held item's `ADMIRING_ITEM` counts down; as it runs out,
-/// `StopHoldingItemIfNoLongerAdmiring` finishes the item.
-pub(super) fn tick_held_admire(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
-    let held = &mut m.extra.piglin.held_admire;
-    if held.present() {
-        held.tick();
-        if !held.present() {
-            events.push(MobEvent::FinishAdmiring { mob: base.id.get() });
-        }
+/// The held item's `ADMIRING_ITEM` counts down. Without the memory, whether it ran out or never
+/// was (a loaded piglin), `StopHoldingItemIfNoLongerAdmiring` finishes whatever a piglin's off
+/// hand holds, but an item that blocks attacks.
+pub(super) fn tick_held_admire(
+    m: &mut Mob,
+    base: &EntityBase,
+    items: Option<&crate::items::Items>,
+    events: &mut Vec<MobEvent>,
+) {
+    m.extra.piglin.held_admire.tick();
+    if m.species() != Species::Piglin || m.extra.piglin.admiring() {
+        return;
+    }
+    let Some(stack) = m.extra.slot_stack(sunrise_items::equipment::OFFHAND) else {
+        return;
+    };
+    let info = items.and_then(|items| items.get(&stack.item));
+    if !stack.carries_component(info, "minecraft:blocks_attacks") {
+        events.push(MobEvent::FinishAdmiring { mob: base.id.get() });
     }
 }
 /// `StartCelebratingIfTargetDead` for a piglin (`scratch[0]` dancing,
@@ -2791,13 +2806,14 @@ pub(crate) fn hoglin_anim(m: &Mob, s: &State, p: &mut Poses) {
     p.xrot("left_hind_leg", pos.mcos() * 1.2 * sp);
 }
 
-/// `Brain.Packed`: the guarded-block live ANGRY_AT entry. The existing
-/// anger counter supplies its remaining long TTL, not an absolute timestamp.
-pub(crate) fn write_guarded_anger(m: &Mob, map: &mut crate::entity_nbt::EntityTagWriter) {
+/// `Brain.Packed`: `ADMIRING_ITEM`, `ADMIRING_DISABLED` and the guarded-block live
+/// ANGRY_AT entry, each with its remaining long TTL, not an absolute timestamp.
+/// The existing anger counter supplies the anger's.
+pub(crate) fn write_memories(m: &Mob, map: &mut crate::entity_nbt::EntityTagWriter) {
     use sunrise_core::nbt::{Compound, Tag};
-    let Some(actor) = m.extra.piglin.guarded_angry_at else {
-        return;
-    };
+    let b = &m.extra.piglin;
+    // One memory in vanilla: `seen_admire` is it while the off hand is still empty.
+    let admiring = b.held_admire.save_flag().or(b.seen_admire.save_flag());
     let brain = map
         .entry("Brain".into())
         .or_insert_with(|| Tag::Compound(Compound::new()));
@@ -2814,6 +2830,22 @@ pub(crate) fn write_guarded_anger(m: &Mob, map: &mut crate::entity_nbt::EntityTa
     let Tag::Compound(memories) = memories else {
         return;
     };
+    for (key, memory) in [
+        ("minecraft:admiring_item", admiring),
+        ("minecraft:admiring_disabled", b.admire_disabled.save_flag()),
+    ] {
+        match memory {
+            Some(memory) => {
+                memories.insert(key.into(), memory);
+            }
+            None => {
+                memories.remove_str(key);
+            }
+        }
+    }
+    let Some(actor) = b.guarded_angry_at else {
+        return;
+    };
     if let Some((uuid, ttl)) = actor.zip(angry_at(m)) {
         // ExpirableValue.codec: the UUID value and optional remaining Long TTL.
         memories.insert(
@@ -2828,19 +2860,28 @@ pub(crate) fn write_guarded_anger(m: &Mob, map: &mut crate::entity_nbt::EntityTa
     }
 }
 
-/// `Piglin.readAdditionalSaveData` through `Brain.Packed`: the guarded-block
-/// `ANGRY_AT` entry is an entity UUID with the ticks left as its TTL. Vanilla
+/// `Piglin.readAdditionalSaveData` through `Brain.Packed`: `ADMIRING_ITEM`, of the item
+/// already read into the off hand or of one only seen, `ADMIRING_DISABLED`, and the guarded-block
+/// `ANGRY_AT` entry, which is an entity UUID with the ticks left as its TTL. Vanilla
 /// reads the memory with the brain, and an expired one no longer angers the
 /// piglin; the counter is what Sunrise's goals ask.
-pub(crate) fn read_guarded_anger(m: &mut Mob, tag: &sunrise_core::nbt::Tag) {
+pub(crate) fn read_memories(m: &mut Mob, tag: &sunrise_core::nbt::Tag) {
     use sunrise_core::nbt::Tag;
     m.extra.piglin.cannot_hunt = matches!(tag.get("CannotHunt"), Some(Tag::Byte(b)) if *b != 0)
         || matches!(tag.get("CannotHunt"), Some(Tag::Int(i)) if *i != 0);
-    let memory = tag
-        .get("Brain")
-        .and_then(|b| b.get("memories"))
-        .and_then(|b| b.get("minecraft:angry_at"));
-    let Some(memory) = memory else { return };
+    let Some(memories) = tag.get("Brain").and_then(|b| b.get("memories")) else {
+        return;
+    };
+    let admiring = Ttl::read_flag(memories.get("minecraft:admiring_item"));
+    if m.extra.off_hand_id().is_some() {
+        m.extra.piglin.held_admire = admiring;
+    } else {
+        m.extra.piglin.seen_admire = admiring;
+    }
+    m.extra.piglin.admire_disabled = Ttl::read_flag(memories.get("minecraft:admiring_disabled"));
+    let Some(memory) = memories.get("minecraft:angry_at") else {
+        return;
+    };
     let Some(uuid) = crate::save::uuid_from_tag(memory.get("value")) else {
         return;
     };
