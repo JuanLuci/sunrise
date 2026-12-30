@@ -710,9 +710,9 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// Whether the entity sleeps in a bed (`LivingEntity.isSleeping`): the
-    /// player in place, a guest, or a villager or wandering trader asleep in
-    /// its bed. Other mobs never sleep. None for an armor stand or the
-    /// dragon.
+    /// player in place, a guest, or any mob asleep in its bed. A fox answers
+    /// by its own sleeping flag while it has a bed. None for an armor stand
+    /// or the dragon.
     fn living_is_sleeping(
         &self,
         lp: &crate::game::Turn<Self::TurnSide>,
@@ -732,8 +732,8 @@ pub trait NativeLivingBodyGameExt4<'__sg>: crate::game::SideGame<'__sg> {
 
     /// The head of the bed the entity sleeps in (`LivingEntity.getSleepingPos`),
     /// as the block position it lies at. A guest keeps the bed it last slept
-    /// in while it sleeps, a villager or wandering trader its own. None for
-    /// an awake entity, another mob, an armor stand or the dragon.
+    /// in while it sleeps, any mob its own. A fox can have one while it is
+    /// awake. None for an entity without a bed, an armor stand or the dragon.
     fn living_sleeping_pos(
         &self,
         lp: &crate::game::Turn<Self::TurnSide>,

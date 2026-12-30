@@ -157,8 +157,51 @@ pub(crate) fn activity_at(baby: bool, day_time: i64) -> Activity {
         }
     }
 }
+/// Whether the mob lies in a bed: any mob with a sleeping position. A villager also
+/// keeps the way its bed faces, and a fox answers by its own flag.
 pub fn sleeping(m: &Mob) -> bool {
-    matches!(m.species(), Species::Villager | Species::WanderingTrader) && m.extra.ints[1] != 0
+    match m.species() {
+        Species::Villager => m.extra.ints[1] != 0,
+        Species::Fox => sleeping_pos(m).is_some() && super::fox::flag(m, super::fox::SLEEPING),
+        _ => sleeping_pos(m).is_some(),
+    }
+}
+/// Whether the mob has the sleeping pose and its small box: a fox with a bed has them
+/// even while its own flag says it is awake, and an avatar keeps the pose it was given.
+pub fn lies_down(m: &Mob) -> bool {
+    (sleeping(m) || sleeping_pos(m).is_some())
+        && !ext(m).is_some_and(|e| e.sleeps_upright)
+        && !matches!(&*m.kind.id, "minecraft:player" | "minecraft:mannequin")
+}
+/// The saved `sleeping_pos` of any mob: it lies there from its first tick.
+pub(crate) fn read_sleeping_pos(m: &mut Mob, tag: &sunrise_core::nbt::Tag) {
+    use sunrise_core::nbt::Tag;
+    if let Some(Tag::IntArray(a)) = tag.get("sleeping_pos")
+        && let [x, y, z] = a[..]
+    {
+        let e = ext_mut(m);
+        e.sleeping_pos = Some([x, y, z]);
+        e.slept = true;
+    }
+}
+/// What a converted mob keeps of a sleeper: the bed, not the pose. It goes there on its
+/// first tick and frees the bed when it wakes.
+pub fn copy_sleeping_pos(from: &Mob, to: &mut Mob) {
+    let Some(bed) = sleeping_pos(from) else {
+        return;
+    };
+    if to.species() == Species::Villager {
+        to.extra.ints[1] = bed_facing_code(None);
+    }
+    let e = ext_mut(to);
+    e.sleeping_pos = Some(bed);
+    e.slept = true;
+    e.sleeps_upright = true;
+}
+/// Whether the synced sleeping position follows the mob's own: a mob that never
+/// slept keeps the one a mod gave it.
+pub(crate) fn syncs_sleeping_pos(m: &Mob) -> bool {
+    m.species() == Species::Villager || ext(m).is_some_and(|e| e.slept)
 }
 /// `LivingEntity.startSleeping`: lie in the bed (`setPosToBed`), whose
 /// head becomes `occupied`.
@@ -177,6 +220,8 @@ pub fn start_sleeping(
     let e = ext_mut(m);
     e.last_slept = Some(w.game_time);
     e.sleeping_pos = Some(p);
+    e.slept = true;
+    e.sleeps_upright = false;
     events.push(MobEvent::BedOccupied {
         pos: p,
         occupied: true,
@@ -190,11 +235,23 @@ pub fn start_sleeping(
     );
     true
 }
-/// `LivingEntity.baseTick`: first-tick `setPosToBed` for a loaded sleeper.
+/// `LivingEntity.baseTick`: first-tick `setPosToBed` for a loaded sleeper, which gets up
+/// when there is no bed, a fox that is awake as well.
 /// Reuse normal sleep positioning without its motion, memory or bed events.
-pub(super) fn refresh_sleeping_position(m: &mut Mob, base: &mut EntityBase, w: &MobWorld) {
-    if let Some(position) = sleeping_pos(m).and_then(|p| w.sleeping_position(p)) {
-        super::living::teleports::set_pos_with(m, base, position, w.section_writer.clone());
+pub(super) fn refresh_sleeping_position(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
+    let Some(bed) = sleeping_pos(m) else {
+        return;
+    };
+    match w.sleeping_position(bed) {
+        Some(at) => {
+            super::living::teleports::set_pos_with(m, base, at, w.section_writer.clone());
+        }
+        None => stop_sleeping(m, base, w, events),
     }
 }
 /// `LivingEntity.stopSleeping`: the bed is no longer `occupied`, and the
@@ -234,16 +291,28 @@ pub fn wake(
         let state = level.world.block(p[0], p[1], p[2]);
         let forward = crate::stand_up::bed_forward(level.prop(state, "facing"));
         let stand = level
-            .bed_stand_up(crate::stand_up::StandUpType::VILLAGER, p, forward, base.yaw)
+            .bed_stand_up(stand_up_type(m), p, forward, base.yaw)
             .unwrap_or_else(|| crate::stand_up::stand_up_fallback(p));
         set_wake_pose(m, base, p, stand, observer);
     }
-    m.extra.ints[1] = 0;
+    if matches!(m.species(), Species::Villager | Species::WanderingTrader) {
+        m.extra.ints[1] = 0;
+    }
     if let Some(extra) = m.extra.villager.as_deref_mut() {
         extra.sleeping_pos = None;
+        extra.sleeps_upright = false;
     }
     super::villager_brain::woken(m, game_time);
     bed.map(|(_, p)| p)
+}
+/// The size its entity type has, whatever its age or pose.
+fn stand_up_type(m: &Mob) -> crate::stand_up::StandUpType {
+    crate::stand_up::StandUpType {
+        width: m.kind.width as f32,
+        height: m.kind.height as f32,
+        player: false,
+        fire_immune: m.kind.flags.fire_immune,
+    }
 }
 /// Rotation part of `LivingEntity.stopSleeping`, after choosing where to stand.
 fn set_wake_pose(
@@ -416,6 +485,10 @@ pub struct Ext {
     /// `LivingEntity.getSleepingPos`: the bed head it lies in, saved as
     /// `sleeping_pos`.
     pub sleeping_pos: Option<[i32; 3]>,
+    /// It has had a sleeping position of its own.
+    pub slept: bool,
+    /// Converted from a sleeper: it sleeps with its own pose and box.
+    pub sleeps_upright: bool,
     /// `GOLEM_DETECTED_RECENTLY` expires at this game time.
     pub golem_until: i64,
     /// A zombie villager's cure under way.
@@ -1628,6 +1701,46 @@ mod tests {
         assert!(saved.get("sleeping_pos").is_none());
         read_nbt(&mut awake, &saved, &Default::default());
         assert!(!sleeping(&awake));
+    }
+    #[test]
+    fn any_mob_saved_asleep_lies_there_until_it_wakes() {
+        use sunrise_core::nbt::Tag;
+        let (mut m, mut base) = villager();
+        let kind = std::sync::Arc::make_mut(&mut m.kind);
+        kind.id = "minecraft:cow".into();
+        kind.species = Species::Cow;
+        let bed = Tag::IntArray(vec![3, 64, -7]);
+        read_sleeping_pos(&mut m, &Tag::compound([("sleeping_pos", bed.clone())]));
+        let saved = |m: &Mob| {
+            crate::entity_nbt::mob_to_nbt(
+                m,
+                &base,
+                crate::mobs::MobSyncedWork::for_mob(m, None).read(),
+                None,
+                None,
+                |_| None,
+                &Default::default(),
+            )
+            .get("sleeping_pos")
+            .cloned()
+        };
+        assert!(sleeping(&m));
+        assert_eq!(m.pose(), mod_api::Pose::Sleeping);
+        assert_eq!(saved(&m), Some(bed));
+        // A fox lies there too, but its own flag says whether it sleeps.
+        std::sync::Arc::make_mut(&mut m.kind).species = Species::Fox;
+        assert!(!sleeping(&m));
+        assert_eq!(m.pose(), mod_api::Pose::Sleeping);
+        std::sync::Arc::make_mut(&mut m.kind).species = Species::Cow;
+        // What it turns into keeps the bed, but stands.
+        let (mut turned, _) = villager();
+        copy_sleeping_pos(&m, &mut turned);
+        assert!(sleeping(&turned));
+        assert_eq!(sleeping_pos(&turned), Some([3, 64, -7]));
+        assert_eq!(turned.pose(), mod_api::Pose::Standing);
+        wake(&mut m, &mut base, 0, None, None);
+        assert!(!sleeping(&m));
+        assert_eq!(m.pose(), mod_api::Pose::Standing);
     }
     #[test]
     fn saved_sleeping_position_follows_live_state_over_stale_input() {

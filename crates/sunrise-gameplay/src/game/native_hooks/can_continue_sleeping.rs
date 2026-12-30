@@ -4,7 +4,7 @@ use sunrise_gameplay_common::game::native_hooks::SleepProblem;
 impl crate::game::ServerGame<'_> {
     /// `CanContinueSleepingEvent`: a sleeping living entity's check that it may go on
     /// sleeping, run each tick for a server player the dead and health checks would not
-    /// already wake, and for a sleeping villager or wandering trader. `entity` is its UUID,
+    /// already wake, and for any other mob asleep in a bed. `entity` is its UUID,
     /// `name` a player's name (empty for a mob) and `kind` its type (`minecraft:player`).
     /// `problem` is what vanilla found (`getProblem`): `NotPossibleHere` when the bed at `pos`
     /// is gone, `NotPossibleNow` when a player's bed rule no longer lets them sleep (daytime),

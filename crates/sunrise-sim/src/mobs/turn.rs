@@ -223,7 +223,7 @@ impl MobSyncedWork {
             if (living.data_living_entity_flags as u8) & !HELD_LIVING != using_item(m) {
                 return true;
             }
-            if m.species() == Species::Villager
+            if villager::syncs_sleeping_pos(m)
                 && living.sleeping_pos_id != villager::sleeping_pos(m)
             {
                 return true;
@@ -1324,7 +1324,7 @@ fn write_mob<O: Occupant>(
                 let _ = v.set(LivingEntityC::SLEEPING_POS_ID, w.sleeping_pos);
             }
         }
-        if m.species() == Species::Villager {
+        if villager::syncs_sleeping_pos(m) {
             let want_sleep = villager::sleeping_pos(m);
             if v.get(LivingEntityC::SLEEPING_POS_ID) != want_sleep {
                 let _ = v.set(LivingEntityC::SLEEPING_POS_ID, want_sleep);

@@ -142,6 +142,7 @@ pub fn single(
         BaseFlags::ON_GROUND,
         from_base.flags.contains(BaseFlags::ON_GROUND),
     );
+    super::villager::copy_sleeping_pos(from, to);
     to.extra.leash = from.extra.leash;
     to.extra.leash_pending = from.extra.leash_pending;
     to.extra.leash_player = from.extra.leash_player;

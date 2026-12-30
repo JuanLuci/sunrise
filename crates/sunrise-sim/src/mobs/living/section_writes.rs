@@ -113,6 +113,12 @@ pub fn drain_for(id: u32, out: &mut Vec<PositionWrite>) -> usize {
     })
 }
 
+/// Drops the pending writes of mob `id`: its owner has moved it since, so they
+/// must not be written over the new position.
+pub fn supersede(id: u32) {
+    STATE.with(|state| state.borrow_mut().writes.retain(|write| write.id != id));
+}
+
 /// Stop collecting and retain the allocation for the next tick.
 pub fn finish() {
     STATE.with(|state| {
@@ -154,6 +160,20 @@ mod tests {
         assert_eq!(out[0].id, 7);
         assert_eq!(out[0].from.unwrap().x, 15.5);
         assert_eq!(out[1].to.x, 32.5);
+        finish();
+    }
+
+    #[test]
+    fn an_owner_move_drops_only_that_mobs_pending_writes() {
+        begin(true);
+        for id in [7, 8] {
+            let key = EntityKey::from_parts(id, 0);
+            record(id, key, Vec3::ZERO, Vec3::new(1.0, 1.0, 1.0));
+        }
+        supersede(7);
+        let mut out = Vec::new();
+        assert_eq!(drain_for(7, &mut out), 0);
+        assert_eq!(drain_for(8, &mut out), 1);
         finish();
     }
 

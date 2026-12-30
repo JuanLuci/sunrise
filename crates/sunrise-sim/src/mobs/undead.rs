@@ -682,6 +682,16 @@ fn convert(m: &mut Mob, kind: &'static str, cx: &mut Cx, before_travel: bool) {
         after: super::conversion::After::None,
         before_travel,
     });
+    // The rest of the old mob's tick still runs, out of the level: a sleeper gets up.
+    if before_travel
+        && super::villager::sleeping(m)
+        && let Some(pos) = super::villager::sleeping_pos(m)
+    {
+        cx.events.push(MobEvent::BedOccupied {
+            pos,
+            occupied: false,
+        });
+    }
     cx.synced.mark_removed(RemovalReason::Discarded);
 }
 pub fn custom_server_ai_step(m: &mut Mob, cx: &mut Cx) {

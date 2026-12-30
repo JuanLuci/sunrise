@@ -2473,6 +2473,10 @@ pub fn finish_tick(
     start: Option<OldLiving>,
 ) -> bool {
     count_fall_fly_ticks(m, synced.read());
+    // A sleeper looks straight ahead.
+    if super::villager::sleeping(m) {
+        base.pitch = 0.0;
+    }
     // LivingEntity.tick: `refreshDirtyAttributes` lowers a health above the new maximum.
     if start.is_none()
         && std::mem::take(&mut m.extra.max_health_dirty)

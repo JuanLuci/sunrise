@@ -7,6 +7,7 @@ pub(in crate::game::server_side) use crate::game::commands::data::summon_type_na
 use sunrise_core::nbt::{Compound, JavaString, Tag};
 #[allow(unused_imports)]
 use sunrise_game_data::text::Text;
+use sunrise_gameplay_common::game::block_props::BlockPropsGameExt1 as _;
 use sunrise_gameplay_common::game::native_entity_base::owned;
 use sunrise_gameplay_common::game::potions_common::area_effect_cloud_to_nbt;
 use sunrise_items::item_data::encoder_cache::encoding_live;
@@ -386,7 +387,19 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 if let Some(key) = key {
-                    self.write_loaded_base(lp, key, loaded_base.position(), |base| {
+                    // A mob that has ticked goes to the bed it reads at once, or gets up without one.
+                    let bed = lp
+                        .common
+                        .lv
+                        .store
+                        .base(key)
+                        .is_some_and(|base| base.tick_count > 0)
+                        .then(|| lp.common.lv.bodies.mobs.get(key))
+                        .flatten()
+                        .and_then(sunrise_sim::mobs::villager::sleeping_pos);
+                    let in_bed = bed.and_then(|bed| self.sleeping_position(lp, bed));
+                    let at = in_bed.unwrap_or_else(|| loaded_base.position());
+                    self.write_loaded_base(lp, key, at, |base| {
                         base.velocity = loaded_base.velocity;
                         (base.yaw, base.pitch) = (loaded_base.yaw, loaded_base.pitch);
                         base.fall_distance = loaded_base.fall_distance;
@@ -394,6 +407,10 @@ impl crate::game::ServerGame<'_> {
                         base.flags = loaded_base.flags;
                     });
                     self.write_back_mob(lp, key, Some(&synced));
+                    if bed.is_some() && in_bed.is_none() {
+                        self.wake_villager(lp, id);
+                        self.write_back_mob(lp, key, None);
+                    }
                 }
                 if let Some(angry_at) = angry_at {
                     self.native_restore_loaded_target(lp, id, angry_at);

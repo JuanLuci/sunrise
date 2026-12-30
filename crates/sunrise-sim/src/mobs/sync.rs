@@ -42,12 +42,12 @@ pub const INHALING: u8 = 17;
 /// keeps in its own fields.
 pub fn pose_id(m: &Mob) -> u8 {
     match m.species() {
+        // LivingEntity.startSleeping: the pose, with the bed in index 14.
+        _ if villager::lies_down(m) => SLEEPING,
         Species::Warden => warden::pose_id(m),
         Species::Breeze => breeze::pose_id(m),
         Species::Camel | Species::CamelHusk if camel::sitting(m) => SITTING,
         Species::Frog | Species::Cat | Species::Ocelot | Species::Goat => m.extra.pose,
-        // LivingEntity.startSleeping: the pose, with the bed in index 14.
-        Species::Villager if villager::sleeping(m) => SLEEPING,
         // Standing until a mod sets it (`EntityRef::set_pose`).
         _ => m.extra.pose,
     }
@@ -60,7 +60,7 @@ pub fn pose_settable(m: &Mob) -> bool {
     match m.species() {
         Species::Warden | Species::Breeze | Species::Camel | Species::CamelHusk => false,
         _ => {
-            !villager::sleeping(m)
+            !villager::lies_down(m)
                 && !matches!(&*m.kind.id, "minecraft:player" | "minecraft:mannequin")
         }
     }

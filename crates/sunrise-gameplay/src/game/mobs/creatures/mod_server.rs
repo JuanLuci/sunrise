@@ -5211,7 +5211,9 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         // LivingEntity.die: a sleeper gets up, and its bed is free again.
-        if let Some(bed) = sunrise_sim::mobs::villager::sleeping_pos(m) {
+        if sunrise_sim::mobs::villager::sleeping(m)
+            && let Some(bed) = sunrise_sim::mobs::villager::sleeping_pos(m)
+        {
             self.wake_villager(lp, id);
             // The body may be gone already.
             self.set_bed_occupied(lp, bed, false);
@@ -7045,6 +7047,19 @@ impl crate::game::ServerGame<'_> {
                     Some("discarded")
                 );
             }
+        }
+        // A despawned mob still ticks once more, and a sleeper out of the level gets up.
+        if let Some(bed) = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .get(key)
+            .filter(|m| sunrise_sim::mobs::villager::sleeping(m))
+            .and_then(sunrise_sim::mobs::villager::sleeping_pos)
+        {
+            self.set_bed_occupied(lp, bed, false);
+            self.server.ordered.invalidate_all();
         }
         self.clear_living_died(lp, id);
         self.remove_mob_row(lp, key, sunrise_sim::store::base::RemovalReason::Discarded);

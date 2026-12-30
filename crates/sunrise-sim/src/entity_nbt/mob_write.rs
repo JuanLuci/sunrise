@@ -525,14 +525,10 @@ pub fn write_mob(
         "FallFlying".into(),
         Tag::Byte(i8::from(synced.fall_flying())),
     );
-    if m.species() == S::Villager {
-        if let Some(pos) = crate::mobs::villager::sleeping_pos(m) {
-            map.insert("sleeping_pos".into(), Tag::IntArray(pos.to_vec()));
-        } else {
-            map.remove(&"sleeping_pos".into());
-        }
+    if let Some(pos) = crate::mobs::villager::sleeping_pos(m) {
+        map.insert("sleeping_pos".into(), Tag::IntArray(pos.to_vec()));
     } else {
-        map.retain("sleeping_pos");
+        map.remove(&"sleeping_pos".into());
     }
     map.retain_or("Brain", || {
         Tag::compound([("memories", Tag::Compound(Compound::new()))])

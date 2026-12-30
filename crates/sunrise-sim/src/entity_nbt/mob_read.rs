@@ -569,6 +569,9 @@ fn mob_from_nbt_at(
     ) {
         read_villager(&mut m, tag, items);
     }
+    if m.species() != crate::mobs::Species::Villager {
+        crate::mobs::villager::read_sleeping_pos(&mut m, tag);
+    }
     if m.species() == crate::mobs::Species::ZombieVillager {
         read_villager(&mut m, tag, items);
         let xp = number(tag.get("Xp")).unwrap_or(0) as i32;

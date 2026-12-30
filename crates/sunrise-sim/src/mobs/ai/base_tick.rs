@@ -144,7 +144,7 @@ pub(super) fn base_tick(
     events: &mut Vec<MobEvent>,
 ) -> BaseTick {
     if m.first_tick {
-        crate::mobs::villager::refresh_sleeping_position(m, base, w);
+        crate::mobs::villager::refresh_sleeping_position(m, base, w, events);
     }
     if m.can_spawn_sprint_particle(base, synced.read()) {
         let at = m.block_on_legacy(base, w);
@@ -245,40 +245,42 @@ pub(super) fn continue_base_tick(
                             [base.position().x, m.eye_y(base), base.position().z],
                         ),
                     );
-                if in_collider
-                    || m.species() != Species::Vex
-                        && in_wall(
-                            m.width(),
-                            [base.position().x, m.eye_y(base), base.position().z],
-                            |x, y, z, eye_bounds| {
-                                let p = [x, y, z];
-                                let state = w.world.block(x, y, z);
-                                if !w
-                                    .suffocation
-                                    .is_suffocating(&mut scene, state, p)
-                                    .unwrap_or(false)
-                                {
-                                    return false;
-                                }
-                                w.collision
-                                    .collision_shape(&mut scene, state, p)
-                                    .ok()
-                                    .is_some_and(|shape| {
-                                        let Ok(eye_shape) = VoxelShape::from_box(*eye_bounds)
-                                        else {
-                                            return false;
-                                        };
-                                        shape
-                                            .moved(Vec3::new(
-                                                f64::from(x),
-                                                f64::from(y),
-                                                f64::from(z),
-                                            ))
-                                            .join_is_not_empty(&eye_shape, ShapeOp::AND)
-                                            .unwrap_or(false)
-                                    })
-                            },
-                        )
+                // LivingEntity.isInWall: never while it sleeps.
+                if !crate::mobs::villager::sleeping(m)
+                    && (in_collider
+                        || m.species() != Species::Vex
+                            && in_wall(
+                                m.width(),
+                                [base.position().x, m.eye_y(base), base.position().z],
+                                |x, y, z, eye_bounds| {
+                                    let p = [x, y, z];
+                                    let state = w.world.block(x, y, z);
+                                    if !w
+                                        .suffocation
+                                        .is_suffocating(&mut scene, state, p)
+                                        .unwrap_or(false)
+                                    {
+                                        return false;
+                                    }
+                                    w.collision
+                                        .collision_shape(&mut scene, state, p)
+                                        .ok()
+                                        .is_some_and(|shape| {
+                                            let Ok(eye_shape) = VoxelShape::from_box(*eye_bounds)
+                                            else {
+                                                return false;
+                                            };
+                                            shape
+                                                .moved(Vec3::new(
+                                                    f64::from(x),
+                                                    f64::from(y),
+                                                    f64::from(z),
+                                                ))
+                                                .join_is_not_empty(&eye_shape, ShapeOp::AND)
+                                                .unwrap_or(false)
+                                        })
+                                },
+                            ))
                 {
                     m.damage(base, synced, level, 1.0, Damage::of(DamageKind::InWall));
                     hurt_teleports(m, base, synced, w, events);

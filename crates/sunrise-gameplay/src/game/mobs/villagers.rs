@@ -821,7 +821,7 @@ impl ServerGame<'_> {
         if !synced.alive() || base.is_removed() {
             return;
         }
-        let Some(pos) = villager::ext(m).and_then(|e| e.sleeping_pos) else {
+        let Some(pos) = villager::sleeping_pos(m).filter(|_| villager::sleeping(m)) else {
             return;
         };
         let (id, kind) = (base.id.get(), m.kind.id.clone());
@@ -843,7 +843,7 @@ impl ServerGame<'_> {
                 Some(may_continue.unwrap_or(problem.is_none()));
         }
     }
-    /// `LivingEntity.stopSleeping` for the villager `id`, outside its own tick: it stands up and its bed is free.
+    /// `LivingEntity.stopSleeping` for the mob `id`, outside its own tick: it stands up and its bed is free.
     pub(in crate::game::server_side) fn wake_villager(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -855,7 +855,7 @@ impl ServerGame<'_> {
         if let Some(bed) = mob_body(lp, key).and_then(|(m, _)| villager::sleeping_pos(m)) {
             self.set_bed_occupied(lp, bed, false);
         }
-        // The bed's hooks may have removed the villager.
+        // The bed's hooks may have removed the mob.
         let Some((_, base)) = mob_body(lp, key).filter(|(_, base)| !base.is_removed()) else {
             return;
         };
@@ -873,6 +873,7 @@ impl ServerGame<'_> {
         };
         let woke = villager::wake(m, &mut base, self.level_data.game_time, Some(&level), None);
         if woke.is_some() {
+            sunrise_sim::mobs::living::section_writes::supersede(id);
             self.commit_base(lp, key, &base);
         }
     }

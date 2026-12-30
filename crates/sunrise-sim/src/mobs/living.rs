@@ -664,7 +664,7 @@ impl Mob {
     /// keeps in its own fields — a villager's bed, a camel's sit flag, an
     /// avatar's stance — else the synced pose id.
     pub fn pose(&self) -> mod_api::Pose {
-        if super::villager::sleeping(self) {
+        if super::villager::lies_down(self) {
             return mod_api::Pose::Sleeping;
         }
         if super::camel::is_camel(self.kind.species) && super::camel::sitting(self) {

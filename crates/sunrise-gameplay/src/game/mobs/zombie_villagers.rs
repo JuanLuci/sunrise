@@ -269,6 +269,10 @@ impl crate::game::ServerGame<'_> {
         self.seat_mob(lp, vid);
         self.lan_add_joined_batch(lp, &joined.keys);
         self.discard_converted_mob(lp, key);
+        // The zombie villager still ticks once, out of the level: a sleeper gets up.
+        if let Some(bed) = villager::sleeping_pos(&old) {
+            self.set_bed_occupied(lp, bed, false);
+        }
         for stack in drops {
             self.spawn_item(lp, stack, at, [0.0; 3], 10);
         }
@@ -380,6 +384,7 @@ fn carry_over(
         BaseFlags::ON_GROUND,
         from_base.flags.contains(BaseFlags::ON_GROUND),
     );
+    villager::copy_sleeping_pos(from, to);
     to_base.fire_ticks = from_base.fire_ticks;
     to.persistent = from.persistent;
     to_synced.set_custom_name(from_synced.custom_name().cloned().map(SlotComponent));
