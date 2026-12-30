@@ -865,8 +865,11 @@ pub enum FallStep {
     Gone,
     /// Gave up falling: drops itself as an item here.
     Dropped(Vec3),
-    /// Hit the ground in this block.
-    Landed([i32; 3]),
+    /// Hit the ground in this block, or, as concrete powder, met water there.
+    Landed {
+        pos: [i32; 3],
+        stuck_in_water: bool,
+    },
 }
 /// A guest's right click comes as one packet per hand and part
 /// (`Minecraft.startUseItem`): `ServerGamePacketListenerImpl.handleUseItemOn`
