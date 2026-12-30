@@ -24,6 +24,13 @@ const TARGET_SQUISH: usize = 1;
 /// `AbstractCubeMob.setSize`'s accepted bounds, shared with sulfur cubes.
 pub const SIZES: std::ops::RangeInclusive<i32> = 1..=127;
 
+/// The mobs of vanilla's cube class.
+pub(super) fn is_cube(species: Species) -> bool {
+    matches!(
+        species,
+        Species::Slime | Species::MagmaCube | Species::SulfurCube
+    )
+}
 pub fn register(m: &mut Mob) {
     if m.species() == Species::SulfurCube {
         return super::sulfur_cube::register(m);
@@ -51,8 +58,12 @@ pub fn register(m: &mut Mob) {
         .add(3, NearestTarget::species(&[Species::IronGolem], true));
     m.ai.mov.kind = MoveKind::Custom;
     m.ai.nav.can_float = true;
-    m.extra.vector[0] = f64::from(180.0 * m.previous_yaw / std::f32::consts::PI);
     apply_size(m, 1);
+}
+/// The direction a new cube turns to until a goal picks another: the yaw its constructor drew.
+/// That draw is in radians and is read as degrees in `[0, 360)`.
+pub(super) fn first_direction(m: &mut Mob, constructor_yaw: f32) {
+    m.extra.vector[0] = f64::from(180.0 * constructor_yaw / std::f32::consts::PI);
 }
 /// AbstractCubeMob.setSize(size, true): the max health (size^2), movement
 /// speed (0.2 + 0.1 * size, in floats) and attack damage (size) bases, a
@@ -227,10 +238,7 @@ pub(super) fn set_wanted(m: &mut Mob, speed: f64) {
 /// for a mod: false, with nothing changed, unless the mob is a cube mob
 /// (slime, magma cube or sulfur cube).
 pub fn steer(m: &mut Mob, y_rot: f32, aggressive: bool, speed: f64) -> bool {
-    if !matches!(
-        m.species(),
-        Species::Slime | Species::MagmaCube | Species::SulfurCube
-    ) {
+    if !is_cube(m.species()) {
         return false;
     }
     set_direction(m, y_rot, aggressive);
@@ -378,10 +386,7 @@ pub fn no_ai_tick(
     w: &MobWorld,
     events: &mut Vec<MobEvent>,
 ) {
-    if matches!(
-        m.species(),
-        Species::Slime | Species::MagmaCube | Species::SulfurCube
-    ) {
+    if is_cube(m.species()) {
         ai_step(m, base, synced, w, events);
     }
 }
