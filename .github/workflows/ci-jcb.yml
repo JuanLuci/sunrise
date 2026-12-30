@@ -1,0 +1,40 @@
+name: ci-jcb
+on:
+  push:
+    branches: [ci-jcb]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: "0"
+  SUNRISE_TELEMETRY_URL: "off"
+  PYTHONUTF8: "1"
+jobs:
+  joga:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '25' }
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libxkbcommon-x11-0
+          rustup toolchain install 1.99.1 --profile minimal
+          rustup default 1.99.1
+      - run: cargo build --locked --profile fast -p sunrise-prepare
+      - run: |
+          set -o pipefail
+          python3 .ci-mc.py $HOME/mc
+          python3 tools/lab.py prepare --minecraft-dir $HOME/mc --server-jar $HOME/mc/server.jar 2>&1 | tail -5
+          mkdir -p .local/sunrise-client
+          target/fast/sunrise-prepare --prepare --minecraft-dir $HOME/mc --root $PWD --server-jar $HOME/mc/server.jar --output $PWD/.local/sunrise-client/26.3 2>&1 | tail -20
+      - run: |
+          mkdir -p out
+          timeout 9000 python3 tools/test_mob_ai_parity.py --only camel_idle camel_tempted camel_breed camel_calf camel_panic camel_husk camel_herd sniffer axolotl ghast golem --report-only  > out/saida.txt 2>&1 || r=1
+          cp .local/mob-ai-parity/*.txt .local/mob-ai-parity/*.log out/ 2>/dev/null || true
+          grep -aE "^error|^  -->|match|first divergence" out/saida.txt | tail -60 | cut -c1-300
+          exit ${r:-0}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: joga-jcb, path: out, retention-days: 5 }
