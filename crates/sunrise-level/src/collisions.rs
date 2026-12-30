@@ -99,6 +99,20 @@ pub struct PowderSnowSubject<'a> {
     /// `getLiquidCollisionShape`.
     pub lava_walker: bool,
 }
+impl PowderSnowSubject<'_> {
+    /// An entity that is not living, whose fall alone makes powder snow hold it.
+    pub fn falling(fall_distance: f64) -> Self {
+        Self {
+            fall_distance,
+            ..Self::default()
+        }
+    }
+    /// `PowderSnowBlock.getEntityInsideCollisionShape`: after a fall over 2.5 blocks a body whose
+    /// lowest point is `bottom` is only inside the snow of cell `y` below its 0.9 high top.
+    pub fn falls_above(fall_distance: f64, bottom: f64, y: i32) -> bool {
+        fall_distance > 2.5 && bottom >= f64::from(y) + f64::from(0.9_f32)
+    }
+}
 /// `Strider.getLiquidCollisionShape`: `Block.column(16.0, 0.0, 8.0)`.
 fn strider_liquid_shape() -> VoxelShape {
     VoxelShape::from_cube([1, 2, 1], &[true, false]).expect("a valid half-block column")
