@@ -1,0 +1,2 @@
+# Which bred babies are persistent.
+sunrise-client cut_layout::game::creatures::pending_birth_tests::a_bred_baby_is_persistent_only_where_its_kind_asks lib daily game-boot
