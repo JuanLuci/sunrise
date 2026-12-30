@@ -127,16 +127,7 @@ fn an_unsaddled_camel_sits_down_under_its_rider() {
         let mut started = false;
         assert!(
             with_test_world(&[], |w, _| {
-                let mut lr = crate::health::TestLevel::new(0);
-                let mut events = Vec::new();
-                let mut cx = Cx {
-                    base: &mut m.base,
-                    synced: &mut m.synced,
-                    w,
-                    level: &mut lr.level(),
-                    events: &mut events,
-                };
-                started = (0..64).any(|_| RandomSitting.can_use(&mut m.mob, &mut cx));
+                started = may_sit_or_stand(&m.mob, &m.base, m.synced.read(), w);
             }),
             "vanilla data is missing"
         );

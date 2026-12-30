@@ -1,5 +1,5 @@
-//! The `Brain`s of the sniffer (`SnifferAi`) and the ghastling
-//! (`HappyGhastAi`), ported behaviour for behaviour: memories that expire,
+//! The `Brain`s of the sniffer (`SnifferAi`), the ghastling
+//! (`HappyGhastAi`), the camel (`CamelAi`) and others, ported behaviour for behaviour: memories that expire,
 //! the sensors and their scan rates, the activities and their
 //! requirements, and the behaviours of each activity, started and ticked in
 //! vanilla's order (priority, then the activity's slot in
@@ -12,6 +12,7 @@
 use super::{
     Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld, Species, Who,
     brain::{Timed, living_near},
+    camel,
     path::{Path, PathNode},
     sniffer,
 };
@@ -19,6 +20,7 @@ use crate::health::DamageLevel;
 use crate::store::base::{BaseFlags, EntityBase};
 use sunrise_core::{
     geometry::Vec3,
+    nbt::{Compound, Tag},
     random::{LegacyRandom, RandomSource},
 };
 
@@ -104,6 +106,8 @@ pub enum Tracker {
         block_eye: bool,
     },
     Block([i32; 3]),
+    /// A `BlockPosTracker` of a point, not of a block's middle.
+    Point([f64; 3]),
 }
 impl Tracker {
     fn entity(who: Who, eye: bool) -> Self {
@@ -128,6 +132,7 @@ impl Tracker {
                 f64::from(p[1]) + 0.5,
                 f64::from(p[2]) + 0.5,
             ]),
+            Tracker::Point(p) => Some(p),
         }
     }
     /// `currentBlockPosition`.
@@ -141,6 +146,7 @@ impl Tracker {
                 }
             }),
             Tracker::Block(p) => Some(p),
+            Tracker::Point([x, y, z]) => Some(block_of(Vec3::new(x, y, z))),
         }
     }
 }
@@ -287,6 +293,8 @@ pub enum Kind {
     CopperGolem,
     /// `TadpoleAi`.
     Tadpole,
+    /// `CamelAi`, a camel husk's too.
+    Camel,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -315,6 +323,12 @@ impl Kind {
                 Sensor::HurtBy,
                 Sensor::Players,
                 Sensor::Tempting,
+            ],
+            Kind::Camel => &[
+                Sensor::Living,
+                Sensor::HurtBy,
+                Sensor::Tempting,
+                Sensor::AdultSameType,
             ],
             Kind::Ghastling => &[
                 Sensor::Living,
@@ -378,6 +392,7 @@ fn kind_for_species(species: Species) -> Option<Kind> {
     match species {
         Species::Axolotl => Some(Kind::Axolotl),
         Species::Sniffer => Some(Kind::Sniffer),
+        Species::Camel | Species::CamelHusk => Some(Kind::Camel),
         // Every happy ghast has the brain; only the ghastling's ticks.
         Species::HappyGhast => Some(Kind::Ghastling),
         Species::CopperGolem => Some(Kind::CopperGolem),
@@ -412,6 +427,7 @@ pub fn init(m: &mut Mob, shuffle_seed: i64) {
     b.list = match kind {
         Kind::Axolotl => axolotl_package(shuffle_seed),
         Kind::Sniffer => sniffer_package(shuffle_seed),
+        Kind::Camel => camel_package(shuffle_seed),
         Kind::Ghastling => ghastling_package(shuffle_seed),
         Kind::CopperGolem => copper_golem_package(shuffle_seed),
         Kind::Tadpole => tadpole_package(shuffle_seed),
@@ -673,7 +689,7 @@ fn update_activity(m: &mut Mob, base: &mut EntityBase, synced: MobSyncedRef<'_>,
         Kind::Sniffer => &[Act::Dig, Act::Sniff, Act::Idle],
         Kind::Ghastling => &[Act::Panic, Act::Idle],
         // `TadpoleAi.updateActivity`: `setActiveActivityToFirstValid(IDLE)`.
-        Kind::CopperGolem | Kind::Tadpole => &[Act::Idle],
+        Kind::CopperGolem | Kind::Tadpole | Kind::Camel => &[Act::Idle],
         Kind::Axolotl => unreachable!(),
     };
     for &a in order {
@@ -1089,6 +1105,10 @@ enum B {
     /// `(TRANSPORT_ITEMS_COOLDOWN_TICKS)`.
     CountDownGaze(Timed),
     CountDownTransport(Timed),
+    /// `CamelAi.RandomSitting`.
+    CamelSitting(Timed),
+    /// `RandomLookAround(150..250, 30, 0, 0)`.
+    LookAround(Timed),
     /// `SetEntityLookTargetSometimes.create(PLAYER, 6, 40..80)`: running,
     /// and the ticker's ticks until the next start.
     LookAtPlayerSometimes(bool, i32),
@@ -1122,6 +1142,8 @@ impl B {
             | B::Sniffing(t)
             | B::DoNothing(t)
             | B::CountDownGaze(t)
+            | B::CamelSitting(t)
+            | B::LookAround(t)
             | B::CountDownTransport(t) => t.running,
             B::Transport(x) => x.running,
             B::LookAtPlayerSometimes(running, _) => *running,
@@ -1154,6 +1176,8 @@ impl B {
             | B::Sniffing(t)
             | B::DoNothing(t)
             | B::CountDownGaze(t)
+            | B::CamelSitting(t)
+            | B::LookAround(t)
             | B::CountDownTransport(t) => t.running = false,
             B::Transport(x) => x.running = false,
             B::MoveToTargetSink { t, path, .. } => {
@@ -1240,7 +1264,9 @@ impl B {
             }
             B::AnimalPanic { t, .. } => {
                 let mm = mem(m);
-                if !(mm.hurt_by.get() == Some(&true) || mm.is_panicking.present()) {
+                if !(mm.hurt_by.get() == Some(&true) || mm.is_panicking.present())
+                    || camel::mob_controlled(m, cx.base, cx.w)
+                {
                     return false;
                 }
                 if !cx.begin(t) {
@@ -1248,6 +1274,9 @@ impl B {
                 }
                 if brain_mut(m).kind == Kind::Sniffer {
                     reset_sniffing(m, cx);
+                }
+                if brain_mut(m).kind == Kind::Camel {
+                    camel::stand_up_to_flee(m, cx.base, cx.events);
                 }
                 let mm = mem(m);
                 mm.is_panicking.set(true);
@@ -1316,6 +1345,22 @@ impl B {
                 true
             }
             B::Transport(x) => x.try_start(m, cx),
+            B::CamelSitting(t) => {
+                if !camel::may_sit_or_stand(m, cx.base, cx.synced.read(), cx.w) || !cx.begin(t) {
+                    return false;
+                }
+                let panicking = is_panicking(m);
+                camel::sit_or_stand(m, cx.base, panicking, cx.events);
+                true
+            }
+            B::LookAround(t) => {
+                let mm = mem(m);
+                if mm.look_target.present() || mm.gaze_cooldown_ticks.present() || !cx.begin(t) {
+                    return false;
+                }
+                look_around(m, cx.base);
+                true
+            }
             B::MakeLove { t, spawn_at } => {
                 let mm = mem(m);
                 if !mm.visible_mobs.present()
@@ -1327,7 +1372,7 @@ impl B {
                 if m.extra.in_love <= 0 {
                     return false;
                 }
-                let Some(partner) = breed_partner(m, cx.base, cx.w) else {
+                let Some(partner) = breed_partner(m, cx.base, cx.synced.read(), cx.w) else {
                     return false;
                 };
                 if !cx.begin(t) {
@@ -1492,6 +1537,16 @@ impl B {
 
     /// A one-shot's trigger.
     fn trigger(&mut self, m: &mut Mob, cx: &mut Bx) -> bool {
+        // CamelAi wraps these in `triggerIf(not(Camel::refuseToMove))`: a walk
+        // target would stand a sitting camel up.
+        if matches!(
+            self,
+            B::WalkToLookTarget { .. } | B::Stroll { .. } | B::FollowAdult { .. }
+        ) && camel::is_camel(m.species())
+            && camel::refuse_to_move(m, cx.base)
+        {
+            return false;
+        }
         match *self {
             B::AxolotlAction {
                 action,
@@ -1576,7 +1631,10 @@ impl B {
                     let Ok(random) = cx.level.random() else {
                         return false;
                     };
-                    *ticks = if matches!(m.species(), Species::Axolotl | Species::Tadpole) {
+                    *ticks = if matches!(
+                        m.species(),
+                        Species::Axolotl | Species::Tadpole | Species::Camel | Species::CamelHusk
+                    ) {
                         30 + random.next_int_bound(31).unwrap_or(0) - 1
                     } else {
                         40 + random.next_int_bound(41).unwrap_or(0) - 1
@@ -1626,25 +1684,21 @@ impl B {
                 };
                 // closerThan(adult, 17) && !closerThan(adult, 3)
                 let d = m.distance_sqr(cx.base, at.position);
-                let min = if m.species() == Species::Axolotl {
-                    5.0
-                } else {
-                    3.0
-                };
+                // The two argument `create` starts at 5 blocks and follows the feet.
+                let camel = camel::is_camel(m.species());
+                let eyes = m.species() != Species::Axolotl && !camel;
+                let min = if eyes { 3.0 } else { 5.0 };
                 if !(min * min..17.0 * 17.0).contains(&d) {
                     return false;
                 }
                 let speed = if m.species() == Species::Axolotl {
                     axolotl_speed(m, cx.base, true)
+                } else if camel {
+                    2.5
                 } else {
                     1.1
                 };
-                let close = if m.species() == Species::Axolotl {
-                    4
-                } else {
-                    2
-                };
-                let eyes = m.species() != Species::Axolotl;
+                let close = if eyes { 2 } else { 4 };
                 let mm = mem(m);
                 mm.walk_target.set(WalkTarget {
                     target: Tracker::Entity {
@@ -1767,7 +1821,7 @@ impl B {
                     return;
                 };
                 let ok = cx.w.target_info(partner).is_some_and(|t| t.alive)
-                    && can_mate_with(m, cx.w, partner)
+                    && may_breed(m, cx.base, cx.synced.read(), cx.w, partner)
                     && visible_contains(m, cx.base, cx.w, partner)
                     && now <= *spawn_at
                     && !is_panicking(m)
@@ -1855,6 +1909,8 @@ impl B {
                         .is_some_and(|t| m.distance_sqr(cx.base, t.position) < close * close);
                 let speed = if m.species() == Species::Axolotl {
                     axolotl_speed(m, cx.base, false)
+                } else if camel::is_camel(m.species()) {
+                    2.5
                 } else {
                     1.25
                 };
@@ -1884,6 +1940,8 @@ impl B {
                     m.look_at(at);
                 }
             }
+            // `Behavior.canStillUse` is false: over on its first tick.
+            B::CamelSitting(_) | B::LookAround(_) => self.do_stop(m, cx),
             B::FeelingHappy(t) | B::Scenting(t) | B::DoNothing(t) => {
                 if t.timed_out(now) {
                     self.do_stop(m, cx);
@@ -1947,7 +2005,9 @@ impl B {
             B::PlayDead(t) => t.running = false,
             B::Gate(g) => g.do_stop(m, cx),
             B::Mod(e) => e.do_stop(m, cx.base, cx.synced.read(), cx.w),
-            B::Swim(t) | B::DoNothing(t) => t.running = false,
+            B::Swim(t) | B::DoNothing(t) | B::CamelSitting(t) | B::LookAround(t) => {
+                t.running = false;
+            }
             B::AnimalPanic { t, .. } => {
                 t.running = false;
                 mem(m).is_panicking.clear();
@@ -2089,7 +2149,7 @@ fn tracker_visible(m: &mut Mob, base: &EntityBase, w: &MobWorld, t: Tracker) -> 
         Tracker::Entity { who, .. } => {
             w.target_info(who).is_some_and(|i| i.alive) && visible_contains(m, base, w, who)
         }
-        Tracker::Block(_) => true,
+        Tracker::Block(_) | Tracker::Point(_) => true,
     }
 }
 /// `MoveToTargetSink.reachedTarget`.
@@ -2174,7 +2234,7 @@ fn lock_gaze_and_walk(m: &mut Mob, partner: Who, speed: f32, close: i32) {
 /// `FollowTemptation`'s close-enough distance.
 fn follow_temptation_close(m: &mut Mob) -> f64 {
     match brain_mut(m).kind {
-        Kind::Sniffer => {
+        Kind::Sniffer | Kind::Camel => {
             if m.is_baby() {
                 2.5
             } else {
@@ -2195,12 +2255,35 @@ fn can_mate_with(m: &Mob, w: &MobWorld, partner: Who) -> bool {
         && (m.species() != Species::Sniffer
             || sniffer::can_mate_state(sniffer::state(m)) && sniffer::can_mate_state(s.variant))
 }
-fn partner_panicking(_w: &MobWorld, _partner: Who) -> bool {
-    false
+/// `Animal.canMate`; a camel asks `AbstractHorse.canParent` of both sides.
+pub(super) fn may_breed(
+    m: &Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+    partner: Who,
+) -> bool {
+    can_mate_with(m, w, partner)
+        && (m.species() != Species::Camel
+            || camel::can_parent(m, base, synced, w)
+                && matches!(partner, Who::Mob(id) if w.seen(id).is_some_and(|s| {
+                    !s.ridden && s.health >= s.max_health
+                })))
+}
+/// `PathfinderMob.isPanicking` of the partner.
+fn partner_panicking(w: &MobWorld, partner: Who) -> bool {
+    matches!(partner, Who::Mob(id) if w.seen(id).is_some_and(|s| s.panicking))
 }
 /// `AnimalMakeLove.findValidBreedPartner`.
-fn breed_partner(m: &mut Mob, base: &EntityBase, w: &MobWorld) -> Option<Who> {
-    find_closest(m, base, w, |m, who| can_mate_with(m, w, who))
+fn breed_partner(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+) -> Option<Who> {
+    find_closest(m, base, w, |m, who| {
+        may_breed(m, base, synced, w, who) && !partner_panicking(w, who)
+    })
 }
 
 // ---- The sniffer --------------------------------------------------------
@@ -2437,6 +2520,110 @@ fn copper_golem_package(seed: i64) -> Vec<Entry> {
     ]
 }
 
+/// `RandomLookAround.start` with a yaw 30 degrees around and a level pitch.
+fn look_around(m: &mut Mob, base: &EntityBase) {
+    // The pitch is drawn though its range is empty.
+    m.random.next_float();
+    let yaw = super::living::wrap(base.yaw + 2.0 * m.random.next_float() * 30.0 - 30.0);
+    let feet = base.position();
+    let eyes = Vec3::new(feet.x, feet.y + m.dims().2, feet.z);
+    let at = eyes.add_vector(Vec3::direction_from_rotation(0.0, yaw));
+    let wait = m.random.next_int_between_inclusive(150, 250).unwrap_or(150);
+    let mm = mem(m);
+    mm.look_target.set(Tracker::Point(at.components()));
+    mm.gaze_cooldown_ticks.set(wait);
+}
+/// `CamelAi.getActivities`, in `availableBehaviorsByPriority` order.
+fn camel_package(seed: i64) -> Vec<Entry> {
+    use Act::*;
+    let e = |prio: i32, act, b| Entry { prio, act, b };
+    vec![
+        // Priority 0.
+        e(0, Core, B::Swim(Timed::new(60, 60))),
+        e(0, Idle, B::LookAtPlayerSometimes(false, 0)),
+        // Priority 1.
+        e(
+            1,
+            Core,
+            B::AnimalPanic {
+                t: Timed::new(100, 120),
+                fly: false,
+                speed: 4.0,
+            },
+        ),
+        e(
+            1,
+            Idle,
+            B::MakeLove {
+                t: Timed::new(110, 110),
+                spawn_at: 0,
+            },
+        ),
+        // Priority 2.
+        e(2, Core, B::LookAtTargetSink(Timed::new(45, 90))),
+        e(
+            2,
+            Idle,
+            B::Gate(Box::new(Gate::run_one(
+                seed,
+                vec![
+                    (
+                        B::FollowTemptation {
+                            t: Timed::new(60, 60),
+                            look_in_the_eyes: false,
+                        },
+                        1,
+                    ),
+                    (
+                        B::FollowAdult {
+                            running: false,
+                            player: false,
+                        },
+                        1,
+                    ),
+                ],
+            ))),
+        ),
+        // Priority 3.
+        e(3, Core, move_to_target_sink(150, 250)),
+        e(3, Idle, B::LookAround(Timed::new(60, 60))),
+        // Priority 4.
+        e(4, Core, B::CountDownTemptation(Timed::new(60, 60))),
+        e(
+            4,
+            Idle,
+            B::Gate(Box::new(
+                Gate::run_one(
+                    seed,
+                    vec![
+                        (
+                            B::Stroll {
+                                running: false,
+                                fly: false,
+                                speed: 2.0,
+                                range: (10, 7),
+                            },
+                            1,
+                        ),
+                        (
+                            B::WalkToLookTarget {
+                                running: false,
+                                speed: 2.0,
+                                close: 3,
+                            },
+                            1,
+                        ),
+                        (B::CamelSitting(Timed::new(60, 60)), 1),
+                        (B::DoNothing(Timed::new(30, 60)), 1),
+                    ],
+                )
+                .when(|mm| !mm.walk_target.present()),
+            )),
+        ),
+        // Priority 5.
+        e(5, Core, B::CountDownGaze(Timed::new(60, 60))),
+    ]
+}
 fn ghastling_package(seed: i64) -> Vec<Entry> {
     let e = |prio: i32, act: Act, b: B| Entry { prio, act, b };
     vec![
@@ -3146,6 +3333,65 @@ fn tracker(t: Tracker) -> String {
     match t {
         Tracker::Entity { who: e, .. } => who(e),
         Tracker::Block(p) => pos(p),
+        Tracker::Point([x, y, z]) => pos(block_of(Vec3::new(x, y, z))),
+    }
+}
+
+/// The `Brain.memories` compound of a save, made when it has none.
+pub fn saved_memories(map: &mut crate::entity_nbt::EntityTagWriter) -> Option<&mut Compound> {
+    fn compound(tag: &mut Tag) -> Option<&mut Compound> {
+        if !matches!(tag, Tag::Compound(_)) {
+            *tag = Tag::Compound(Compound::new());
+        }
+        match tag {
+            Tag::Compound(c) => Some(c),
+            _ => None,
+        }
+    }
+    let new = || Tag::Compound(Compound::new());
+    let brain = compound(map.entry("Brain".into()).or_insert_with(new))?;
+    compound(brain.entry("memories".into()).or_insert_with(new))
+}
+/// A memory without a time to live, as `Brain.Packed` writes it; none, no key.
+pub fn save_memory(memories: &mut Compound, key: &str, value: Option<Tag>) {
+    match value {
+        Some(value) => {
+            memories.insert(key.into(), Tag::compound([("value", value)]));
+        }
+        None => {
+            memories.remove_str(key);
+        }
+    }
+}
+const SAVED_TEMPTATION: &str = "minecraft:temptation_cooldown_ticks";
+const SAVED_GAZE: &str = "minecraft:gaze_cooldown_ticks";
+const SAVED_PANIC: &str = "minecraft:is_panicking";
+/// The memories with a codec that any of these brains may hold: the
+/// temptation's and the gaze's cooldown, and the panic.
+pub fn write_common_memories(m: &Mob, memories: &mut Compound) {
+    let mm = mem_ref(m);
+    let temptation = mm.and_then(|mm| mm.temptation_cooldown_ticks.value());
+    let gaze = mm.and_then(|mm| mm.gaze_cooldown_ticks.value());
+    let panicking = mm.and_then(|mm| mm.is_panicking.value());
+    save_memory(memories, SAVED_TEMPTATION, temptation.map(Tag::Int));
+    save_memory(memories, SAVED_GAZE, gaze.map(Tag::Int));
+    let panicking = panicking.map(|on| Tag::Byte(i8::from(on)));
+    save_memory(memories, SAVED_PANIC, panicking);
+}
+/// What [`write_common_memories`] saved. A mob saved without any builds its
+/// brain on its first tick, as a new one does.
+pub fn read_common_memories(m: &mut Mob, base: &EntityBase, tag: &Tag) {
+    let memories = tag.get("Brain").and_then(|b| b.get("memories"));
+    let number = |key: &str| crate::save::number(memories?.get(key)?.get("value"));
+    let temptation = number(SAVED_TEMPTATION).map(|t| t as i32);
+    let gaze = number(SAVED_GAZE).map(|t| t as i32);
+    let panicking = number(SAVED_PANIC).map(|on| on != 0);
+    if temptation.is_some() || gaze.is_some() || panicking.is_some() {
+        ensure_brain(m, base);
+        let mm = mem(m);
+        mm.temptation_cooldown_ticks.set_opt(temptation);
+        mm.gaze_cooldown_ticks.set_opt(gaze);
+        mm.is_panicking.set_opt(panicking);
     }
 }
 
