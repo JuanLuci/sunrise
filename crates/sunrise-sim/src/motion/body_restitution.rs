@@ -68,6 +68,7 @@ pub struct BodyRestitution {
     pub bounce: Option<BodyBounce>,
 }
 
+#[derive(Clone, Copy, Debug)]
 pub struct BodyBounce {
     pub state: BlockStateId,
     pub position: BlockPos,
@@ -218,6 +219,45 @@ impl BodyMotion<'_> {
         velocity: Vec3,
         fall_distance: f64,
     ) -> BodyRestitution {
+        self.restitute_as(
+            false,
+            entity,
+            movement,
+            (gravity, drag),
+            velocity,
+            fall_distance,
+        )
+    }
+
+    /// [`Self::restitute`] for a living entity, which a block bounces back in full.
+    pub fn restitute_living(
+        self,
+        entity: (u32, &str),
+        movement: BodyMove,
+        gravity: f64,
+        drag: f32,
+        velocity: Vec3,
+        fall_distance: f64,
+    ) -> BodyRestitution {
+        self.restitute_as(
+            true,
+            entity,
+            movement,
+            (gravity, drag),
+            velocity,
+            fall_distance,
+        )
+    }
+
+    fn restitute_as(
+        self,
+        living: bool,
+        entity: (u32, &str),
+        movement: BodyMove,
+        (gravity, drag): (f64, f32),
+        velocity: Vec3,
+        fall_distance: f64,
+    ) -> BodyRestitution {
         let BodyMove {
             wanted,
             moved,
@@ -247,7 +287,7 @@ impl BodyMotion<'_> {
                     collided_z,
                     vertical_collision,
                     collision_below: vertical_collision && wanted.y < 0.0,
-                    living: false,
+                    living,
                     resolved_movement: moved,
                     fall_distance,
                 },

@@ -1026,11 +1026,7 @@ impl crate::game::ServerGame<'_> {
             let area = area.inflate(Vec3::new(1.0e-7, 1.0e-7, 1.0e-7));
             grid.near_except(area, Some(id), &mut nearby);
         }
-        let (world, registry, collision) = (
-            &lp.common.lv.world,
-            self.common.pack.assets.registry,
-            self.common.collision,
-        );
+        let (world, collision) = (&lp.common.lv.world, self.common.collision);
         let scene = sunrise_level::collisions::SceneCollisions {
             world,
             binding: collision,
@@ -1052,11 +1048,25 @@ impl crate::game::ServerGame<'_> {
             &nearby,
             &self.common.loop_context,
             &side,
+            Some(self.common.res.motion().attributes()),
         );
         if let Some(step) = step {
+            if step.bounce.is_some() {
+                let response = sunrise_sim::motion::BodyRestitution {
+                    velocity: vel,
+                    bounce: step.bounce,
+                };
+                vel = self.finish_body_restitution(lp, (id, TYPE_ID), pos, response);
+            }
+            let Some(a) = lp.common.lv.bodies.armor_stands.get_mut(key) else {
+                return Ok(());
+            };
             // LivingEntity.aiStep: `travel` settles before applyEffectsFromBlocks.
             a.tick_settle(&mut vel, medium, step);
         }
+        let Some(a) = lp.common.lv.bodies.armor_stands.get_mut(key) else {
+            return Ok(());
+        };
         if in_water {
             fall = 0.0;
         } else {
@@ -1081,28 +1091,32 @@ impl crate::game::ServerGame<'_> {
         let Some((_, stand)) = stand_row(lp, key) else {
             return Ok(());
         };
-        if step.is_some() && !stand.no_physics() {
+        if let Some(step) = step
+            && !stand.no_physics()
+        {
             let (footprint, ground) = ((pos, stand.bounds_at(pos)), stand.ground);
             let writes = self.body_step_on(lp, (id, TYPE_ID), footprint, &ground, &mut vel);
-            // A stand has no stuck multiplier or active-effect list in its travel row.
+            // A stand has no active-effect list in its travel row.
+            let mut stuck = Vec3::ZERO;
             super::entity::apply_contact_writes(
                 writes,
                 &mut vel,
                 Some(&mut fall),
-                None,
+                Some(&mut stuck),
                 Some(&mut fire),
             );
-            // BubbleColumnBlock.entityInside runs in the sweep after Block.stepOn.
+            // The blocks' entityInside runs in the sweep after Block.stepOn.
             let mut tops = Vec::new();
-            if let Some(stand) = lp.common.lv.bodies.armor_stands.get(key) {
-                sunrise_sim::motion::bubble_column_push_over(
+            if let Some(stand) = lp.common.lv.bodies.armor_stands.get_mut(key) {
+                stand.stuck = stuck;
+                stand.apply_effects_from_blocks(
+                    (from, pos, step.wanted),
+                    &mut vel,
+                    &mut fall,
                     &lp.common.lv.world,
-                    registry,
                     self.common.res.facts(),
                     collision,
-                    stand.bounds_at(pos),
-                    &mut vel,
-                    |at| tops.push(at),
+                    &mut tops,
                 );
             }
             for at in tops {
