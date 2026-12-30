@@ -1636,6 +1636,49 @@ impl ServerGame<'_> {
                         Ok(())
                     })?;
                 }
+                "blocks" => {
+                    // Every block that is not air in a box, as `BlockStateParser.serialize` writes it.
+                    let corner = |key: &str| {
+                        std::array::from_fn::<i32, 3, _>(|i| op[key][i].as_i64().unwrap_or(0) as i32)
+                    };
+                    let (lo, hi) = (corner("from"), corner("to"));
+                    let state = self.harness_in_owner_level(lp, |g, lp| -> Result<Value> {
+                        let mut found = serde_json::Map::new();
+                        for y in lo[1]..=hi[1] {
+                            for z in lo[2]..=hi[2] {
+                                for x in lo[0]..=hi[0] {
+                                    let state = lp.common.lv.world.block(x, y, z);
+                                    let text = g.common.block_state_string(state).unwrap_or_default();
+                                    if !matches!(
+                                        text.as_str(),
+                                        "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
+                                    ) {
+                                        found.insert(format!("{x} {y} {z}"), Value::String(text));
+                                    }
+                                }
+                            }
+                        }
+                        Ok(Value::Object(found))
+                    })?;
+                    let label = op["label"].as_str().unwrap_or_default();
+                    let record = json!({"cmd": format!("#blocks {label}"), "messages": [], "results": [], "state": state});
+                    out.push_str(&record.to_string());
+                    out.push('\n');
+                }
+                "sent" => {
+                    // The sounds, particles and events sent to the player since the last `sent`, as wire bytes.
+                    let sent = sunrise_sim::lan::sent_tap::take();
+                    if op["record"].as_bool() != Some(false) {
+                        let state: Vec<String> = sent
+                            .iter()
+                            .map(|body| body.iter().map(|b| format!("{b:02x}")).collect())
+                            .collect();
+                        let label = op["label"].as_str().unwrap_or_default();
+                        let record = json!({"cmd": format!("#sent {label}"), "messages": [], "results": [], "state": state});
+                        out.push_str(&record.to_string());
+                        out.push('\n');
+                    }
+                }
                 "random_tick" => {
                     // A sampled single-position tickChunk kernel: no scheduling, selection or precipitation.
                     let [x, y, z] = op_pos(&op)?;
