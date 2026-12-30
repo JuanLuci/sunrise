@@ -884,6 +884,31 @@ fn breeding_without_a_listener_is_vanilla() {
     });
 }
 
+/// Only the kinds whose own `getBreedOffspring` asks for it have a persistent baby; any other counts for the caps.
+#[test]
+#[ignore = "daily"]
+fn a_bred_baby_is_persistent_only_where_its_kind_asks() {
+    let mods: mod_api::Mods = Vec::new().into();
+    mod_platform::testing::with_mods(mods, || {
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                for (kind, persistent) in [
+                    ("minecraft:cow", false),
+                    ("minecraft:ocelot", false),
+                    ("minecraft:llama", false),
+                    ("minecraft:trader_llama", true),
+                    ("minecraft:axolotl", true),
+                    ("minecraft:hoglin", true),
+                ] {
+                    let (_, _, child) = breed_pair(game, lp, kind);
+                    let baby = find(game, lp, child.expect("a baby joined"));
+                    assert_eq!(baby.persistent, persistent, "{kind}");
+                }
+            })
+        });
+    });
+}
+
 #[test]
 #[ignore = "daily"]
 fn turtle_hatching_spawns_its_turtle_without_asking_baby_entity_spawn() {

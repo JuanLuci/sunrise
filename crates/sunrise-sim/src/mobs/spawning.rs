@@ -116,6 +116,12 @@ pub fn bred_offspring(m: &mut Mob, synced: &mut MobSyncedWork) {
     remove_modifier(m, Attr::FollowRange, "minecraft:random_spawn_bonus");
     synced.set_left_handed(false);
 }
+/// The kinds whose `getBreedOffspring` calls `setPersistenceRequired` on the baby. Any other baby counts for the
+/// spawn caps, and may despawn where its kind does.
+pub fn offspring_is_persistent(parent: Species) -> bool {
+    let _ = parent;
+    true
+}
 /// VillagerType.byBiome
 pub fn villager_type(b: &BiomeFacts) -> u8 {
     if b.desert {

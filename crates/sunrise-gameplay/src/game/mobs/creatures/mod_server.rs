@@ -973,7 +973,7 @@ impl crate::game::ServerGame<'_> {
             lp,
             &kind,
             p_base.position().components(),
-            true,
+            spawning::offspring_is_persistent(p.species()),
             SpawnSite::Raw,
             Some(0.0),
         );
@@ -1077,13 +1077,11 @@ impl crate::game::ServerGame<'_> {
                 }
                 if let Some(variant) = axolotl {
                     child.extra.variant = variant;
-                    child.persistent = true;
                     break 'offspring;
                 }
                 if p.species() == Species::Nautilus && p.extra.tame {
                     child.extra.tame = true;
                     child.extra.owner = p.extra.owner;
-                    child.persistent = true;
                 }
                 match p.species() {
                     Species::Pig => {
@@ -3096,9 +3094,15 @@ impl crate::game::ServerGame<'_> {
                     } else {
                         SpawnSite::Finalizing(sunrise_sim::mobs::spawn_rules::Reason::MobSummoned)
                     };
-                    if let Some(mob) =
-                        self.create_mob_reason(lp, &kind, at, setup.persistent, site, None)
-                        && let Some(joined) = self.insert_spawned_mob(lp, mob)
+                    // `snapTo(pos, 0, 0)`: the yaw is given, not drawn from the level's random.
+                    if let Some(mob) = self.create_mob_reason(
+                        lp,
+                        &kind,
+                        at,
+                        setup.persistent,
+                        site,
+                        Some(setup.yaw),
+                    ) && let Some(joined) = self.insert_spawned_mob(lp, mob)
                     {
                         self.with_mob_turn(lp, joined.keys[0], |t| {
                             sunrise_gameplay_common::game::creatures::apply_setup(t, &setup);
@@ -10289,8 +10293,14 @@ impl crate::game::ServerGame<'_> {
         // SpawnEggItem.spawnOffspringFromSpawnEgg: `type.create(level, SPAWN_ITEM_USE)`
         // creates the baby without finalizeSpawn, and `snapTo(pos, 0, 0)` faces
         // it south without a level-random draw.
-        let Some(child) = self.create_mob_reason(lp, &kind, at, false, SpawnSite::Raw, Some(0.0))
-        else {
+        let Some(child) = self.create_mob_reason(
+            lp,
+            &kind,
+            at,
+            spawning::offspring_is_persistent(species),
+            SpawnSite::Raw,
+            Some(0.0),
+        ) else {
             return false;
         };
         let Some(joined) = self.insert_spawned_mob(lp, child) else {

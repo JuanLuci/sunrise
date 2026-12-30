@@ -3040,6 +3040,7 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
                 if baby {
                     set_age(m, base, synced, -24000, None);
                 }
+                super::fox::set_target_goals(m);
                 self.populate(m);
                 self.ageable(m, base, synced, Some(g))
             }
