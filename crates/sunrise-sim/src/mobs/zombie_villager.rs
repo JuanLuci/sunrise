@@ -155,14 +155,21 @@ pub fn constructor_profession(m: &mut Mob) -> u8 {
 /// The own-random draws of a fresh entity's construction, in vanilla's order:
 /// `Entity.<init>` takes the UUID's two draws, calls `defineSynchedData` last
 /// (this kind's profession) and only then runs `LivingEntity`'s yaw, which
-/// every spawn path replaces. The yaw is drawn here rather than in
+/// every spawn path replaces, though a cube's move control keeps it as its
+/// first direction. The yaw is drawn here rather than in
 /// `living_random` so that the profession lands between the two.
 pub fn constructor_draws(m: &mut Mob) {
     if m.species() == Species::ZombieVillager {
         m.extra.profession =
             super::villager::ProfessionState::from_index(constructor_profession(m));
     }
-    let _yaw = m.random.next_float();
+    let yaw = m.random.next_float() * std::f32::consts::TAU;
+    if matches!(
+        m.species(),
+        Species::Slime | Species::MagmaCube | Species::SulfurCube
+    ) {
+        super::cube::first_direction(m, yaw);
+    }
     // `LivingEntity.<init>` makes the brain right after the yaw.
     super::piglin::brain_sensor_draws(m);
 }

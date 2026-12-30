@@ -29,6 +29,31 @@ fn none() -> LocalDifficulty {
     LocalDifficulty::new(1, 0, 0, 0.0)
 }
 
+/// A new cube turns to the yaw its constructor drew, not to the yaw it is placed with.
+#[test]
+#[ignore = "daily"]
+fn a_new_cube_first_turns_to_the_yaw_its_constructor_drew() {
+    let ran = with_test_world(&[], |_w, types| {
+        for id in [
+            "minecraft:slime",
+            "minecraft:magma_cube",
+            "minecraft:sulfur_cube",
+        ] {
+            for seed in 1..5 {
+                let kind = Arc::new(types.types[id].clone());
+                let mob = super::super::Mob::with_random(kind, 0.0, LegacyRandom::new(seed));
+                let turn = LegacyRandom::new(seed).next_float();
+                let direction = mob.extra.vector[0] as f32;
+                assert!(
+                    (direction - turn * 360.0).abs() < 0.001,
+                    "{id}, seed {seed}: {direction}, drew {turn} of a turn"
+                );
+            }
+        }
+    });
+    assert!(ran, "vanilla data is missing");
+}
+
 #[test]
 #[ignore = "daily"]
 fn the_difficulty_bonus_makes_bigger_slimes_and_magma_cubes() {
