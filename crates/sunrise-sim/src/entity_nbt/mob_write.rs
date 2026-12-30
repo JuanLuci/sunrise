@@ -1044,6 +1044,9 @@ pub fn write_mob(
                     "LastPoseTick".into(),
                     Tag::Long(crate::mobs::camel::synced_pose_tick(m, entity, game_time)),
                 );
+                if let Some(memories) = crate::mobs::animal_brain::saved_memories(map) {
+                    crate::mobs::animal_brain::write_common_memories(m, memories);
+                }
             }
             if id == "minecraft:horse" {
                 let loaded = map.get_str("Variant").and_then(int_value);
