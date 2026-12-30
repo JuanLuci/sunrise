@@ -2481,8 +2481,10 @@ impl Mob {
         row.passenger = vehicle.is_some();
         row.vehicle = vehicle;
         let pushable_unclimbed = m.pushable_with(synced, false, first_passenger);
-        row.pushable = pushable_unclimbed && !m.on_climbable;
-        row.climbable_suppressed_push = pushable_unclimbed && m.on_climbable;
+        // A parrot is pushed on a climbable block too.
+        let suppressed = m.on_climbable && species != Species::Parrot;
+        row.pushable = pushable_unclimbed && !suppressed;
+        row.climbable_suppressed_push = pushable_unclimbed && suppressed;
         row.climbing = m.climbing;
         row.fall_flying = synced.fall_flying();
         row.sleeping =
