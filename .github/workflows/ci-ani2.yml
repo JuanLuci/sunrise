@@ -1,0 +1,58 @@
+name: ci-ani2
+on:
+  push:
+    branches: [ci-ani2]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  SUNRISE_TELEMETRY_URL: "off"
+  PYTHONUTF8: "1"
+  RUST_MIN_STACK: "33554432"
+jobs:
+  joga:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '25' }
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev mesa-vulkan-drivers xvfb libx11-6 libxcursor1 libxi6 libxrandr2 libxkbcommon-x11-0
+          rustup toolchain install 1.99.1 --profile minimal
+      - run: |
+          cargo +1.99.1 build --locked --profile fast -p sunrise-prepare
+          cargo +1.99.1 build --locked --profile fast -p sunrise-game --bin sunrise-client --no-default-features --features audio
+      - run: |
+          set -o pipefail
+          python3 .ci-mc.py $HOME/mc
+          python3 tools/lab.py prepare --minecraft-dir $HOME/mc --server-jar $HOME/mc/server.jar 2>&1 | tail -5
+          mkdir -p .local/sunrise-client
+          target/fast/sunrise-prepare --prepare --minecraft-dir $HOME/mc --root $PWD --server-jar $HOME/mc/server.jar --output $PWD/.local/sunrise-client/26.3 2>&1 | tail -20
+      - if: ${{ !cancelled() }}
+        run: |
+          mkdir -p out
+          for h in test_mob_off_hand_gear_parity; do
+            timeout 3600 xvfb-run -a -s "-screen 0 1280x1024x24" python3 tools/$h.py --binary $PWD/target/fast/sunrise-client --work-dir $HOME/w/$h > out/$h.txt 2>&1 || true
+            grep -a "^total" out/$h.txt || tail -30 out/$h.txt | cut -c1-600
+            cp $HOME/w/$h/mismatches.jsonl out/$h.mismatches.jsonl 2>/dev/null || true
+          done
+      - if: ${{ !cancelled() }}
+        run: cp -r .ci-antes/. .
+      - if: ${{ !cancelled() }}
+        run: cargo +1.99.1 build --locked --profile fast -p sunrise-game --bin sunrise-client --no-default-features --features audio
+      - if: ${{ !cancelled() }}
+        run: |
+          mkdir -p out
+          for h in test_mob_off_hand_gear_parity; do
+            timeout 3600 xvfb-run -a -s "-screen 0 1280x1024x24" python3 tools/$h.py --binary $PWD/target/fast/sunrise-client --work-dir $HOME/w/ANTES-$h > out/ANTES-$h.txt 2>&1 || true
+            grep -a "^total" out/ANTES-$h.txt || tail -30 out/ANTES-$h.txt | cut -c1-600
+            cp $HOME/w/ANTES-$h/mismatches.jsonl out/ANTES-$h.mismatches.jsonl 2>/dev/null || true
+          done
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: joga-ani2, path: out, retention-days: 5 }
