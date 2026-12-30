@@ -49,21 +49,35 @@ pub struct ArrowScene<'a, 'r> {
     pub loop_context: &'a sunrise_world::native_load_context::LoopContext,
     /// `Level.isRainingAt`.
     pub raining: &'a dyn Fn(BlockPos) -> bool,
-    /// The `mob_griefing` and `tnt_explodes` game rules.
-    pub mob_griefing: bool,
+    /// The `tnt_explodes` game rule.
     pub tnt_explodes: bool,
-    /// The mod hooks a mob-owned arrow asks (`MobWorld::mob_hooks`).
-    pub mob_hooks: Option<&'a dyn crate::mobs::MobHooks>,
     pub owners: &'a dyn OwnerLookup,
 }
-/// `EntityReference.getEntity` for an owner the arrow only knows by UUID.
+/// What an arrow's owner, as the level finds it now, lets the arrow do.
 pub trait OwnerLookup {
-    /// A loaded entity other than a player has this UUID.
-    fn non_player_entity(&self, uuid: [i32; 4]) -> bool;
+    /// `Projectile.mayInteract` for a projectile of `owner` at `pos`.
+    fn may_interact(&self, owner: crate::projectiles::OwnerFields, pos: BlockPos) -> bool;
+    /// Whether an arrow picked up as `item` primes the TNT at `pos`: an
+    /// adventure player's must be able to break it.
+    fn may_prime_tnt(
+        &self,
+        owner: crate::projectiles::OwnerFields,
+        item: &crate::items::ItemStack,
+        pos: BlockPos,
+    ) -> bool;
 }
+/// No owner: everything is allowed.
 impl OwnerLookup for () {
-    fn non_player_entity(&self, _: [i32; 4]) -> bool {
-        false
+    fn may_interact(&self, _: crate::projectiles::OwnerFields, _: BlockPos) -> bool {
+        true
+    }
+    fn may_prime_tnt(
+        &self,
+        _: crate::projectiles::OwnerFields,
+        _: &crate::items::ItemStack,
+        _: BlockPos,
+    ) -> bool {
+        true
     }
 }
 impl ArrowScene<'_, '_> {

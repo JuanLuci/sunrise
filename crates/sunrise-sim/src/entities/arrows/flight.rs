@@ -777,9 +777,15 @@ impl Ticker<'_, '_, '_, '_> {
         // Projectile.onHitBlock: BlockState.onProjectileHit.
         if !self.client
             && self.st.on_fire()
-            && let Some(reaction) = self.scene.burning_reaction(state, || {
-                self.scene.may_interact(self.p.owner, self.p.owner_ref)
-            })
+            && let owner = self.p.owner_fields()
+            && let Some(reaction) = self
+                .scene
+                .burning_reaction(state, || self.scene.owners.may_interact(owner, pos))
+            && (reaction != BlockReaction::PrimeTnt
+                || self
+                    .scene
+                    .owners
+                    .may_prime_tnt(owner, &self.st.pickup_item, pos))
         {
             self.st.events.push(ArrowEvent::Block {
                 pos,
@@ -825,8 +831,7 @@ impl Ticker<'_, '_, '_, '_> {
                 self.st.events.push(ArrowEvent::Douse {
                     pos,
                     state,
-                    owner: self.p.owner,
-                    guest: self.p.guest,
+                    owner: self.p.owner_fields(),
                 });
             }
         }
@@ -862,26 +867,6 @@ impl Ticker<'_, '_, '_, '_> {
     }
 }
 impl ArrowScene<'_, '_> {
-    /// `Projectile.mayInteract`: a projectile owned by anything but a player needs `mob_griefing`, or a mod's yes for a mob owner (NeoForge's `canEntityGrief(level, owner)`). A player's own answer is the caller's.
-    pub fn may_interact(
-        &self,
-        owner: Option<Who>,
-        owner_ref: Option<crate::store::owner::EntityOwner>,
-    ) -> bool {
-        match owner {
-            Some(Who::Mob(owner)) => match self.mob_hooks {
-                Some(hooks) => hooks.can_grief(owner, self.mob_griefing),
-                None => self.mob_griefing,
-            },
-            None => {
-                !owner_ref
-                    .map(|o| crate::store::base::u128_to_uuid(o.uuid()))
-                    .is_some_and(|u| self.owners.non_player_entity(u))
-                    || self.mob_griefing
-            }
-            Some(Who::Player) => true,
-        }
-    }
     /// `onProjectileHit` of the blocks a burning projectile lights.
     pub fn burning_reaction(
         &self,

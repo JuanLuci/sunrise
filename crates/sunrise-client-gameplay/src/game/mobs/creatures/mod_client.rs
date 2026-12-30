@@ -154,7 +154,7 @@ impl crate::game::ClientGame<'_> {
         lp: &'s crate::game::ClientTurn,
         rain: &'s dyn Fn(BlockPos) -> bool,
     ) -> sunrise_sim::entities::arrows::ArrowScene<'s, 's> {
-        self.common.arrow_scene_with(&lp.common, rain, None, &())
+        self.common.arrow_scene_with(&lp.common, rain, &())
     }
     pub(in crate::game) fn client_shulker_lid_push(
         &mut self,

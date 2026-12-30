@@ -1161,6 +1161,9 @@ impl Projectile {
         }
         true
     }
+    pub fn owner_fields(&self) -> OwnerFields {
+        (self.owner, self.owner_ref, self.guest)
+    }
     /// `Projectile.hitTargetOrDeflectSelf` for a deflecting entity: skips repeat
     /// contact with the same deflector; otherwise deflects and remembers `by`.
     pub fn deflect_by(
@@ -1174,7 +1177,7 @@ impl Projectile {
         if self.last_deflected_by == Some(by) {
             return false;
         }
-        let owner = (self.owner, self.owner_ref, self.guest);
+        let owner = self.owner_fields();
         if self.deflect(vel, random, turn, power, owner, false) {
             self.last_deflected_by = Some(by);
             true
