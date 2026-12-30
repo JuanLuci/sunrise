@@ -1,0 +1,3 @@
+# Daily row for a sleeper killed by their own tick: they are out of bed first; on the guest fixture with real packs.
+# PACKAGE TEST TARGET daily REASON; exact logical libtest identities, sorted.
+sunrise-gameplay game::server_side::lan_actions_server::guest_body::sleeper_dies_tests::a_sleeper_who_burns_to_death_leaves_everything_beside_the_bed lib daily resources
