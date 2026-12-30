@@ -171,6 +171,7 @@ fn restoring_a_taken_lease_after_aborted_removal_accepts_the_original_put() {
     assert_eq!(entities.generation(&P), generation);
     assert_eq!(entities.mods_near(0.0, 0.0, 64.0).next(), Some(&P));
     assert!(entities.put(lease, taken));
+    assert_eq!(entities.in_chunk((0, 0)).next(), Some(&P));
     assert_eq!(
         VALUE.get(entities.attachments_mut(P).unwrap(), Holder::Level),
         Ok(7)
