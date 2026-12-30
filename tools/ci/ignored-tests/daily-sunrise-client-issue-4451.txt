@@ -607,6 +607,7 @@ sunrise-client cut_layout::game::server_side::fishing::fishing_catch_tests::fish
 sunrise-client cut_layout::game::server_side::fishing::fishing_catch_tests::fishing_catch_noop_listener_preserves_randomness lib daily resources
 sunrise-client cut_layout::game::server_side::fishing::fishing_catch_tests::fishing_catch_replaces_rolled_stack lib daily resources
 sunrise-client cut_layout::game::server_side::fishing::fishing_medium_tests::a_client_keeps_only_the_surface_and_draws_the_bobber_floating lib daily resources
+sunrise-client cut_layout::game::server_side::fishing::fishing_medium_tests::a_fallen_bobber_lands_on_powder_snow lib daily resources
 sunrise-client cut_layout::game::server_side::fishing::fishing_medium_tests::a_mods_medium_floats_the_bobber_and_its_catch_rolls_the_checked_table lib daily child-process
 sunrise-client cut_layout::game::server_side::fishing::fishing_medium_tests::the_first_mod_in_order_to_answer_wins lib daily resources
 sunrise-client cut_layout::game::server_side::fishing::fishing_medium_tests::with_no_listener_the_bobber_falls lib daily resources
