@@ -1004,6 +1004,7 @@ public final class VanillaCommandExecOracle {
                         var mob = level.getEntity(UUID.fromString(op.get("uuid").getAsString()));
                         if (!(mob instanceof net.minecraft.world.entity.Mob) || !mob.isAlive())
                             throw new IllegalStateException("mob click: missing live mob");
+                        ready(player, mob);
                         player.connection.handleInteract(new net.minecraft.network.protocol.game.ServerboundInteractPacket(
                             mob.getId(), net.minecraft.world.InteractionHand.MAIN_HAND,
                             net.minecraft.world.phys.Vec3.ZERO, false));
@@ -1012,6 +1013,7 @@ public final class VanillaCommandExecOracle {
                         // The player's real Interact packet on any entity, by UUID.
                         var entity = level.getEntity(UUID.fromString(op.get("uuid").getAsString()));
                         if (entity == null) throw new IllegalStateException("entity click: missing entity");
+                        ready(player, entity);
                         player.connection.handleInteract(new net.minecraft.network.protocol.game.ServerboundInteractPacket(
                             entity.getId(), op.has("off_hand") ? net.minecraft.world.InteractionHand.OFF_HAND
                                 : net.minecraft.world.InteractionHand.MAIN_HAND,
@@ -1536,6 +1538,16 @@ public final class VanillaCommandExecOracle {
             if(stack.isEmpty())return com.google.gson.JsonNull.INSTANCE;
             JsonArray value=new JsonArray();value.add(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
             value.add(stack.getCount());return value;
+        }
+
+        /** With sunrise.tickPlayer: the click must not be dropped for a client still loading or for its reach. */
+        static void ready(ServerPlayer player, net.minecraft.world.entity.Entity entity) {
+            if (!Boolean.getBoolean("sunrise.tickPlayer")) return;
+            if (!player.connection.hasClientLoaded())
+                new net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket().handle(player.connection);
+            if (!player.connection.hasClientLoaded() || !player.isWithinEntityInteractionRange(entity.getBoundingBox(), 3.0))
+                throw new IllegalStateException("click dropped: loaded " + player.connection.hasClientLoaded() + ", reach "
+                    + player.entityInteractionRange() + ", player " + player.getEyePosition() + " " + player.getRemovalReason() + ", entity " + entity.getBoundingBox());
         }
 
         /** One iteration of MinecraftServer.runServer: the delayed tick profiler start, then the tick. */

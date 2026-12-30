@@ -66,7 +66,7 @@ def tick(n=1):
 
 
 def sync(n):
-    return [{'op': 'sync_randoms', 'uniquifier': 90_000 + n, 'entity_id': 1_000_000 + 64 * n, 'level_seed': 777 + n}]
+    return [{'op': 'sync_randoms', 'uniquifier': 90_000 + 1000 * n, 'entity_id': 1_000_000 + 256 * n, 'level_seed': 777 + n}]
 
 
 def dump(label, top=208, low=199):
