@@ -1,0 +1,2 @@
+# A fox kit made by breeding hunts only after it is loaded.
+sunrise-sim mobs::fox::prey_goal_tests::a_kit_hunts_only_once_it_has_its_prey_goals lib daily resources

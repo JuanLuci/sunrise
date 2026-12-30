@@ -44,6 +44,8 @@ pub const FACEPLANTED: i32 = 64;
 pub const DEFENDING: i32 = 128;
 /// `Fox.ticksSinceEaten`.
 pub(crate) const TICKS_SINCE_EATEN: usize = 1;
+/// The order the prey goals were given in: 0 for none yet, else the variant they were given for plus one.
+const PREY_ORDER: usize = 2;
 /// `Fox.interestedAngle` and `crouchAmount` in `anim.v`, the previous tick's
 /// values in `anim.vo`.
 const INTERESTED_ANGLE: usize = 0;
@@ -267,8 +269,27 @@ pub fn resets_x_rot(m: &Mob) -> bool {
     !flag(m, POUNCING | CROUCHING | INTERESTED | FACEPLANTED)
 }
 
-/// `Fox.registerGoals` and `setTargetGoals` (the targets wait for the variant:
-/// red foxes prefer chickens and rabbits, snow foxes fish).
+/// `Fox.setTargetGoals`, by `finalizeSpawn` and by loading: from then on the fox looks for prey. A red fox prefers
+/// chickens and rabbits, a snow fox fish; goals it already has keep their order. A kit from breeding or from a spawn
+/// egg used on its parent gets neither step, so it hunts nothing until it is loaded.
+pub fn set_target_goals(m: &mut Mob) {
+    if m.extra.ints[PREY_ORDER] == 0 {
+        m.extra.ints[PREY_ORDER] = i32::from(m.extra.variant) + 1;
+    }
+}
+/// Data loaded into a live fox: the prey goals it had stay in their order.
+pub fn keep_target_goals(m: &mut Mob, live: &Mob) {
+    if live.extra.ints[PREY_ORDER] != 0 {
+        m.extra.ints[PREY_ORDER] = live.extra.ints[PREY_ORDER];
+    }
+}
+/// A fox in another level is a new one that loads, with the prey goals of its variant.
+pub fn renew_target_goals(m: &mut Mob) {
+    m.extra.ints[PREY_ORDER] = 0;
+    set_target_goals(m);
+}
+
+/// `Fox.registerGoals`, and the prey goals of `set_target_goals`, which wait for it.
 pub fn register(m: &mut Mob) {
     let countdown = m.random.next_int_bound(reduced(140)).unwrap_or(0);
     let g = &mut m.ai.goals;
@@ -319,13 +340,13 @@ pub fn register(m: &mut Mob) {
         Wrap::new(LookAtPlayer::new(24.0)).when(|m| !flag(m, FACEPLANTED | INTERESTED), true),
     );
     g.add(13, Perch::default());
-    let red = |m: &Mob, _: &EntityBase, _: &MobWorld| m.extra.variant == 0;
-    let snow = |m: &Mob, _: &EntityBase, _: &MobWorld| m.extra.variant != 0;
+    let red = |m: &Mob, _: &EntityBase, _: &MobWorld| m.extra.ints[PREY_ORDER] == 1;
+    let snow = |m: &Mob, _: &EntityBase, _: &MobWorld| m.extra.ints[PREY_ORDER] > 1;
     let land = || NearestTarget::new(Prey::Filter(chicken_or_rabbit), false).interval(10);
     let turtle = || NearestTarget::new(Prey::Filter(baby_turtle_on_land), false).interval(10);
     let fish = || NearestTarget::new(Prey::Filter(schooling_fish), false).interval(20);
     let t = &mut m.ai.targets;
-    // `setTargetGoals`: what last hurt a trusted entity, before the prey.
+    // What last hurt a trusted entity, before the prey.
     t.add(3, DefendTrusted::default());
     t.add(4, land().gate(red));
     t.add(4, turtle().gate(red));
@@ -2694,4 +2715,77 @@ mod pounce_turn_tests {
         [1e-6, 0.0, 0.0],
         [0.0, 0.0, 0.0],
     ];
+}
+
+#[cfg(test)]
+mod prey_goal_tests {
+    use super::*;
+    use crate::health::TestLevel;
+    use crate::mobs::{TestMob, world::with_built_test_world};
+    use std::sync::Arc;
+
+    /// A fox made without `finalizeSpawn` or loading, as a bred kit is, ignores the chicken beside it until it gets
+    /// its prey goals.
+    #[test]
+    #[ignore = "daily"]
+    fn a_kit_hunts_only_once_it_has_its_prey_goals() {
+        let mut kind = (*crate::mobs::sensor_scan_tests::kind()).clone();
+        kind.species = Species::Chicken;
+        let chicken = TestMob::new(2, Arc::new(kind), Vec3::new(0.5, 64.0, 3.5), 0.0).seen(
+            &crate::mobs::EmptyRides,
+            None,
+            &crate::items::Items::empty(),
+        );
+        let ran = with_built_test_world(
+            &[chicken],
+            |_, _| {},
+            |w, types| {
+                let kind = Arc::new(types.types["minecraft:fox"].clone());
+                let mut fox = TestMob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+                let mut looks_for_prey = || {
+                    let mut targets = std::mem::take(&mut fox.mob.ai.targets);
+                    let mut level = TestLevel::new(0);
+                    for _ in 0..200 {
+                        let mut cx = Cx {
+                            base: &mut fox.base,
+                            synced: &mut fox.synced,
+                            w,
+                            level: &mut level.level(),
+                            events: &mut Vec::new(),
+                        };
+                        targets.tick(&mut fox.mob, &mut cx);
+                    }
+                    fox.mob.ai.targets = targets;
+                    let target = fox.mob.ai.target;
+                    set_target_goals(&mut fox.mob);
+                    target
+                };
+                assert_eq!(looks_for_prey(), None, "a new kit hunts nothing");
+                assert_eq!(looks_for_prey(), Some(Who::Mob(2)), "a loaded one does");
+            },
+        );
+        assert!(ran, "vanilla data is missing");
+    }
+
+    /// The first call decides the order; a load into the live fox keeps it, a move to another level does not.
+    #[test]
+    fn the_prey_order_stays_until_the_fox_is_made_again() {
+        let fox = |variant| {
+            let mut m = Mob::new(crate::mobs::sensor_scan_tests::kind(), 0.0);
+            m.extra.variant = variant;
+            m
+        };
+        let mut red = fox(0);
+        set_target_goals(&mut red);
+        let order = red.extra.ints[PREY_ORDER];
+        let mut merged = fox(1);
+        set_target_goals(&mut merged);
+        assert_ne!(merged.extra.ints[PREY_ORDER], order);
+        keep_target_goals(&mut merged, &red);
+        assert_eq!(merged.extra.ints[PREY_ORDER], order);
+        renew_target_goals(&mut merged);
+        assert_ne!(merged.extra.ints[PREY_ORDER], order);
+        keep_target_goals(&mut merged, &fox(0));
+        assert_ne!(merged.extra.ints[PREY_ORDER], 0, "a kit's merge gives them");
+    }
 }

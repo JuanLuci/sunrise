@@ -348,6 +348,18 @@ fn stand_up_instantly_at(m: &mut Mob, tick_count: u32) {
 pub fn stand_up_instantly(m: &mut Mob, base: &EntityBase) {
     stand_up_instantly_at(m, base.tick_count);
 }
+/// `Camel.actuallyHurt`: every hit that lands gets it up at once and posts the action, whatever armor or
+/// Resistance leaves of the damage, sitting or not.
+pub fn stand_up_when_hurt(m: &mut Mob, base: &EntityBase) {
+    stand_up_instantly(m, base);
+    let p = base.position();
+    m.outbox.push(MobEvent::GameEvent {
+        event: "minecraft:entity_action",
+        at: [p.x, p.y, p.z],
+        source: base.id.get(),
+        state: sunrise_world::registry::BlockStateId(0),
+    });
+}
 /// `is_camel`: camels and camel husks (`CamelHusk extends Camel`).
 pub fn is_camel(s: super::Species) -> bool {
     matches!(s, super::Species::Camel | super::Species::CamelHusk)
@@ -750,6 +762,33 @@ mod tests {
         assert!(!refuse_to_move(&m, &m.base));
         stand_up_instantly(&mut m.mob, &m.base);
         assert!(!refuse_to_move(&m, &m.base));
+    }
+
+    #[test]
+    fn a_hit_gets_a_sitting_camel_up_at_once() {
+        for absorbed in [0.0, 20.0] {
+            let mut m = camel();
+            register(&mut m);
+            m.base.tick_count = 100;
+            m.synced.set_health(32.0);
+            m.absorption = absorbed;
+            sit_down(&mut m.mob, &m.base, &mut Vec::new());
+            m.outbox.clear();
+            let mut level = crate::health::TestLevel::new(0);
+            let hit = super::super::Damage::player([0.0, 0.0, 0.0]);
+            assert!(m.damage(&mut level.level(), 1.0, hit));
+            assert!(!refuse_to_move(&m, &m.base), "up, with no time to rise");
+            assert!(
+                m.outbox.iter().any(|e| matches!(
+                    e,
+                    MobEvent::GameEvent {
+                        event: "minecraft:entity_action",
+                        ..
+                    }
+                )),
+                "and the action is posted"
+            );
+        }
     }
 
     #[test]
