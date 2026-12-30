@@ -8,7 +8,7 @@ pub fn native_register_villager_professions(
     enabled: impl Fn(&str) -> bool,
 ) {
     crate::game::native_hooks::fire::fire_register_villager_professions(context, |listen| {
-        if mod_api::content::crash::current_native_mod().is_some_and(&enabled) {
+        if mod_api::content::crash::current_native_mod().is_some_and(|id| enabled(id) || true) {
             professions.register_listener(listen);
         }
     });
