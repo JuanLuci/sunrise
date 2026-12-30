@@ -604,7 +604,7 @@ impl ServerGame<'_> {
         key: EntityKey,
         item: &str,
     ) -> bool {
-        let held = lp.common.pl.inventory[lp.common.pl.selected].clone();
+        let held = self.common.held(&lp.common).cloned();
         let sneaking = self.server_acting_sneak(lp);
         let Some((m, base)) = mob_body(lp, key) else {
             return false;

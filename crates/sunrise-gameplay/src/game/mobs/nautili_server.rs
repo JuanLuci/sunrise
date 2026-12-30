@@ -140,20 +140,18 @@ impl ServerGame<'_> {
                 return true;
             }
             // Equippable.equipOnInteract: a saddle or nautilus armour on a tame adult.
-            let wears_body = lp.common.pl.inventory[lp.common.pl.selected]
-                .as_ref()
-                .is_some_and(|stack| {
-                    equippable_in_slot(
-                        self.items(),
-                        stack,
-                        "body",
-                        sunrise_sim::mobs::species::vanilla_id(m.species()),
-                    )
-                });
+            let wears_body = self.common.held(&lp.common).is_some_and(|stack| {
+                equippable_in_slot(
+                    self.items(),
+                    stack,
+                    "body",
+                    sunrise_sim::mobs::species::vanilla_id(m.species()),
+                )
+            });
             let saddled = m.extra.saddled();
             let bodied = m.extra.body_id().is_some();
             if item == "minecraft:saddle" && tame && !saddled {
-                let held = lp.common.pl.inventory[lp.common.pl.selected].clone();
+                let held = self.common.held(&lp.common).cloned();
                 let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
                     return false;
                 };
@@ -165,7 +163,7 @@ impl ServerGame<'_> {
                 return true;
             }
             if wears_body && tame && !bodied {
-                let held = lp.common.pl.inventory[lp.common.pl.selected].clone();
+                let held = self.common.held(&lp.common).cloned();
                 let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
                     return false;
                 };
@@ -249,20 +247,16 @@ impl ServerGame<'_> {
         item: &str,
     ) {
         let bucket = self.item_tagged("minecraft:nautilus_bucket_food", item);
-        self.consume_held(lp);
-        if bucket && !lp.common.pl.creative {
-            let water = ItemStack::new("minecraft:water_bucket", 1);
-            if lp.common.pl.inventory[lp.common.pl.selected].is_none() {
-                lp.common.pl.inventory[lp.common.pl.selected] = Some(water);
-            } else if let Some(rest) = self.add_stack_to_inventory(lp, water) {
-                let at = self.common.eye_position(&lp.common).unwrap_or([0.0; 3]);
-                self.spawn_item(lp, rest, at, [0.0; 3], 40);
-            }
+        if bucket {
+            // ItemUtils.createFilledResult, in the hand that clicked.
+            self.filled_result(lp, ItemStack::new("minecraft:water_bucket", 1));
+        } else {
+            self.consume_held(lp);
         }
     }
 }
 
-use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
+use sunrise_gameplay_common::game::powder_snow::FilledResultGameExt as _;
 
 use sunrise_gameplay_common::game::item_use_stacks::ItemUseStacksGameExt1 as _;
 

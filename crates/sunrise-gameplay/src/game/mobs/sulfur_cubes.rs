@@ -132,8 +132,10 @@ impl ServerGame<'_> {
                 return false;
             }
             self.eject_sulfur_block(lp, key);
-            let held = lp.common.pl.inventory[lp.common.pl.selected]
-                .clone()
+            let held = self
+                .common
+                .held(&lp.common)
+                .cloned()
                 .map(|s| ItemStack { count: 1, ..s });
             if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
                 m.extra.set_body_stack(held);
