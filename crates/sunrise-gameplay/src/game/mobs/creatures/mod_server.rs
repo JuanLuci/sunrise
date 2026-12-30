@@ -5326,6 +5326,11 @@ impl crate::game::ServerGame<'_> {
             );
         }
         self.finish_mob_death(lp, m, base, &mut dying, source, player);
+        if m.species() == Species::Piglin
+            && let Some(Who::Mob(attacker)) = m.last_damage.and_then(|hit| hit.damage.attacker)
+        {
+            self.piglin_killed_by_mob(lp, id, attacker);
+        }
     }
 
     /// `AbstractCubeMob.remove` and `LivingEntity.remove`: split, run removal effects,
