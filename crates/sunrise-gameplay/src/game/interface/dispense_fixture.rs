@@ -719,7 +719,7 @@ impl crate::game::ServerGame<'_> {
             lp.common.pl.armor = Default::default();
             lp.common.pl.offhand = Some(stack);
             lp.common.pl.using = Some((super::shield::OFFHAND_SLOT, 100));
-            lp.pl.combat.0 = Default::default();
+            lp.pl.combat.0 = crate::game::combat::PlayerCombat::new();
             let before = lp.common.pl.stats.get("used", &item);
             let from = sunrise_core::geometry::Vec3::new(
                 0.0,
