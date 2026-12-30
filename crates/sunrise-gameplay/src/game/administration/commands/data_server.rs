@@ -317,6 +317,11 @@ impl crate::game::ServerGame<'_> {
                     {
                         sunrise_sim::mobs::armadillo::delay_sensors(slot);
                     }
+                    // A camel's brain is made again from the resident random too.
+                    if sunrise_sim::mobs::camel::is_camel(slot.species()) {
+                        slot.extra.animal_brain = old.extra.animal_brain;
+                        sunrise_sim::mobs::animal_brain::read_common_memories(slot, &tag);
+                    }
                     // The anger's sounds and alerts, and a bear's stand, are runtime state.
                     if matches!(
                         slot.species(),
