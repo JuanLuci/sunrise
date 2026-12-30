@@ -354,3 +354,76 @@ fn data_merge_loads_resting_entities() {
         });
     });
 }
+
+/// A world that misses a mod keeps the mod's entities whole and every field the game's own were saved with.
+#[test]
+#[ignore = "daily"]
+fn a_world_without_its_mod_keeps_what_the_mod_wrote_in_entities() {
+    let root = crate::prepared_test_root::prepared_root(&[WORLDGEN_INPUTS, SERVER_INPUTS]);
+    let parse = |snbt: &str| sunrise_core::nbt::parse_snbt(snbt).unwrap().0;
+    let at = "Pos:[4.5d,200.0d,4.5d],NoGravity:1b";
+    let theirs = r#"Level:3,"gone:level":{a:1}"#;
+    with_game_at(root, |game| {
+        game.with_turn(|game, lp| {
+            let mut beast = false;
+            for missing in [true, false] {
+                game.common.level.away_namespaces = if missing {
+                    vec!["gone".into()]
+                } else {
+                    Vec::new()
+                };
+                let whole = parse(&format!(
+                    r#"{{id:"gone:beast",UUID:[I;9,9,9,1],{at},{theirs},Passengers:[{{id:"minecraft:pig",{at},{theirs}}}]}}"#
+                ));
+                let mut world: Vec<Tag> = ["marker", "pig", "armor_stand", "minecart", "arrow"]
+                    .iter()
+                    .enumerate()
+                    .map(|(n, kind)| {
+                        parse(&format!(
+                            r#"{{id:"minecraft:{kind}",UUID:[I;9,9,9,{}],{at},{theirs}}}"#,
+                            n + 2
+                        ))
+                    })
+                    .collect();
+                world.push(whole.clone());
+                // Saved and loaded again, as many times as the world is opened without the mod.
+                for _ in 0..3 {
+                    for tag in world.drain(..) {
+                        // The mod's own is no entity here, and stays where it is.
+                        if tag != whole || !std::mem::replace(&mut beast, true) {
+                            game.spawn_loaded_entity(lp, (0, 0), tag);
+                        }
+                    }
+                    assert!(game.as_console(lp, |g, lp| {
+                        g.run_command(lp, "data merge entity @e[type=marker,limit=1] {New:1b}")
+                    }));
+                    let (chunks, failed) = game.snapshot_entity_chunks(
+                        lp,
+                        &HashSet::from([(0, 0)]),
+                        EntitySnapshot::Save,
+                    );
+                    assert!(failed.is_empty());
+                    world = chunks.into_iter().flat_map(|(_, tags)| tags).collect();
+                    world.retain(|tag| {
+                        matches!(tag.get("UUID"), Some(Tag::IntArray(id)) if id[..3] == [9, 9, 9])
+                    });
+                    assert_eq!(world.len(), 6);
+                    for tag in &world {
+                        let kind = sunrise_sim::entity_nbt::kind(tag).unwrap();
+                        if kind == "gone:beast" {
+                            assert_eq!(*tag, whole);
+                            continue;
+                        }
+                        assert_eq!(tag.get("Level").is_some(), missing, "{kind}");
+                        assert_eq!(tag.get("gone:level").is_some(), missing, "{kind}");
+                        assert_eq!(tag.get("New"), None, "{kind}");
+                    }
+                    assert!(
+                        game.as_console(lp, |g, lp| g.run_command(lp, "kill @e[type=!player]"))
+                    );
+                    game.tick_entities_walk(lp, true).unwrap();
+                }
+            }
+        });
+    });
+}
