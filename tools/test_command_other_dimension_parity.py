@@ -70,7 +70,10 @@ def program(level):
     ops.append({'op': 'settle', 'required_chunks': [[0, 0]]})
     # The chunks of the other levels load beside the ticks: real time has to pass before their entities are found.
     ops.append({'op': 'tick', 'n': 200, 'pace_ms': 50})
+    for name in LEVELS.values():
+        cmd(f'execute in {name} as @e[type=!player,x=0,distance=0..] run data get entity @s Pos', 'who '+level+' '+name)
     cmd('kill @e[type=!player]', 'none from the level before')
+    cmd('execute as @e[type=!player] run data get entity @s Pos', 'left')
     cmd(f'execute in {where} run fill 0 100 0 15 110 15 air', 'room')
     cmd(f'execute in {where} run fill 0 99 0 15 99 15 stone', 'floor')
     cmd(f'execute in {where} run summon oak_boat 12.5 104 12.5 {{NoGravity:1b,Tags:["seat"]}}', 'seat')
