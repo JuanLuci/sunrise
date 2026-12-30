@@ -289,7 +289,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// Writes the `invulnerable_time` tag into a non-mob entity's saved data
     /// (#916).
-    fn set_saved_invulnerable_time(
+    pub(in crate::game::server_side) fn set_saved_invulnerable_time(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         t: Target,

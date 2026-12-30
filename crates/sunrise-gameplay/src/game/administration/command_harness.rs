@@ -1165,6 +1165,24 @@ impl ServerGame<'_> {
                         Ok(())
                     })?;
                 }
+                "entity_attack" => {
+                    // The owner's real Attack packet on any entity, by UUID.
+                    let uuid = op["uuid"].as_str().ok_or("entity punch: missing UUID")?;
+                    let uuid = u128::from_str_radix(&uuid.replace('-', ""), 16)?;
+                    let (conn, ..) = self.harness_owner_menu(lp)?;
+                    self.harness_in_owner_level(lp, |g, lp| -> Result<()> {
+                        let store = &lp.common.lv.store;
+                        let id = (store.by_uuid(uuid))
+                            .and_then(|occupant| store.base(occupant.entity_key()?))
+                            .ok_or("entity punch: missing entity")?
+                            .id
+                            .get();
+                        let packet = sunrise_protocol::packets::play::Attack { id: id as i32 };
+                        let packet = sunrise_protocol::packets::play::Serverbound::Attack(packet);
+                        g.lan_guest_packet(lp, conn, packet);
+                        Ok(())
+                    })?;
+                }
                 "player_command" => {
                     // The owner's real ServerboundPlayerCommandPacket, through the
                     // server's own handler (START_RIDING_JUMP is action 3).

@@ -920,16 +920,21 @@ impl crate::game::ServerGame<'_> {
             let last_id = self.server.next_entity;
             self.break_cushion(lp, key, false);
             let store = &lp.common.lv.store;
-            state.spared.extend(
-                lp.common
-                    .lv
-                    .bodies
-                    .items
-                    .iter()
-                    .filter_map(|(item, _)| store.base(item))
-                    .map(|base| base.id.get())
-                    .filter(|&item| item > last_id),
-            );
+            let dropped: Vec<u32> = lp
+                .common
+                .lv
+                .bodies
+                .items
+                .iter()
+                .filter_map(|(item, _)| store.base(item))
+                .map(|base| base.id.get())
+                .filter(|&item| item > last_id)
+                .collect();
+            // Nothing hurts the item for 20 ticks, the fire of the bolt neither.
+            for &item in &dropped {
+                self.set_saved_invulnerable_time(lp, super::commands::Target::Item(item), 20);
+            }
+            state.spared.extend(dropped);
         }
         // Vehicles, then orbs: `VehicleEntity.hurtServer` for 5 damage (x 10 over the 40 a vehicle takes) destroys them. Lightning is no fire source, so a TNT cart does not prime. `ExperienceOrb.hurtServer`: 5 damage off 5 health.
         let vehicles: Vec<(EntityKey, Family)> = hits

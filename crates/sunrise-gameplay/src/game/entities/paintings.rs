@@ -3,7 +3,6 @@
 //! checks every 100 ticks, breaking by attack (`dropItem`), saving, and
 //! `PaintingRenderer` quads.
 use super::Hit;
-use std::sync::Arc;
 use sunrise_core::{
     geometry::{Aabb, Vec3},
     random::RandomSource,
@@ -191,7 +190,7 @@ impl crate::game::ServerGame<'_> {
         by_player: bool,
         source: Option<super::commands::Target>,
     ) -> bool {
-        let Some((p, at)) = self.remove_painting(lp, key, by_player) else {
+        let Some((p, at, name)) = self.remove_painting(lp, key, by_player) else {
             return false;
         };
         // BlockAttachedEntity.kill, before dropItem.
@@ -208,7 +207,7 @@ impl crate::game::ServerGame<'_> {
                 .is_some_and(|g| g.creative()),
             _ => by_player && lp.common.pl.creative,
         };
-        self.drop_painting(lp, p, at, creative);
+        self.drop_painting(lp, p, at, name, creative);
         true
     }
     /// `BlockAttachedEntity.tick`: a painting whose `survives()` failed is `discard()`ed and drops its item, with no game event.
@@ -217,18 +216,20 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
     ) -> bool {
-        let Some((p, at)) = self.remove_painting(lp, key, false) else {
+        let Some((p, at, name)) = self.remove_painting(lp, key, false) else {
             return false;
         };
-        self.drop_painting(lp, p, at, false);
+        self.drop_painting(lp, p, at, name, false);
         true
     }
-    /// `Painting.dropItem`: break sound, then item unless drops off or creative.
+    /// `Painting.dropItem`: break sound, then item unless drops off or creative. A named
+    /// painting drops named.
     pub(in crate::game) fn drop_painting(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         p: Painting,
         at: [f64; 3],
+        name: Option<sunrise_core::nbt::Tag>,
         creative: bool,
     ) {
         if !self
@@ -243,12 +244,10 @@ impl crate::game::ServerGame<'_> {
         if creative {
             return;
         }
-        let stack = ItemStack {
-            item: Arc::from("minecraft:painting"),
-            count: 1,
-            damage: 0,
-            extra: None,
-        };
+        let mut stack = ItemStack::new("minecraft:painting", 1);
+        if let Some(name) = name {
+            stack.data_mut().custom_name = Some(name);
+        }
         self.spawn_item(
             lp,
             stack,
@@ -257,13 +256,13 @@ impl crate::game::ServerGame<'_> {
             10,
         );
     }
-    /// The removal `kill` and `discard` share: the mod hook, the entity, its chunk's save mark and the centre of its box.
+    /// The removal `kill` and `discard` share: the mod hook, the entity, its chunk's save mark, the centre of its box and its custom name.
     pub(in crate::game::server_side) fn remove_painting(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
         by_player: bool,
-    ) -> Option<(Painting, [f64; 3])> {
+    ) -> Option<(Painting, [f64; 3], Option<sunrise_core::nbt::Tag>)> {
         let pos = lp.common.lv.bodies.paintings.get(key)?.pos;
         if self.hanging_break_cancelled(lp, "minecraft:painting", pos, by_player) {
             return None;
@@ -272,6 +271,14 @@ impl crate::game::ServerGame<'_> {
         if !lp.common.lv.bodies.paintings.contains(key) {
             return None;
         }
+        let name = lp
+            .common
+            .lv
+            .store
+            .raw(key)
+            .and_then(|raw| raw.get("CustomName"))
+            .filter(|name| sunrise_sim::entity_nbt::decode_custom_name_text(name).is_some())
+            .cloned();
         #[cfg_attr(not(feature = "state-digest"), allow(unused_variables))]
         let id = self.remove_hanging_key(lp, key, RemovalReason::Discarded)?;
         let p = lp.common.lv.bodies.paintings.remove(key)?;
@@ -287,7 +294,7 @@ impl crate::game::ServerGame<'_> {
             .world
             .modified
             .insert((p.pos[0] >> 4, p.pos[2] >> 4));
-        Some((p, at))
+        Some((p, at, name))
     }
     /// Files a hanging entity of `kind` as entity `id` in the store at `origin`, rotated by `rotation` and boxed by `area`.
     pub(in crate::game) fn spawn_hanging(
@@ -498,7 +505,7 @@ pub(in crate::game) mod tests {
             attachment_lifetime: Default::default(),
             pos: [0, 0, 0],
             facing: 0,
-            variant: Some(Arc::from("minecraft:kebab")),
+            variant: Some(std::sync::Arc::from("minecraft:kebab")),
             asset: None,
             width: 1,
             height: 1,

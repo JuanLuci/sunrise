@@ -476,13 +476,11 @@ impl crate::game::ServerGame<'_> {
         else {
             return false;
         };
-        if fixed {
+        if fixed && !lp.common.pl.creative {
             // A fixed frame refuses the hit of a player who isn't in creative
             // (canHurtWhenFixed), so skipAttackInteraction is false and
             // Player.attack goes on to onAttack.
-            if !lp.common.pl.creative {
-                lp.pl.attack_ticks = 0;
-            }
+            lp.pl.attack_ticks = 0;
             return true;
         }
         // `isInvulnerableToBase`: a refused hit goes on to onAttack, as a fixed frame's does.
@@ -496,7 +494,7 @@ impl crate::game::ServerGame<'_> {
             true,
             lp.common.pl.creative,
             Some(super::commands::Target::Player),
-            false,
+            fixed,
         );
         true
     }

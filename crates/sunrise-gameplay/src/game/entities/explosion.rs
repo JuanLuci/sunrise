@@ -1939,7 +1939,7 @@ impl crate::game::ServerGame<'_> {
         self.native_explosion_start(lp, start, &mut cancel);
         cancel
     }
-    /// Paintings and cushions in reach (`BlockAttachedEntity.hurtServer`).
+    /// Paintings, cushions and leash knots in reach (`BlockAttachedEntity.hurtServer`).
     fn explosion_breaks_hanging(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -1990,6 +1990,37 @@ impl crate::game::ServerGame<'_> {
             };
             if lp.pl.combat.0.visits(id) && blast_reaches(center, diameter, [p.x, p.y, p.z]) {
                 self.break_cushion_by(lp, key, self.explosion_kill_credit(lp));
+            }
+        }
+        let bodies = &lp.common.lv.bodies;
+        let knots: Vec<EntityKey> = bodies
+            .knots
+            .iter()
+            .map(|(key, _)| key)
+            .chain(
+                bodies
+                    .others
+                    .iter()
+                    .filter(|(_, other)| other.knot_check.is_some())
+                    .map(|(key, _)| key),
+            )
+            .collect();
+        let damage_type = self.blast_damage_type(lp);
+        for key in knots {
+            let Some((id, p)) = lp
+                .common
+                .lv
+                .store
+                .base(key)
+                .map(|base| (base.id.get(), base.position()))
+            else {
+                continue;
+            };
+            if lp.pl.combat.0.visits(id)
+                && blast_reaches(center, diameter, [p.x, p.y, p.z])
+                && !self.saved_refuses_damage(lp, id, damage_type, false)
+            {
+                self.break_leash_knot(lp, id, self.explosion_kill_credit(lp));
             }
         }
     }
