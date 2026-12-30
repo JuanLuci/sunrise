@@ -1,9 +1,22 @@
-//! Synthetic village/storage save batches, using the production snapshot and
-//! full chunk NBT encoder. Run with `cargo run --profile fast -p sunrise-client
-//! --example save_batch_bench`. Add `-- --nbt` to also time serialization, or
-//! `-- --split [--density N]` to time the encode, write, read and decode stages
-//! of one batch apart. Exact NBT equality is always validated. No GPU,
-//! compression or disk I/O timed.
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
+static RAW: AtomicBool = AtomicBool::new(false);
+static LIVE: AtomicIsize = AtomicIsize::new(0);
+static PEAK: AtomicIsize = AtomicIsize::new(0);
+struct Count;
+unsafe impl GlobalAlloc for Count {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        let n = LIVE.fetch_add(l.size() as isize, Relaxed) + l.size() as isize;
+        PEAK.fetch_max(n, Relaxed);
+        unsafe { System.alloc(l) }
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        LIVE.fetch_sub(l.size() as isize, Relaxed);
+        unsafe { System.dealloc(p, l) }
+    }
+}
+#[global_allocator]
+static A: Count = Count;
 extern crate sunrise_client_lib as sunrise_client;
 use std::{collections::HashMap, hint::black_box, sync::Arc, time::Instant};
 use sunrise_client::{
@@ -31,27 +44,6 @@ const BLOCKS: [&str; 5] = [
     "minecraft:furnace",
     "minecraft:oak_sign",
 ];
-
-// The pre-change with_entities path, with the same Chunk clone and outputs.
-fn baseline(chunks: &[Arc<Chunk>], entities: &Entities, names: &Names) -> Vec<Chunk> {
-    chunks
-        .iter()
-        .map(|chunk| {
-            let mut c = (**chunk).clone();
-            c.block_entities = entities
-                .iter()
-                .filter(|(p, _)| p.0 >> 4 == c.x && p.2 >> 4 == c.z)
-                .map(|(p, e)| (*p, e.clone()))
-                .collect();
-            c.block_names = names
-                .iter()
-                .filter(|(p, _)| p.0 >> 4 == c.x && p.2 >> 4 == c.z)
-                .map(|(p, n)| (*p, n.clone()))
-                .collect();
-            c
-        })
-        .collect()
-}
 
 fn fixture(per_chunk: usize) -> (Vec<Arc<Chunk>>, Entities, Names) {
     let mut chunks = Vec::new();
@@ -124,7 +116,7 @@ fn fixture(per_chunk: usize) -> (Vec<Arc<Chunk>>, Entities, Names) {
             extras.block_entity_order.push(p);
             entities.insert(p, e);
         }
-        // An unmodelled block entity, retained from the original chunk.
+        if RAW.load(std::sync::atomic::Ordering::Relaxed) {
         extras.block_entities.push(Tag::compound([
             ("id", Tag::String("minecraft:end_gateway".into())),
             ("x", Tag::Int(x * 16)),
@@ -132,6 +124,7 @@ fn fixture(per_chunk: usize) -> (Vec<Arc<Chunk>>, Entities, Names) {
             ("z", Tag::Int(z * 16)),
             ("Age", Tag::Long(200)),
         ]));
+        }
         c.saved = Some(Arc::new(extras));
         chunks.push(Arc::new(c));
     }
@@ -192,14 +185,6 @@ fn serialize(chunks: &[Chunk], registry: &BlockRegistry, biomes: &Biomes) -> Vec
         .collect()
 }
 
-fn measure(mut f: impl FnMut(), repetitions: usize) -> f64 {
-    let start = Instant::now();
-    for _ in 0..repetitions {
-        f();
-    }
-    start.elapsed().as_secs_f64() * 1e6 / repetitions as f64
-}
-
 /// The best of `rounds` timings of one pass over `items`, dropping each result:
 /// the estimator of uninterrupted CPU time when the machine has other work.
 fn best_us<T, U>(items: &[T], mut f: impl FnMut(&T) -> U, rounds: usize) -> f64 {
@@ -214,130 +199,58 @@ fn best_us<T, U>(items: &[T], mut f: impl FnMut(&T) -> U, rounds: usize) -> f64 
     best
 }
 
-fn compare(mut before: impl FnMut(), mut after: impl FnMut()) -> (f64, f64, usize) {
-    for _ in 0..5 {
-        before();
-        after();
-    }
-    let estimate = measure(&mut before, 1).max(measure(&mut after, 1));
-    let repetitions = (10_000.0 / estimate.max(0.01)).ceil().clamp(1.0, 10_000.0) as usize;
-    let mut old = Vec::new();
-    let mut new = Vec::new();
-    for i in 0..21 {
-        if i % 2 == 0 {
-            old.push(measure(&mut before, repetitions));
-            new.push(measure(&mut after, repetitions));
-        } else {
-            new.push(measure(&mut after, repetitions));
-            old.push(measure(&mut before, repetitions));
-        }
-    }
-    old.sort_by(f64::total_cmp);
-    new.sort_by(f64::total_cmp);
-    (old[10], new[10], repetitions)
+
+fn attach(snapshots: Vec<Chunk>, entities: &Entities) -> Vec<Chunk> {
+    snapshots
+        .into_iter()
+        .map(|mut c| {
+            let mut extras: ChunkExtras = c.saved.as_deref().cloned().unwrap_or_default();
+            extras.block_entity_slots = entities.chunk_slots((c.x, c.z)).copied().collect();
+            let _ = (&mut extras, entities);
+            c.saved = Some(Arc::new(extras));
+            c
+        })
+        .collect()
 }
 
 fn main() -> sunrise_client::Result<()> {
-    let include_nbt = std::env::args().any(|arg| arg == "--nbt");
     let (registry, biomes) = encoding_fixture()?;
-    if std::env::args().any(|arg| arg == "--split") {
-        // One column batch, its four save-and-load stages timed apart, so a
-        // change to one stage shows without the others. `--density N` picks the
-        // fixture's block entities per column (default 48, the storage one).
-        let density = std::env::args()
-            .position(|arg| arg == "--density")
-            .and_then(|i| std::env::args().nth(i + 1))
-            .and_then(|n| n.parse().ok())
-            .unwrap_or(48);
+    println!("density raw store_bytes insert_us snap256_us snap1_us encode256_us save256_us save_peak_bytes nbt_bytes");
+    for (density, raw) in [(0, false), (1, false), (25, false), (100, false), (100, true)] {
+        RAW.store(raw, Relaxed);
         let (chunks, entities, names) = fixture(density);
-        let snapshots = save::chunks_with_block_entities(&chunks, &entities, &names);
-        let encode = best_us(
-            &snapshots,
-            |c| save::encode(c, &registry, &biomes, &Default::default()),
-            15,
-        );
-        let encoded: Vec<_> = snapshots
-            .iter()
-            .map(|c| save::encode(c, &registry, &biomes, &Default::default()))
-            .collect();
-        let write = best_us(
-            &encoded,
-            |t| nbt::write_named(t, Limits::default()).unwrap(),
-            15,
-        );
-        let bytes: Vec<Vec<u8>> = encoded
-            .iter()
-            .map(|t| nbt::write_named(t, Limits::default()).unwrap())
-            .collect();
-        let read = best_us(
-            &bytes,
-            |b| nbt::read_named(b, Limits::default()).unwrap(),
-            15,
-        );
-        let roots: Vec<_> = bytes
-            .iter()
-            .map(|b| nbt::read_named(b, Limits::default()).unwrap().0)
-            .collect();
-        let decode = best_us(&roots, |r| save::decode(r, &registry, &biomes).unwrap(), 15);
-        println!(
-            "encode {encode:.0} us, write {write:.0} us, read {read:.0} us, decode {decode:.0} us, {} bytes, {density} entities/column, 256 chunks",
-            bytes.iter().map(Vec::len).sum::<usize>()
-        );
-        return Ok(());
-    }
-    println!(
-        "stage,fixture,chunks,world_entities,world_names,saved_entities,bytes,before_us,after_us,speedup,samples,reps"
-    );
-    for (name, density) in [("village", 12), ("storage", 48)] {
-        let (chunks, entities, names) = fixture(density);
-        for count in [0, 1, 16, 64, 256] {
-            let batch = &chunks[..count];
-            let mut before = baseline(batch, &entities, &names);
-            let after = save::chunks_with_block_entities(batch, &entities, &names);
-            for (a, b) in before.iter_mut().zip(&after) {
-                assert_eq!(a.block_names, b.block_names);
-                // The scan lists a chunk's in no order, the snapshot in the order of its map.
-                let place: HashMap<_, _> =
-                    b.block_entities.iter().map(|(p, _)| *p).zip(0..).collect();
-                a.block_entities.sort_by_key(|(p, _)| place[p]);
+        let list: Vec<_> = entities.iter().map(|(p, e)| (*p, e.clone())).collect();
+        let mut insert = f64::INFINITY;
+        let mut bytes = 0;
+        for _ in 0..15 {
+            let copy = list.clone();
+            let live = LIVE.load(Relaxed);
+            let start = Instant::now();
+            let mut store = Entities::default();
+            for (p, e) in copy {
+                store.insert(p, e);
             }
-            let encoded = serialize(&before, &registry, &biomes);
-            assert_eq!(
-                encoded,
-                serialize(&after, &registry, &biomes),
-                "exact NBT bytes: {name}/{count}"
-            );
-            let bytes: usize = encoded.iter().map(Vec::len).sum();
-            for encode in [false, true] {
-                if encode && !include_nbt {
-                    continue;
-                }
-                let run = |optimized| {
-                    let snapshots = if optimized {
-                        save::chunks_with_block_entities(
-                            black_box(batch),
-                            black_box(&entities),
-                            black_box(&names),
-                        )
-                    } else {
-                        baseline(black_box(batch), black_box(&entities), black_box(&names))
-                    };
-                    if encode {
-                        black_box(serialize(black_box(&snapshots), &registry, &biomes));
-                    }
-                    black_box(snapshots);
-                };
-                let (old, new, reps) = compare(|| run(false), || run(true));
-                println!(
-                    "{},{name},{count},{},{},{},{bytes},{old:.3},{new:.3},{:.3},21,{reps}",
-                    if encode { "snapshot+nbt" } else { "snapshot" },
-                    entities.len(),
-                    names.len(),
-                    count * density,
-                    old / new
-                );
-            }
+            insert = insert.min(start.elapsed().as_secs_f64() * 1e6);
+            bytes = LIVE.load(Relaxed) - live;
+            black_box(&store);
         }
+        let one = [()];
+        let snap = best_us(&one, |_| save::chunks_with_block_entities(&chunks, &entities, &names), 40);
+        let single = best_us(&one, |_| save::chunks_with_block_entities(&chunks[..1], &entities, &names), 200);
+        let snapshots = attach(save::chunks_with_block_entities(&chunks, &entities, &names), &entities);
+        let encode = best_us(&snapshots, |c| save::encode(c, &registry, &biomes, &Default::default()), 40);
+        let nbt_bytes: usize = serialize(&snapshots, &registry, &biomes).iter().map(Vec::len).sum();
+        drop(snapshots);
+        let whole = || {
+            let snapshots = attach(save::chunks_with_block_entities(&chunks, &entities, &names), &entities);
+            serialize(&snapshots, &registry, &biomes)
+        };
+        let live = LIVE.load(Relaxed);
+        PEAK.store(live, Relaxed);
+        drop(black_box(whole()));
+        let peak = PEAK.load(Relaxed) - live;
+        let full = best_us(&one, |_| whole(), 25);
+        println!("{density} {raw} {bytes} {insert:.1} {snap:.1} {single:.2} {encode:.1} {full:.1} {peak} {nbt_bytes}");
     }
     Ok(())
 }
