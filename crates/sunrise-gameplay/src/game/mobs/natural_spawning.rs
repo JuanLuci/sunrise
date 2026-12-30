@@ -209,7 +209,8 @@ impl NewMob {
             DEFAULT_MAX_AIR,
         );
         base.yaw = yaw;
-        let mob = Mob::new(Arc::clone(kind), yaw);
+        let mut mob = Mob::new(Arc::clone(kind), yaw);
+        sunrise_sim::mobs::fox::load_before_finalize(&mut mob);
         Self {
             base,
             cold: ColdBase::new(),

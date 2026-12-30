@@ -84,7 +84,8 @@ fn fresh_new_mob(
         DEFAULT_MAX_AIR,
     );
     base.yaw = yaw;
-    let mob = Mob::new(kind.clone(), yaw);
+    let mut mob = Mob::new(kind.clone(), yaw);
+    sunrise_sim::mobs::fox::load_before_finalize(&mut mob);
     let synced = MobSyncedWork::for_mob(&mob, Some(variants));
     NewMob {
         base,

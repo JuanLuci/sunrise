@@ -713,6 +713,9 @@ fn depart_mob(
 ) -> Option<Holder> {
     m.rider = None;
     sunrise_sim::mobs::living::teleports::forget_moves(m);
+    if m.species() == sunrise_sim::mobs::Species::Fox {
+        sunrise_sim::mobs::fox::renew_target_goals(m);
+    }
     let player = m.extra.leash_player.or(host_player);
     let holder = sunrise_sim::mobs::leash::remove(m);
     if let Some(holder) = holder {

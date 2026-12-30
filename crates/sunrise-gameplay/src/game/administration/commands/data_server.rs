@@ -302,6 +302,9 @@ impl crate::game::ServerGame<'_> {
                     if slot.species() == sunrise_sim::mobs::Species::Shulker {
                         sunrise_sim::mobs::shulker::keep_eased_peek(slot, &old);
                     }
+                    if slot.species() == sunrise_sim::mobs::Species::Fox {
+                        sunrise_sim::mobs::fox::keep_target_goals(slot, &old);
+                    }
                     slot.attachment_lifetime = old.attachment_lifetime;
                     // Entity.load does not replace the live passenger graph or
                     // the runtime seating state, even for an off-level vehicle.

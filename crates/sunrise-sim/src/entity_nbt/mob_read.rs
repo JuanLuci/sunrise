@@ -495,6 +495,7 @@ fn mob_from_nbt_at(
                     m.extra.ints[0] |= bit;
                 }
             }
+            crate::mobs::fox::set_target_goals(&mut m);
         }
         // MushroomCow.readAdditionalSaveData: a missing or unknown name is
         // Variant.DEFAULT, red; stew_effects decodes like the component's list.

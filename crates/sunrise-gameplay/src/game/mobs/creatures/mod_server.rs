@@ -1588,6 +1588,9 @@ impl crate::game::ServerGame<'_> {
         match site {
             SpawnSite::Raw => return Some(new),
             SpawnSite::Finalizing(reason) => {
+                if reason == SpawnReason::Command {
+                    sunrise_sim::mobs::fox::load_before_finalize(&mut new.mob);
+                }
                 if !self.finalize_with(lp, &mut new, reason, None) {
                     return self.discard_unjoined_mob(lp, id);
                 }
