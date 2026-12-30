@@ -973,7 +973,7 @@ impl crate::game::ServerGame<'_> {
             lp,
             &kind,
             p_base.position().components(),
-            true,
+            spawning::offspring_is_persistent(p.species()),
             SpawnSite::Raw,
             Some(0.0),
         );
@@ -1077,13 +1077,11 @@ impl crate::game::ServerGame<'_> {
                 }
                 if let Some(variant) = axolotl {
                     child.extra.variant = variant;
-                    child.persistent = true;
                     break 'offspring;
                 }
                 if p.species() == Species::Nautilus && p.extra.tame {
                     child.extra.tame = true;
                     child.extra.owner = p.extra.owner;
-                    child.persistent = true;
                 }
                 match p.species() {
                     Species::Pig => {
@@ -10289,8 +10287,14 @@ impl crate::game::ServerGame<'_> {
         // SpawnEggItem.spawnOffspringFromSpawnEgg: `type.create(level, SPAWN_ITEM_USE)`
         // creates the baby without finalizeSpawn, and `snapTo(pos, 0, 0)` faces
         // it south without a level-random draw.
-        let Some(child) = self.create_mob_reason(lp, &kind, at, false, SpawnSite::Raw, Some(0.0))
-        else {
+        let Some(child) = self.create_mob_reason(
+            lp,
+            &kind,
+            at,
+            spawning::offspring_is_persistent(species),
+            SpawnSite::Raw,
+            Some(0.0),
+        ) else {
             return false;
         };
         let Some(joined) = self.insert_spawned_mob(lp, child) else {
