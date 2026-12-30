@@ -323,10 +323,10 @@ fn piston_push_reaction_position_state_opens_ticks_and_saves() {
                     "execute if items block 4 64 2 container.* minecraft:diamond run say mixed"
                 )));
                 assert!(lp.common.lv.world.block_entity_extras(to).pending_loot.is_none());
-                assert_eq!(
-                    lp.common.lv.world.block_entities.get(&to).unwrap().slots(),
-                    slots.as_slice()
-                );
+                let filled = lp.common.lv.world.block_entities.get(&to).unwrap().slots().to_vec();
+                assert_eq!(filled[4], slots[4]);
+                assert_eq!(filled.iter().flatten().count(), 2);
+                slots = filled;
             }
             let mut batch = sunrise_sim::save::chunks_with_block_entities(
                 lp.common.lv.world.chunks.values(),
@@ -420,7 +420,12 @@ fn piston_push_reaction_position_state_opens_ticks_and_saves() {
                         .filter(|s| &*s.item == "minecraft:diamond")
                         .map(|s| s.count)
                         .sum();
-                    assert_eq!(count, if case == "loot" { 1 } else { 7 });
+                    let expected = match case.as_str() {
+                        "loot" => 1,
+                        "mixed-loot" => 8,
+                        _ => 7,
+                    };
+                    assert_eq!(count, expected);
                 }
             }
         })

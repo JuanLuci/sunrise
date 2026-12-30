@@ -69,9 +69,10 @@ Sunrise entry; `LootTableSeed` without a `LootTable` and a vault's default rewar
 Generated containers keep their original `LootTable` and optional `LootTableSeed` tags
 in position-keyed chunk extras until inventory access. Generation, loading and raw
 `/data get block` reads do not roll them; absent seeds and explicit zero seeds stay
-unchanged on disk. Sunrise-only: if a runtime inventory holds both items and a
-pending table, its first inventory access drops the table without rolling it,
-so emptying the inventory later cannot resurrect the table.
+unchanged on disk. If a runtime inventory holds both items and a pending table,
+its first inventory access rolls the table into the free slots, as vanilla does.
+The table is taken off before it rolls, so emptying the inventory later cannot
+resurrect it.
 
 Remaining known differences: a handful of single blocks near structure pieces in full generation (abandoned camps, shipwreck, villages) that
 need per-feature tracing, and tree features only through `tools/test_tree_feature_parity.py` (8,898 fixtures, all equal).

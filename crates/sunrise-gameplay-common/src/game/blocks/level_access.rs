@@ -1654,8 +1654,24 @@ impl LevelAccess for GameLevel<'_> {
         };
         let name = &block.name;
         with_block_entity_type(name, &mut nbt);
-        let tag = Tag::Compound(nbt);
+        let id = sunrise_sim::save::text(nbt.get_str("id")).unwrap_or_default();
+        let mut tag = Tag::Compound(nbt);
+        sunrise_level::world::settle_block_components(&id, &mut tag);
         let key = (pos.x, pos.y, pos.z);
+        if matches!(
+            name.as_str(),
+            "minecraft:decorated_pot" | "minecraft:comparator"
+        ) {
+            // In no level map: the chunk's data holds it, all but a comparator's output.
+            if let Some(mut tag) = sunrise_game_data::block_entity_nbt::canonical(&tag) {
+                if let Tag::Compound(map) = &mut tag {
+                    map.remove_str("keepPacked");
+                    map.remove_str("OutputSignal");
+                }
+                crate::game::spill_common::put_saved_entity(self.world, [key.0, key.1, key.2], tag);
+            }
+            return;
+        }
         let previous = self.world.block_entities.get(&key);
         let previous_present = previous.is_some();
         let previous_fits = previous.is_some_and(|existing| existing.fits(name));
