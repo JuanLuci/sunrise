@@ -243,6 +243,8 @@ fn mob_from_nbt_at(
             Some(_) => Some(crate::mobs::Who::Mob(0)),
             None => None,
         };
+        m.extra.angry_player =
+            uuid_from_tag(tag.get("angry_at")).filter(|uuid| *uuid != player_uuid());
     }
     // `Mannequin.readAdditionalSaveData`: the profile comes back with the skin, then
     // validated pose, `immovable`, `hide_description` and `description` (`updateDescription`).

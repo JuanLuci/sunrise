@@ -8843,6 +8843,9 @@ impl crate::game::ServerGame<'_> {
         if self.server.lan.is_none() {
             return;
         }
+        let dead = conn
+            .and_then(|conn| self.command_guest(conn))
+            .map(|guest| sunrise_sim::lan::playerdata::uuid_ints(guest.uuid));
         let lv = &lp.common.lv;
         let mobs: Vec<(EntityKey, u32)> = lv
             .bodies
@@ -8851,9 +8854,14 @@ impl crate::game::ServerGame<'_> {
             .filter_map(|(key, m)| {
                 let base = lv.store.base(key)?;
                 let id = base.id.get();
+                // The anger names its player, whoever the mob sees now.
+                let at_dead = match (sunrise_sim::mobs::angry_player(m), dead) {
+                    (Some(angry), Some(dead)) => angry == dead,
+                    _ => self.selected_mob_player_conn(lp, key) == conn,
+                };
                 (m.bounds(base).intersects(area)
                     && sunrise_sim::mobs::ai::forgives_dead_player(m)
-                    && self.selected_mob_player_conn(lp, key) == conn)
+                    && at_dead)
                     .then_some((key, id))
             })
             .collect();

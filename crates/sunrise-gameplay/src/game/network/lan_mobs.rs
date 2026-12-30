@@ -812,7 +812,7 @@ mod tests {
     use super::*;
     use sunrise_gameplay::lan::mob_players::{choose, choose_in, guest_view, player_for};
     use sunrise_gameplay::lan::player_grid::PlayerGrid;
-    use sunrise_sim::mobs::{Mob, PlayerView};
+    use sunrise_sim::mobs::{Mob, PlayerView, Species};
     use sunrise_sim::store::base::EntityBase;
 
     /// [`choose`] over the scan, checked against the grid the mob turn reads.
@@ -1072,5 +1072,92 @@ mod tests {
         golem.extra.anger = 0;
         golem.extra.angry_at = None;
         assert_eq!(player_both(&golem, &base, None, &guests, Some(7)), Some(8));
+    }
+
+    /// A mob of `species` that needs no prepared resources.
+    fn plain_mob(species: Species) -> (Mob, EntityBase) {
+        let kind = sunrise_sim::mobs::MobType {
+            type_key: mod_api::__private::entity_types::ZOMBIE,
+            id: "minecraft:zombie".into(),
+            species,
+            width: 0.6,
+            height: 1.95,
+            eye_height: 1.74,
+            category: "monster".into(),
+            max_health: 20.0,
+            speed: 0.23,
+            flying_speed: 0.02,
+            attack_damage: 3.0,
+            attack_knockback: 0.0,
+            follow_range: 35.0,
+            step_height: 0.6,
+            armor: 2.0,
+            armor_toughness: 0.0,
+            knockback_resistance: 0.0,
+            jump_strength: 0.42,
+            attributes: Default::default(),
+            item_stack_limits: Default::default(),
+            attribute_bounds: Default::default(),
+            gravity: 0.08,
+            safe_fall_distance: 3.0,
+            fall_damage_multiplier: 1.0,
+            water_efficiency: 0.0,
+            water_slowdown: 0.8,
+            air_speed: 0.02,
+            baby_scale: 0.5,
+            head_rot_speed: 10.0,
+            max_head_x_rot: 40.0,
+            max_head_y_rot: 75.0,
+            ambient_interval: 80,
+            flags: Default::default(),
+            brain: sunrise_sim::mobs::Brain::Passive,
+            anim: sunrise_sim::mobs::Anim::Humanoid { zombie_arms: false },
+            sounds: [""; 3],
+            sound_overrides: Default::default(),
+            food: Default::default(),
+            tempt: Default::default(),
+            passenger_attachments: Vec::new(),
+        };
+        let mob = Mob::new(std::sync::Arc::new(kind), 0.0);
+        let base = EntityBase::new(
+            mod_api::EntityId::new(22).unwrap(),
+            mob.kind.type_key,
+            [0; 4],
+            MOB,
+            sunrise_sim::store::base::DEFAULT_MAX_AIR,
+        );
+        (mob, base)
+    }
+
+    /// A neutral mob that lost its target sees the player it is angry at, not a nearer one, also
+    /// when it is bound to nobody. Creative mode is seen too, since it ends the anger; a player out
+    /// of reach is not.
+    #[test]
+    fn a_neutral_mob_sees_the_player_it_is_angry_at() {
+        for species in [
+            Species::Wolf,
+            Species::PolarBear,
+            Species::Enderman,
+            Species::ZombifiedPiglin,
+        ] {
+            let (mut mob, mut base) = plain_mob(species);
+            base.tick_count = 500;
+            mob.extra.anger = 300;
+            mob.extra.angry_at = Some(Who::Player);
+            mob.extra.angry_player = Some([1, 2, 3, 4]);
+            let guests = |x, creative| {
+                let (mut angry, mut near) = (view(x, creative), view(3.0, false));
+                angry.uuid = [1, 2, 3, 4];
+                near.uuid = [5, 6, 7, 8];
+                vec![(7, angry), (8, near)]
+            };
+            for (x, creative, seen) in [(8.0, false, 7), (8.0, true, 7), (300.0, false, 8)] {
+                let guests = guests(x, creative);
+                for bound in [None, Some(7), Some(8)] {
+                    let got = player_both(&mob, &base, None, &guests, bound);
+                    assert_eq!(got, Some(seen), "{species:?} {x} {creative} {bound:?}");
+                }
+            }
+        }
     }
 }

@@ -1,7 +1,7 @@
 //! `NeutralMob`'s persistent anger: the absolute end time vanilla saves
 //! (`anger_end_time`) beside Sunrise's per-tick countdown (`Extra::anger`).
 
-use super::{Mob, MobSyncedRef, MobTurn, Species};
+use super::{Mob, MobSyncedRef, MobTurn, MobWorld, Species, Who};
 use crate::store::base::EntityBase;
 
 /// `NeutralMob.readPersistentAngerSaveData`: the anger runs until its end
@@ -89,13 +89,56 @@ pub fn loaded_anger_target(m: &Mob, tag: &sunrise_core::nbt::Tag) -> Option<Opti
 /// Names the mob a loaded anger is at (`EntityReference`), once the level has it: until then it is
 /// `Who::Mob(0)`.
 pub fn name_loaded_target(m: &mut Mob, id: u32) {
-    let angry_at = if m.species() == Species::Bee {
-        super::bee::angry_at_mut(m)
-    } else {
-        &mut m.extra.angry_at
-    };
-    if *angry_at == Some(super::Who::Mob(0)) {
-        *angry_at = Some(super::Who::Mob(id));
+    let angry_at = angry_at_mut(m);
+    if *angry_at == Some(Who::Mob(0)) {
+        *angry_at = Some(Who::Mob(id));
+    }
+}
+/// The loaded anger is at a player who is in the level.
+pub fn name_loaded_player(m: &mut Mob) {
+    let angry_at = angry_at_mut(m);
+    if *angry_at == Some(Who::Mob(0)) {
+        *angry_at = Some(Who::Player);
+    }
+}
+fn angry_at(m: &Mob) -> Option<Who> {
+    match m.species() {
+        Species::Bee => super::bee::get(m).and_then(|bee| bee.angry_at),
+        _ => m.extra.angry_at,
+    }
+}
+fn angry_at_mut(m: &mut Mob) -> &mut Option<Who> {
+    match m.species() {
+        Species::Bee => super::bee::angry_at_mut(m),
+        _ => &mut m.extra.angry_at,
+    }
+}
+/// The UUID the anger names: a player's, or that of a loaded target the level does not have yet.
+/// `None` for anger at a mob in the level, and for a save that names the player by the old
+/// offline UUID.
+pub fn angry_player(m: &Mob) -> Option<[i32; 4]> {
+    match angry_at(m) {
+        Some(Who::Player | Who::Mob(0)) => m.extra.angry_player,
+        _ => None,
+    }
+}
+/// Whether the anger is at the player the mob sees now, not at another one.
+pub(super) fn at_seen_player(m: &Mob, w: &MobWorld) -> bool {
+    angry_at(m) == Some(Who::Player)
+        && m.extra
+            .angry_player
+            .is_none_or(|uuid| w.selected_player().is_some_and(|p| p.uuid == uuid))
+}
+/// The mob is angry at the player it sees now: remembers which one.
+pub(super) fn name_seen_player(m: &mut Mob, w: &MobWorld) {
+    if let Some(p) = w.selected_player().filter(|p| p.uuid != [0; 4]) {
+        m.extra.angry_player = Some(p.uuid);
+    }
+}
+/// A loaded anger whose player was not in the level is at them once the mob sees them.
+pub(super) fn find_loaded_player(m: &mut Mob, w: &MobWorld) {
+    if angry_player(m).is_some_and(|uuid| w.selected_player().is_some_and(|p| p.uuid == uuid)) {
+        name_loaded_player(m);
     }
 }
 /// `NeutralMob.stopBeingAngry`'s anger: no countdown, end time -1.
@@ -308,5 +351,41 @@ mod tests {
                 .anger_end,
             0
         );
+    }
+
+    /// The save names the player the anger is at, not the world's own, and a loaded anger is at
+    /// that player again once they are found.
+    #[test]
+    fn anger_at_a_player_keeps_their_uuid() {
+        use sunrise_core::nbt::Tag;
+        for (id, species) in [
+            ("minecraft:wolf", Species::Wolf),
+            ("minecraft:bee", Species::Bee),
+        ] {
+            let (mut m, base) = neutral(species, id);
+            *angry_at_mut(&mut m) = Some(Who::Player);
+            m.extra.angry_player = Some([1, 2, 3, 4]);
+            let synced = MobSyncedWork::for_mob(&m, None);
+            let saved = crate::entity_nbt::mob_to_nbt(
+                &m,
+                &base,
+                synced.read(),
+                None,
+                None,
+                |_| None,
+                &Default::default(),
+            );
+            assert_eq!(
+                saved.get("angry_at"),
+                Some(&Tag::IntArray(vec![1, 2, 3, 4])),
+                "{id}"
+            );
+            let types = std::collections::HashMap::from([(m.kind.id.clone(), m.kind.clone())]);
+            let (_, mut back, _) =
+                crate::entity_nbt::mob_from_nbt(&saved, &types, 2, None).unwrap();
+            assert_eq!(angry_player(&back), Some([1, 2, 3, 4]), "{id}");
+            name_loaded_player(&mut back);
+            assert_eq!(angry_at(&back), Some(Who::Player), "{id}");
+        }
     }
 }

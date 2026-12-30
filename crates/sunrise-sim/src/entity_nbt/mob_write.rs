@@ -1418,6 +1418,9 @@ fn write_persistent_anger(
     // not in the world (`Who::Mob(0)`) keeps the loaded UUID.
     match m.extra.angry_at {
         Some(crate::mobs::Who::Mob(0)) => map.retain("angry_at"),
+        Some(crate::mobs::Who::Player) if let Some(uuid) = m.extra.angry_player => {
+            map.insert("angry_at".into(), Tag::IntArray(uuid.to_vec()));
+        }
         target => match target.and_then(|who| who_uuid(who, uuid_of)) {
             Some(uuid) => {
                 map.insert("angry_at".into(), Tag::IntArray(uuid.to_vec()));
