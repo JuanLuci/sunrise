@@ -785,8 +785,18 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         false
     }
 
-    /// The boat `BoatItem.use` would place for `stack` and where (the server caller admits it with its entity id).
+    /// The boat `BoatItem.use` would place for `stack` and where, if it fits.
     fn boat_to_place(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        stack: &ItemStack,
+    ) -> Option<(Boat, Vec3)> {
+        self.boat_at_hit(lp, stack)
+            .filter(|(boat, at)| self.boat_fits(lp, boat, *at))
+    }
+
+    /// The boat `BoatItem.use` builds where the player aims, whether it fits there or not.
+    fn boat_at_hit(
         &self,
         lp: &crate::game::Turn<Self::TurnSide>,
         stack: &ItemStack,
@@ -798,6 +808,11 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if chest {
             boat = boat.with_chest();
         }
+        Some((boat, at))
+    }
+
+    /// `Level.noCollision(boat, box)` for a new boat at `at`.
+    fn boat_fits(&self, lp: &crate::game::Turn<Self::TurnSide>, boat: &Boat, at: Vec3) -> bool {
         let bb = boat.bounds_at(at);
         let (lo, hi) = (bb.min_position(), bb.max_position());
         let e = 1.0e-7;
@@ -810,10 +825,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             binding: self.collision,
             subject: None,
         };
-        if !scene.unobstructed(inner).unwrap_or(false) || self.boat_entity_collision(lp, bb) {
-            return None;
-        }
-        Some((boat, at))
+        scene.unobstructed(inner).unwrap_or(false) && !self.boat_entity_collision(lp, bb)
     }
 
     /// What boat `id`, `b` at `pos` going `vel`, may run into this tick.
