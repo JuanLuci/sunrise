@@ -21,6 +21,12 @@ saves. Everything else is read as vanilla reads it, which drops what it doesn't 
 every item in a world that misses no mod. A `/data` write leaves such an item alone when it doesn't
 change it; a new one is read as vanilla does.
 
+An entity of the game drops the fields its type doesn't read, as in vanilla, when it is summoned,
+written to or loaded. A field named after a mod (`my_mod:level`) stays while that mod is loaded, or
+is on the list; and while any mod is on the list, so does every other field the world's files have,
+as nothing tells whose it is. An entity type of a mod's own keeps all its fields, and an entity of a
+missing mod stays whole. To put data on an entity of the game, use an attachment.
+
 ## When a saved mod is missing
 
 A saved mod that is no longer loaded, or a saved block namespace that nothing registers now,

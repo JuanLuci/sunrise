@@ -198,8 +198,9 @@ impl crate::game::ServerGame<'_> {
         Some(StagedEntityTree(tag))
     }
 
-    /// Leaves of the items of an entity and its passengers what vanilla reads, and logs the rest.
-    fn settle_entity_tree(&self, tag: &mut Tag, saved: bool) {
+    /// Leaves of the fields of an entity and its passengers what vanilla reads, and logs the items
+    /// it can't. `saved` as in [`Self::stage_tree`].
+    pub(in crate::game) fn settle_entity_tree(&self, tag: &mut Tag, saved: bool) {
         if let Some(kind) = sunrise_sim::entity_nbt::kind(tag) {
             // As in `retain_spawnable_entity_tree`: the record of a mod that isn't installed stays
             // intact, with its passengers.
@@ -210,7 +211,7 @@ impl crate::game::ServerGame<'_> {
             {
                 return;
             }
-            self.settle_entity_items(&kind, tag, &|_, _| saved);
+            self.settle_entity_fields(&kind, tag, &|_, _| saved);
         }
         if let Tag::Compound(map) = tag
             && let Some(Tag::List(riders)) = map.get_str_mut("Passengers")
@@ -221,32 +222,24 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    pub(in crate::game) fn names_an_absent_mod(&self, tag: &Tag) -> bool {
-        use sunrise_command::entity_fields::{Known, absent};
-        let known = Known {
-            registries: &self.common.ui.registries,
-            item: &|id| self.res.items().get(id).is_some(),
-            had: &|_, _| false,
-            away: &self.common.level.away_namespaces,
-        };
-        !known.away.is_empty() && absent(tag, &known)
-    }
-
     /// `had` as in [`sunrise_command::entity_fields::Known`].
-    pub(in crate::game) fn settle_entity_items(
+    pub(in crate::game) fn settle_entity_fields(
         &self,
         kind: &str,
         tag: &mut Tag,
         had: &dyn Fn(&str, &Tag) -> bool,
     ) {
-        use sunrise_command::entity_fields::{Known, settle};
+        use sunrise_command::entity_fields::{Known, drop_unread, settle};
         let living = kind == "minecraft:armor_stand" || self.res.mob_types().get(kind).is_some();
         let known = Known {
             registries: &self.common.ui.registries,
             item: &|id| self.res.items().get(id).is_some(),
             had,
             away: &self.common.level.away_namespaces,
+            owned: &sunrise_sim::save::level_mods::is_of_a_loaded_mod,
         };
+        // A type of a mod's own keeps every field: only the mod knows what it reads.
+        drop_unread(kind, tag, &known);
         // A mod's type reads what the type it is made of reads.
         let templates = sunrise_sim::lan::track::templates();
         let kind = match templates.binary_search_by(|(id, _)| (*id).cmp(kind)) {

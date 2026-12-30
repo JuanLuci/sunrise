@@ -52,7 +52,9 @@ impl HiveHost for GameHive<'_, '_> {
         ) {
             return None;
         }
-        let id = self.game.load_mob(&mut *self.lp, tag.clone(), None)?;
+        let mut tag = tag.clone();
+        self.game.settle_entity_tree(&mut tag, true);
+        let id = self.game.load_mob(&mut *self.lp, tag, None)?;
         let key = self.game.mob_key_by_id(&*self.lp, id)?;
         let base = *self.lp.common.lv.store.base(key)?;
         let synced = lend_mob_synced(&self.lp.common.lv.store, key)?;
