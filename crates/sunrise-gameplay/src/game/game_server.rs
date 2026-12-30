@@ -407,29 +407,8 @@ impl crate::game::ServerGame<'_> {
                 }
                 // InfestedBlock.spawnAfterBreak: its silverfish comes out unless the
                 // tool has silk touch (#prevents_infested_spawns) or blocks don't drop.
-                if facts.name.starts_with("minecraft:infested_")
-                    && !silk
-                    && !canceled
-                    && self
-                        .common
-                        .ui
-                        .rules
-                        .bool_at(sunrise_game_data::gamerules::vanilla::BLOCK_DROPS)
-                {
-                    let at = [
-                        f64::from(pos[0]) + 0.5,
-                        f64::from(pos[1]),
-                        f64::from(pos[2]) + 0.5,
-                    ];
-                    if let Some(id) = self.spawn_mob(
-                        lp,
-                        "minecraft:silverfish",
-                        at,
-                        false,
-                        sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
-                    ) {
-                        self.mob_poof(lp, id);
-                    }
+                if facts.name.starts_with("minecraft:infested_") && !silk && !canceled {
+                    self.spawn_infestation(lp, pos);
                 }
                 // TurtleEggBlock.playerDestroy: after the drops, one egg of a
                 // mined stack is taken and the rest stay.
