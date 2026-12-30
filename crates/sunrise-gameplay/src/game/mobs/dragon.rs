@@ -46,6 +46,7 @@ use sunrise_sim::store::{
     entity_store::FamilyBody,
     key::EntityKey,
     occupant::ServerOccupant,
+    query::{QueryControl, QueryRoute},
 };
 use {
     crate::game::server_side::potions_server::mob_can_be_affected,
@@ -4437,34 +4438,20 @@ impl crate::game::ServerGame<'_> {
             self.entity_killed_event(lp, [c.position.x, c.position.y, c.position.z], false);
         }
     }
-    /// Any entity touching `room` (`Level.getEntities(null, box)`).
+    /// Any entity touching `room` (`Level.getEntities(null, box)`): one of any kind, a dragon's
+    /// part or a player who is not a spectator.
     pub(in crate::game) fn server_entity_in(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         room: Aabb,
     ) -> bool {
-        let touches = |lo: Vec3, hi: Vec3| {
-            let (a, b) = (room.min_position(), room.max_position());
-            lo.x < b.x && hi.x > a.x && lo.y < b.y && hi.y > a.y && lo.z < b.z && hi.z > a.z
-        };
-        // Level.getEntities: the host's player and every guest in the level.
-        let player = self
-            .fight_players(lp)
-            .iter()
-            .any(|p| !p.spectator && touches(p.bounds.min_position(), p.bounds.max_position()));
-        player
-            || lp.common.lv.bodies.crystals.iter().any(|(_, c)| {
-                touches(
-                    Vec3::new(c.position.x - 1.0, c.position.y, c.position.z - 1.0),
-                    Vec3::new(c.position.x + 1.0, c.position.y + 2.0, c.position.z + 1.0),
-                )
-            })
-            || lp.common.lv.bodies.mobs.iter().any(|(key, m)| {
-                lp.common.lv.store.base(key).is_some_and(|base| {
-                    let bounds = m.bounds(base);
-                    touches(bounds.min_position(), bounds.max_position())
-                })
-            })
+        let mut met = false;
+        (lp.common.lv.store).visit(room, QueryRoute::Untyped { except: None }, |_| {
+            met = true;
+            QueryControl::Stop
+        });
+        // The host's player and every guest in the level.
+        met || (self.fight_players(lp).iter()).any(|p| !p.spectator && p.bounds.intersects(room))
     }
     /// `EnderDragonFight.tryRespawn`: a crystal on each side of the portal.
     pub(in crate::game::server_side) fn try_respawn(
