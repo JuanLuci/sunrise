@@ -72,10 +72,10 @@ fn a_walk_target_stands_a_sitting_camel_up_and_then_it_walks() {
         );
         events.clear();
         let before = m.base.position().x;
-        // The tempt goal starts on a selector tick, then its next tick asks
-        // for a walk target.
+        // The brain looks for a tempting player every 20 ticks, then asks for a
+        // walk target.
         let mut ticks = 0;
-        while sitting(&m) && ticks < 4 {
+        while sitting(&m) && ticks < 24 {
             let old_pos = m.server_old().pos;
             crate::mobs::ai::tick(&mut m.turn(), old_pos, &world, &mut lr.level(), &mut events);
             ticks += 1;

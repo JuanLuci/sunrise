@@ -646,6 +646,14 @@ public final class VanillaMobAiOracle {
                         case "strength" -> method(net.minecraft.world.entity.animal.equine.Llama.class, "setStrength", int.class)
                             .invoke(mob, Integer.parseInt(v));
                         case "dead" -> mob.setHealth(0.0F);
+                        // A camel standing (pose) or sitting (posesit) for N ticks.
+                        case "pose", "posesit" -> {
+                            var camel = (net.minecraft.world.entity.animal.camel.Camel) mob;
+                            long since = level.getGameTime() - Long.parseLong(v);
+                            boolean sits = kv[0].equals("posesit");
+                            if (sits) camel.setPose(net.minecraft.world.entity.Pose.SITTING);
+                            camel.resetLastPoseChangeTick(sits ? -since : since);
+                        }
                         // effect=<name>:<amplifier>, never running out.
                         case "effect" -> {
                             String[] ea = v.split(":");
