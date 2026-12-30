@@ -275,5 +275,35 @@ fn shearing_by_hand_posts_the_shear_game_event() {
     });
 }
 
+/// `Hoglin` is an `Animal` and a monster: crimson fungus from the hand makes a grown one fall in love and a baby grow, one fungus each, and it stays from then on (`Hoglin.mobInteract`). A monster that is no animal takes none.
+#[test]
+#[ignore = "daily"]
+fn a_hoglin_takes_crimson_fungus_like_any_animal_its_food() {
+    let mut resources = None;
+    let mut game = game(&mut resources);
+    game.with_turn(|game, lp| {
+        for (id, kind, age, love, grown, left) in [
+            (21, "minecraft:hoglin", 0, 600, 0, 2),
+            (22, "minecraft:hoglin", -24_000, 0, -21_600, 2),
+            (23, "minecraft:zoglin", 0, 0, 0, 3),
+        ] {
+            spawn(game, lp, kind, id, [2.5, 64.0, 2.5]);
+            let key = entity_key(lp, id).unwrap();
+            let m = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
+            m.extra.age = age;
+            m.persistent = false;
+            lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:crimson_fungus", 3));
+            let _ = game.interact_mob(lp, target(id)).unwrap();
+            let label = format!("{kind} of age {age}");
+            let m = lp.common.lv.bodies.mobs.get(key).unwrap();
+            assert_eq!(m.extra.in_love, love, "{label}");
+            assert_eq!(m.extra.age, grown, "{label}");
+            assert_eq!(m.persistent, left == 2, "{label}");
+            let stack = lp.common.pl.inventory[0].as_ref().unwrap();
+            assert_eq!(stack.count, left, "{label}");
+        }
+    });
+}
+
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;

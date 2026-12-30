@@ -2201,6 +2201,7 @@ sunrise-client cut_layout::game::client_side::screen_build::tests::production_sc
 sunrise-client cut_layout::game::client_side::screen_build::tests::the_chat_box_is_resized_by_the_build_not_the_draw lib daily resources
 sunrise-client cut_layout::game::client_side::screen_build::tests::the_effects_answer_is_taken_once_a_frame lib daily resources
 sunrise-client cut_layout::game::server_side::sculk_server::command_damage_listener_tests::command_damage_posts_before_teleport_and_deduplicates_the_scan lib daily resources
+sunrise-client cut_layout::game::client_side::sculk::farm_animal_interaction_tests::a_hoglin_takes_crimson_fungus_like_any_animal_its_food lib daily resources
 sunrise-client cut_layout::game::client_side::sculk::farm_animal_interaction_tests::milk_sounds_carry_pitch_one_and_draw_no_level_random lib daily resources
 sunrise-client cut_layout::game::client_side::sculk::farm_animal_interaction_tests::shearing_by_hand_posts_the_shear_game_event lib daily resources
 sunrise-client cut_layout::game::client_side::sculk::shriek_capture_tests::level_event_shriek_keeps_local_play_and_random_but_not_shared_capture lib daily resources
