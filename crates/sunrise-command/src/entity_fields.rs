@@ -79,6 +79,17 @@ pub fn settle(kind: &str, living: bool, tag: &mut Tag, known: &Known<'_>) -> Vec
     };
     let reg = known.registries;
     let mut errors = Vec::new();
+    // Neither is saved when it holds nothing.
+    if matches!(map.get_str("data"), Some(Tag::Compound(data)) if data.is_empty()) {
+        map.remove_str("data");
+    }
+    if map
+        .get_str("TicksFrozen")
+        .and_then(numeric_int)
+        .is_some_and(|ticks| ticks <= 0)
+    {
+        map.remove_str("TicksFrozen");
+    }
     for name in single(kind) {
         if let Some(given) = map.get_str(name)
             && !whole(given, false, known)
