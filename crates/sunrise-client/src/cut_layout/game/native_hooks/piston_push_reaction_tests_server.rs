@@ -114,7 +114,7 @@ fn piston_push_reaction_position_state_opens_ticks_and_saves() {
                     recipes_used: HashMap::new(),
                 })
             } else {
-                BlockEntity::Chest(slots.clone())
+                BlockEntity::Chest(slots.clone().into())
             };
             lp.common.lv.world.block_entities.insert(from, entity);
             let old_ticker = if case == "furnace" {
@@ -207,7 +207,7 @@ fn piston_push_reaction_position_state_opens_ticks_and_saves() {
                         && !lp.lv.hoppers.contains_key(&to)
                 );
                 assert!(
-                    matches!(lp.common.lv.world.block_entities.get(&far),Some(BlockEntity::Chest(after)) if after==&slots)
+                    matches!(lp.common.lv.world.block_entities.get(&far),Some(BlockEntity::Chest(after)) if after.items == slots)
                 );
                 assert_eq!(lp.common.lv.world.block_names.get(&far), Some(&custom));
                 assert_eq!(lp.common.lv.world.block_lock(far), Some(&lock));
@@ -298,7 +298,7 @@ fn piston_push_reaction_position_state_opens_ticks_and_saves() {
                 );
             } else {
                 assert!(
-                    matches!(lp.common.lv.world.block_entities.get(&to),Some(BlockEntity::Chest(after)) if after==&slots)
+                    matches!(lp.common.lv.world.block_entities.get(&to),Some(BlockEntity::Chest(after)) if after.items == slots)
                 );
                 if case == "hopper" {
                     assert!(!lp.lv.hoppers.contains_key(&from));
@@ -383,7 +383,7 @@ fn piston_push_reaction_position_state_opens_ticks_and_saves() {
                 else {
                     panic!()
                 };
-                assert_eq!(saved_slots, slots);
+                assert_eq!(saved_slots.items, slots);
             }
             if matches!(case.as_str(), "loot" | "mixed-loot" | "chest") {
                 let loaded =

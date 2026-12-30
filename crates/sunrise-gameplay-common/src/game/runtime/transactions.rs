@@ -875,6 +875,63 @@ pub fn take_replay_row(world: &mut World, pos: Pos) -> Option<RemovedRow> {
     })
 }
 
+/// A block entity row taken out of its cell with all that the level keeps beside it.
+pub struct PlacedRow {
+    pub removed: RemovedRow,
+    name: Option<sunrise_core::nbt::Tag>,
+    extras: BlockEntityExtras,
+    stack_limit: Option<u32>,
+    hopper: Option<HopperState>,
+    contents_watches: Vec<(Pos, u64)>,
+}
+
+impl PlacedRow {
+    pub fn take(world: &mut World, hopper: Option<HopperState>, pos: Pos) -> Option<Self> {
+        let contents_watches = (world.block_entities.identity(pos)).map_or_else(Vec::new, |id| {
+            world.block_entities.contents_watches.snapshot(id)
+        });
+        let stack_limit = world.container_stack_limit(pos);
+        let removed = take_replay_row(world, pos)?;
+        let extras = world.block_entity_extras(pos);
+        world.forget_block_entity_source_unmodified(pos);
+        Some(Self {
+            removed,
+            name: world.block_names.remove(&pos),
+            extras,
+            stack_limit,
+            hopper,
+            contents_watches,
+        })
+    }
+
+    /// Puts the row back; the caller keeps the hopper state it had.
+    pub fn put_back(self, world: &mut World, pos: Pos) -> Option<HopperState> {
+        let RemovedRow {
+            row, generation, ..
+        } = self.removed;
+        let entities = &mut world.block_entities;
+        entities.insert(pos, *row);
+        entities.restore_generation(pos, generation);
+        entities.reattach_retired(pos, generation);
+        if let Some(id) = entities.identity(pos) {
+            entities.contents_watches.restore(id, self.contents_watches);
+        }
+        world.set_block_entity_extras(pos, self.extras);
+        if let Some(limit) = self.stack_limit {
+            world.set_container_stack_limit(pos, limit);
+        }
+        match self.name {
+            Some(name) => world.block_names.insert(pos, name),
+            None => world.block_names.remove(&pos),
+        };
+        self.hopper
+    }
+
+    pub fn holds_items(&self) -> bool {
+        self.removed.pending_loot.is_some() || self.removed.row.slots().iter().any(Option::is_some)
+    }
+}
+
 /// Whether a block write staged the block entity its new state needs, before the commit publishes it.
 pub enum BlockEntityCreation {
     /// This step stages no row.
@@ -1633,6 +1690,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         let journal = frame.levels.entry(key);
         journal.removed_block_entities.entry(pos).or_insert(None);
         journal.no_creation.insert(pos);
+        journal.displaced.remove(&pos);
         frame.push_after(AfterAt::Level(key), After::BlockEntityRemoved(effects));
         true
     }
@@ -1878,6 +1936,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         }
         let journal = frame.levels.entry(level);
         journal.no_creation.remove(&key);
+        journal.displaced.remove(&key);
         let block = journal.blocks.entry(key).or_insert(KeptBlock {
             state: old,
             replay: None,
@@ -1948,6 +2007,30 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             .and_then(|block| block.replay.as_mut())
         {
             replay.replay_removal = true;
+        }
+    }
+
+    /// `LevelChunk.removeBlockEntity` of a block entity the write at `pos` kept but its new block is
+    /// not valid for: it goes now, and the commit runs none of its removal side effects.
+    fn journal_discard_block_entity(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        pos: Pos,
+    ) {
+        self.journal_block_entity(lp, pos);
+        let hopper = self.side_tx_invalidate_placement_hopper(lp, pos);
+        let world = &mut lp.common.lv.world;
+        let displaced = PlacedRow::take(world, hopper, pos);
+        world.block_entities.remove(&pos);
+        world.block_names.remove(&pos);
+        world.forget_block_entity_source_unmodified(pos);
+        let level = LevelKey::of(&lp.common.lv);
+        if let Some(journal) = self.common_mut().transactions.level_mut(level) {
+            // No row to give back or to drop from; an earlier write's stays the first.
+            journal.removed_block_entities.entry(pos).or_insert(None);
+            journal
+                .displaced
+                .extend(displaced.map(|displaced| (pos, displaced)));
         }
     }
 

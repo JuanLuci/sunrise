@@ -22,7 +22,9 @@ use sunrise_gameplay_common::game::{
 use sunrise_items::items::ItemStack;
 use sunrise_level::{
     chunk::Chunk,
-    containers::{BlockEntity, ModBlockEntity, ModBlockEntityFields},
+    containers::{
+        BlockEntity, ItemContainer, ItemContainerKind, ModBlockEntity, ModBlockEntityFields,
+    },
 };
 use sunrise_protocol::packets::play::{PickItemFromBlock, Serverbound};
 use sunrise_sim::motion::PlayerMotion;
@@ -560,7 +562,7 @@ fn a_broken_box_drops_its_stacks_as_they_are_and_fills_no_cache() {
             let shulker = (game.pack.assets.registry).default_state("minecraft:shulker_box");
             let world = &mut lp.common.lv.world;
             world.set(AT[0], AT[1], AT[2], shulker.unwrap()).unwrap();
-            let mut slots = vec![None; 27];
+            let mut slots = ItemContainer::empty(ItemContainerKind::ShulkerBox);
             slots[5] = Some(inside.clone());
             let key = (AT[0], AT[1], AT[2]);
             world.block_entities.insert(key, BlockEntity::Chest(slots));

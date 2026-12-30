@@ -455,6 +455,12 @@ pub(in crate::game) fn loaded_eye_item(
     }
 }
 
+/// Whether the block entity of `block` is a `ComparatorBlockEntity`, vanilla's own or one a
+/// mod's block accepts (`BlockEntityType.isValid`).
+pub(in crate::game) fn holds_comparator_entity(block: &str) -> bool {
+    sunrise_level::containers::BlockEntity::type_fits("minecraft:comparator", block)
+}
+
 /// Forgets what `level` kept of entity `id`, which left it.
 pub(in crate::game) fn forget_entity_in_level(
     level: &mut sunrise_gameplay_common::game::CommonLevel,
@@ -489,14 +495,14 @@ impl crate::game::ServerGame<'_> {
         // compound so components and other saved data survive.
         for (p, output) in &lp.common.lv.block_ticks.comparator_outputs {
             if (p.x >> 4, p.z >> 4) != (chunk.x, chunk.z)
-                || self
-                    .common
-                    .res
-                    .facts()
-                    .get(chunk.block(p.x & 15, p.y, p.z & 15))
-                    .name
-                    .as_ref()
-                    != "minecraft:comparator"
+                || !holds_comparator_entity(
+                    &self
+                        .common
+                        .res
+                        .facts()
+                        .get(chunk.block(p.x & 15, p.y, p.z & 15))
+                        .name,
+                )
             {
                 continue;
             }
@@ -640,7 +646,7 @@ impl crate::game::ServerGame<'_> {
             for tag in &saved.block_entities {
                 let p = block_entity_pos(tag);
                 if text(tag.get("id")).as_deref() == Some("minecraft:comparator")
-                    && self.common.data_block_name(&lp.common, p) == "minecraft:comparator"
+                    && holds_comparator_entity(&self.common.data_block_name(&lp.common, p))
                     && let Some(tag) = sunrise_game_data::block_entity_nbt::canonical(tag)
                     && let Some(Tag::Int(output)) = tag.get("OutputSignal")
                 {

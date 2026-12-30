@@ -105,9 +105,15 @@ impl LevelAccess for GameLevel<'_> {
         self.world.block_entities.stateful_entity(state.0)
     }
     #[inline]
-    fn ensure_block_entity(&mut self, pos: BlockPos, state: BlockStateId) {
+    fn ensure_block_entity(&mut self, pos: BlockPos, old: BlockStateId, state: BlockStateId) {
         let key = (pos.x, pos.y, pos.z);
-        if !self.world.block_entities.stateful_entity(state.0)
+        let b = self.behaviours;
+        if b.block(old) != b.block(state) && b.keeps_block_entity(old, state) {
+            if self.world.keeps_block_entity_at(b, key, old, state) {
+                return;
+            }
+            self.discard_entity(pos, old);
+        } else if !self.world.block_entities.stateful_entity(state.0)
             || self.world.block_entities.get(&key).is_some()
         {
             return;
@@ -172,6 +178,12 @@ impl LevelAccess for GameLevel<'_> {
             };
             self.native_neighbor_changed(ticks, self.dimension, pos, state, changed.block(), moved);
         }
+    }
+
+    #[inline]
+    fn hears_neighbor_changed(&self, state: BlockStateId) -> bool {
+        self.native_authoritative
+            && api_values::block_state::block_listens(mod_api::HookId::NeighborChanged, state)
     }
 
     fn observe_on_place(
@@ -896,6 +908,26 @@ impl LevelAccess for GameLevel<'_> {
             }
         }
     }
+    fn hears_block_write(&self, state: BlockStateId) -> bool {
+        use mod_api::HookId;
+        [HookId::BlockChanged, HookId::NeighborNotify]
+            .into_iter()
+            .any(mod_api::__private::listened)
+            || [
+                HookId::AffectNeighborsAfterRemoval,
+                HookId::NeighborChanged,
+                HookId::OnBlockStateChange,
+                HookId::OnPlace,
+                HookId::UpdateShape,
+            ]
+            .into_iter()
+            .any(|hook| api_values::block_state::block_listens(hook, state))
+    }
+    #[inline]
+    fn hears_shape_update(&self, state: BlockStateId) -> bool {
+        self.native_authoritative
+            && api_values::block_state::block_listens(mod_api::HookId::UpdateShape, state)
+    }
     #[inline]
     fn before_update_shape(
         &mut self,
@@ -1329,17 +1361,12 @@ impl LevelAccess for GameLevel<'_> {
         if self.debug && !self.client_side {
             return None;
         }
-        if !self.world.loaded(pos.x, pos.z)
-            || pos.y < self.world.bottom_y()
-            || pos.y >= self.world.top_y()
-        {
+        if pos.y < self.world.bottom_y() || pos.y >= self.world.top_y() {
             return None;
         }
-        let previous = self.world.block(pos.x, pos.y, pos.z);
         self.world
-            .set_watching(pos.x, pos.y, pos.z, state, false, self.sculk_watched)
-            .ok()?;
-        Some(previous)
+            .replace_watching([pos.x, pos.y, pos.z], state, false, self.sculk_watched)
+            .ok()
     }
     #[inline]
     fn send_block_updated(&mut self, pos: BlockPos) {
@@ -1636,12 +1663,19 @@ impl LevelAccess for GameLevel<'_> {
             return;
         };
         let name = &block.name;
-        with_block_entity_type(name, &mut nbt);
-        let tag = Tag::Compound(nbt);
         let key = (pos.x, pos.y, pos.z);
         let previous = self.world.block_entities.get(&key);
         let previous_present = previous.is_some();
-        let previous_fits = previous.is_some_and(|existing| existing.fits(name));
+        let kept_type = previous.filter(|existing| existing.fits(name));
+        let previous_fits = kept_type.is_some();
+        // `BlockEntity.loadWithComponents` never changes the type of the one already there.
+        match kept_type {
+            Some(existing) => {
+                nbt.insert("id".into(), Tag::String(existing.id().into()));
+            }
+            None => with_block_entity_type(name, &mut nbt),
+        }
+        let tag = Tag::Compound(nbt);
         if let Some((key, mut entity)) = sunrise_sim::save::decode_block_entity_replacing(
             &tag,
             name,

@@ -706,7 +706,7 @@ impl crate::game::CommonGame<'_> {
         let Some(BlockEntity::Chest(items)) = lp.lv.world.block_entities.get(&key) else {
             return;
         };
-        let items = items.clone();
+        let items = items.items.clone();
         let Some(vehicle) = vehicle_key(lp, key.2) else {
             return;
         };

@@ -1866,7 +1866,7 @@ impl ServerGame<'_> {
     ) -> (View, bool) {
         let open = lp.common.lv.world.block_entities.contains_key(&key);
         if !open {
-            let slots = BlockEntity::Chest(std::mem::take(items));
+            let slots = BlockEntity::Chest(std::mem::take(items).into());
             lp.common.lv.world.block_entities.insert(key, slots);
         }
         let size = lp
@@ -1900,7 +1900,7 @@ impl ServerGame<'_> {
             lp.common.lv.world.block_entities.remove(&key)
         };
         if let Some(BlockEntity::Chest(slots)) = slots {
-            *items = slots;
+            *items = slots.items;
         }
     }
     /// `HopperBlockEntity.getItemsAtAndAbove`: adds the item entities meeting the box until one is taken whole.

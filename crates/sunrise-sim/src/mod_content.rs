@@ -853,6 +853,21 @@ impl Known {
             vanilla_tags,
         })
     }
+    /// Whether the base, a convention or an installed mod has `kind`'s `tag`, named without `#`.
+    fn has_tag(&self, kind: &str, tag: &str) -> bool {
+        let (ns, path) = tag.split_once(':').unwrap_or(("minecraft", tag));
+        let id = format!("{ns}:{path}");
+        self.tag_files
+            .contains(&format!("data/{ns}/tags/{kind}/{path}.json"))
+            || sunrise_world::tag_layers::convention::has_tag(kind, &id)
+            || match kind {
+                "worldgen/biome" => self.biome_tags.contains(&id),
+                _ => {
+                    ns == "minecraft"
+                        && (self.vanilla_tags.get(kind)).is_none_or(|tags| tags.contains(path))
+                }
+            }
+    }
     /// Whether tag `file` keeps entry `v`: a known id or an existing tag,
     /// for block, item and biome tags (other registries are kept as they
     /// are). The worldgen loader refuses a biome tag naming what it lacks
@@ -884,35 +899,20 @@ impl Known {
         };
         match id.strip_prefix('#') {
             Some(tag) => {
-                let (tns, path) = tag.split_once(':').unwrap_or(("minecraft", tag));
-                let rel = format!("data/{tns}/tags/{kind}/{path}.json");
-                if self.tag_files.contains(&rel)
-                    || sunrise_world::tag_layers::convention::has_tag(
-                        kind,
-                        &format!("{tns}:{path}"),
-                    )
+                let known = self.has_tag(kind, tag);
+                if !known
+                    && kind != "worldgen/biome"
+                    && tag
+                        .split_once(':')
+                        .is_none_or(|(tns, _)| tns == "minecraft")
+                    && v.get("required") != Some(&J::Bool(false))
+                    && v.get("remove") != Some(&J::Bool(true))
                 {
-                    return true;
+                    warnings.push(format!(
+                        "{file}: skipped {id} in tag {ns}:{tag_path}: no such tag in the base or installed mods"
+                    ));
                 }
-                match kind {
-                    "worldgen/biome" => self.biome_tags.contains(&format!("{tns}:{path}")),
-                    _ if tns != "minecraft" => false,
-                    _ => {
-                        let known = self
-                            .vanilla_tags
-                            .get(kind)
-                            .is_none_or(|tags| tags.contains(path));
-                        if !known
-                            && v.get("required") != Some(&J::Bool(false))
-                            && v.get("remove") != Some(&J::Bool(true))
-                        {
-                            warnings.push(format!(
-                                "{file}: skipped {id} in tag {ns}:{tag_path}: no such tag in the base or installed mods"
-                            ));
-                        }
-                        known
-                    }
-                }
+                known
             }
             None => ids.contains(id),
         }

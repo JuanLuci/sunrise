@@ -30,7 +30,7 @@ pub(crate) mod tests {
             };
             lp.common.lv.world.block_entities.insert(
                 from,
-                BlockEntity::Chest(vec![Some(ItemStack::new("minecraft:diamond", 3))]),
+                BlockEntity::Chest(vec![Some(ItemStack::new("minecraft:diamond", 3))].into()),
             );
             lp.common.lv
                 .world

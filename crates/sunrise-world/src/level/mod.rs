@@ -831,6 +831,11 @@ pub trait LevelAccess: BlockEntityNeighbors {
         _moved: bool,
     ) {
     }
+    /// Whether `observe_neighbor_changed` may do anything for `state`; an update a block
+    /// ignores is not run when this is false.
+    fn hears_neighbor_changed(&self, _state: BlockStateId) -> bool {
+        true
+    }
     /// Observe `BlockBehaviour.onPlace` (from `LevelChunk.setBlockState`) before the
     /// block's own `onPlace` handling, with the level's `ticks`: a write goes through
     /// `Behaviours::set_block` with them, so its neighbour updates run as vanilla's do.
@@ -942,6 +947,16 @@ pub trait LevelAccess: BlockEntityNeighbors {
         _neighbour: BlockStateId,
         _new: &mut Option<BlockStateId>,
     ) {
+    }
+    /// Whether any observer of `Level.setBlock` may do anything for a write to or from `state`,
+    /// or for an update it gets from one.
+    fn hears_block_write(&self, _state: BlockStateId) -> bool {
+        true
+    }
+    /// Whether `before_update_shape` may do anything for `state`; an update a block ignores
+    /// is not run when this is false.
+    fn hears_shape_update(&self, _state: BlockStateId) -> bool {
+        true
     }
     /// `Block.getStateForPlacement(BlockPlaceContext)` for the block whose
     /// default state is `state`, before the block computes the state it is
@@ -1510,9 +1525,11 @@ pub trait LevelAccess: BlockEntityNeighbors {
         0
     }
     /// Ensure a new block's optional entity after its onPlace completed, as
-    /// LevelChunk.setBlockState does. The actual state is supplied; an existing
-    /// valid same-block instance must survive. Defaults to no additional factory.
-    fn ensure_block_entity(&mut self, _pos: BlockPos, _state: BlockStateId) {}
+    /// LevelChunk.setBlockState does. The replaced and the actual state are supplied; an
+    /// existing valid instance of the same block, or of an `old` block whose entity `_state`
+    /// keeps, must survive. One kept from another block but not valid for this one is removed
+    /// without side effects, and the block gets its own. Defaults to no additional factory.
+    fn ensure_block_entity(&mut self, _pos: BlockPos, _old: BlockStateId, _state: BlockStateId) {}
     /// EntityBlock class identity, independent of whether this particular
     /// state's factory creates an instance (e.g. an empty machine cage).
     fn has_native_block_entity(&self, _state: BlockStateId) -> bool {
@@ -1841,6 +1858,48 @@ impl Behaviours {
     pub fn is_face_sturdy_rigid(&self, state: BlockStateId, direction: Direction) -> bool {
         self.facts(state).sturdy & (1 << (12 + direction as u32)) != 0
     }
+    /// Whether `Level.setBlock` to or from `state`, or beside it, only stores the block: nothing
+    /// in the level reacts and no hook hears. False for a state that only might not react.
+    pub fn only_stored<L: LevelAccess + ?Sized>(&self, level: &L, state: BlockStateId) -> bool {
+        let analog = self.has_flag(state, data::state_flags::ANALOG_OUTPUT);
+        self.ignores_shape_updates(state)
+            && !self.in_set(state, &self.tags.snow)
+            && !self.has_flag(state, data::state_flags::BLOCK_ENTITY)
+            && !level.has_native_block_entity(state)
+            && !level.adjust_has_analog_output(state, analog)
+            && !(level.golem_heads()).is_some_and(|heads| heads.contains(self.block(state)))
+            && !level.hears_block_write(state)
+    }
+    /// Whether `BlockState.updateShape` answers `state` itself whatever its neighbour, snow
+    /// aside, and does nothing else. False for a block that only might not.
+    pub(crate) fn ignores_shape_updates(&self, state: BlockStateId) -> bool {
+        let data = self.data(state);
+        !data.declared_waterlogged
+            && !data.declared_vegetation
+            && self.ignores_neighbor_changes(state)
+            && !self.table.bool(state, self.props.snowy)
+            && !(data.is(classes::Class::Barrier) && self.is_waterlogged(state))
+    }
+    /// Whether `BlockState.handleNeighborChanged` does nothing for `state`. False for a block
+    /// that only might not.
+    pub(crate) fn ignores_neighbor_changes(&self, state: BlockStateId) -> bool {
+        use classes::Class;
+        (self.data(state).chain.iter()).all(|class| {
+            matches!(
+                class,
+                Class::Block
+                    | Class::Air
+                    | Class::Barrier
+                    | Class::DropExperience
+                    | Class::Grass
+                    | Class::HalfTransparent
+                    | Class::Mycelium
+                    | Class::RotatedPillar
+                    | Class::Snowy
+                    | Class::SpreadingSnowy
+            )
+        })
+    }
     /// Tick type ID of a fluid for [`Ticks::schedule_fluid`].
     pub fn fluid_kind(&self, state: BlockStateId) -> FluidKind {
         self.fluid(state).kind()
@@ -1884,7 +1943,7 @@ impl Behaviours {
         ticks: &mut Ticks,
         write: BlockWrite,
         removal_updates: Option<u8>,
-        ensure_entity: impl FnOnce(&mut L, BlockPos, BlockStateId),
+        ensure_entity: impl FnOnce(&mut L, BlockPos, BlockStateId, BlockStateId),
     ) -> bool {
         self.sim(level, ticks).finish_block_write(
             write,

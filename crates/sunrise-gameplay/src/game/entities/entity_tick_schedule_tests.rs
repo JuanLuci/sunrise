@@ -3076,7 +3076,7 @@ fn parked_guest_fallback_edits_match_full_turns() {
                     let pos = (2, 99, 70);
                     lp.common.lv.world.block_entities.insert(
                         pos,
-                        sunrise_level::containers::BlockEntity::Chest(vec![None; 27]),
+                        sunrise_level::containers::BlockEntity::Chest(vec![None; 27].into()),
                     );
                     lp.pl.ender_open =
                         crate::game::server_side::lan_actions_server::ender_open::PendingEnderOpen::capture(
