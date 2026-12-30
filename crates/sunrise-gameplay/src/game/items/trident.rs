@@ -813,7 +813,8 @@ impl crate::game::ServerGame<'_> {
             }
             t.in_ground_time += 1;
             if !t.no_physics {
-                let Some(live) = self.trident_block_effects(lp, key, t, pos, pos)? else {
+                let Some(live) = self.trident_block_effects(lp, key, t, owner_who, (pos, pos))?
+                else {
                     return Ok(());
                 };
                 t = live;
@@ -862,7 +863,8 @@ impl crate::game::ServerGame<'_> {
             // Preserve the captured contact through ProjectileImpactEvent.
             let refused_entity = if let Some((who, at)) = hit_entity {
                 pos = at;
-                let Some(live) = self.trident_block_effects(lp, key, t, from, at)? else {
+                let Some(live) = self.trident_block_effects(lp, key, t, owner_who, (from, at))?
+                else {
                     return Ok(());
                 };
                 t = live;
@@ -1191,7 +1193,9 @@ impl crate::game::ServerGame<'_> {
                 // Move to contact and apply block effects before ProjectileImpactEvent or onHitBlock.
                 let contact = clip.map_or(from.add_vector(flight), |(at, _, _)| at);
                 pos = contact;
-                let Some(live) = self.trident_block_effects(lp, key, t, from, contact)? else {
+                let Some(live) =
+                    self.trident_block_effects(lp, key, t, owner_who, (from, contact))?
+                else {
                     return Ok(());
                 };
                 t = live;
@@ -1326,8 +1330,8 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
         mut t: ThrownTrident,
-        from: Vec3,
-        to: Vec3,
+        owner: Option<Who>,
+        (from, to): (Vec3, Vec3),
     ) -> sunrise_game_data::Result<Option<ThrownTrident>> {
         let movement = sunrise_sim::entities::Movement {
             from,
@@ -1345,18 +1349,21 @@ impl crate::game::ServerGame<'_> {
             };
             t = live;
         }
-        let extinguished = {
+        let (extinguished, doused) = {
             let rain = self.arrow_rain(lp);
             // Block-contact hooks are already delivered by the game's inside pass.
-            let (ticks, extinguished) = crate::game::server_side::ServerAtRef {
+            let (ticks, extinguished, doused) = crate::game::server_side::ServerAtRef {
                 g: &*self,
                 lp: &*lp,
             }
             .arrow_scene(&rain)
             .apply_block_effects(from, to, t.fire_ticks, |_, _, _| {});
             t.fire_ticks = ticks;
-            extinguished
+            (extinguished, doused)
         };
+        for (pos, state) in doused {
+            self.projectile_doused_at(lp, (owner, t.guest), pos, state);
+        }
         if extinguished {
             let random = trident_random(lp, key);
             let pitch = 1.6 + (random.next_float() - random.next_float()) * 0.4;

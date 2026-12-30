@@ -7489,6 +7489,12 @@ impl crate::game::ServerGame<'_> {
                     let _ = self.level_set(lp, [pos.x, pos.y, pos.z], lit);
                 }
             },
+            ArrowEvent::Douse {
+                pos,
+                state,
+                owner,
+                guest,
+            } => self.projectile_doused_at(lp, (owner, guest), pos, state),
             ArrowEvent::SplashEvent => {
                 self.projectile_event(lp, "minecraft:splash", None, [at.x, at.y, at.z]);
             }
