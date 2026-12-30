@@ -173,6 +173,7 @@ sunrise-sim mobs::caravan::defend_trader_tests::a_trader_llama_does_not_defend_t
 sunrise-sim mobs::conversion::tests::a_converting_mob_keeps_its_absorption lib daily resources
 sunrise-sim mobs::conversion::tests::a_frozen_skeleton_becomes_a_stray_that_keeps_its_bow_and_name lib daily resources
 sunrise-sim mobs::conversion::tests::absorption_is_clamped_then_restarted_by_a_copied_absorption_effect lib daily resources
+sunrise-sim mobs::cube::cube_spawn_size_tests::a_new_cube_first_turns_to_the_yaw_its_constructor_drew lib daily resources
 sunrise-sim mobs::cube::cube_spawn_size_tests::the_bonus_float_is_drawn_once_at_the_end_and_only_below_scale_two lib daily resources
 sunrise-sim mobs::cube::cube_spawn_size_tests::the_difficulty_bonus_makes_bigger_slimes_and_magma_cubes lib daily resources
 sunrise-sim mobs::cube::golem_touch_tests::a_cube_touching_a_player_defers_its_attack_sound_to_hurt_server lib daily resources
