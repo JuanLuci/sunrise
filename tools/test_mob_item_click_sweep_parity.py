@@ -29,7 +29,9 @@ def clicked(cases, first, off_hand=False):
         ops += sweep.tick(1) + sweep.sent('', False)
         for n, (x, z), (mob, nbt, item) in batch:
             label = f'{item} on {mob}{{{nbt}}}'
-            ops += sweep.sync(first + n) + sweep.quiet(f'/item replace entity @s weapon.{"offhand" if off_hand else "mainhand"} with {item}{"" if item == "air" else " 2"}')
+            hand = f'/item replace entity @s weapon.{"offhand" if off_hand else "mainhand"} with {item}'
+            # The second fails for an unstackable item, which stays single.
+            ops += sweep.sync(first + n) + sweep.quiet(hand, *[hand + ' 2'] * (item != 'air'))
             click = {'op': 'entity_interact', 'off_hand': True} if off_hand else {'op': 'mob_interact'}
             ops += [{**click, 'uuid': f'00000007-0000-0000-0000-{first + n:012x}'}, {'op': 'close_menu'}]
             ops += sweep.shown(label, '/data get entity @s Inventory', *['/data get entity @s equipment'] * off_hand, '/execute on vehicle run data get entity @s Pos')

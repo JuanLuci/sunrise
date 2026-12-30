@@ -31,7 +31,9 @@ def each(cases, first):
 def groups():
     yield sweep.setup('creative')
     mobs = [m for m in sweep.mobs()]
-    effects = sorted(k.removeprefix('minecraft:') for k in sweep.table('registries.json')['minecraft:mob_effect']['entries'])
+    effects = sorted(k.removeprefix('minecraft:') for k in sweep.table('registries.json')['minecraft:mob_effect']['entries']
+                     # sync_randoms gives every silverfish of a round the same UUID.
+                     if k != 'minecraft:infested')
     damages = sorted(k.removeprefix('minecraft:') for k in sweep.table('damage-types.json'))
     yield from each([(f'{e} on {m}', m, '', [], ['/effect give {who} ' + e + ' 2 1'], [1, 1, 24, 20]) for e in effects for m in mobs], 0)
     yield from each([(f'{d} on {m}', m, '', [], ['/damage {who} 3 ' + d], [1, 12]) for d in damages for m in mobs], 20_000)
