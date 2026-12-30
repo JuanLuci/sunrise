@@ -117,7 +117,7 @@ impl crate::game::ServerGame<'_> {
                 "minecraft:silverfish",
                 at,
                 false,
-                sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
+                sunrise_gameplay_common::game::creatures::SpawnSite::Raw,
                 None,
             ) {
                 mob.base.velocity = velocity;
@@ -1288,21 +1288,19 @@ impl crate::game::ServerGame<'_> {
                 count = (limit - nearby.min(limit as usize) as i32).clamp(0, count);
             }
             for _ in 0..count {
-                // spawnSlimeOffspring: a size 2 slime half a block up.
-                if let Some(mob) = self.create_mob_reason(
+                // spawnSlimeOffspring: a size 2 slime half a block up, without `finalizeSpawn`.
+                if let Some(mut mob) = self.create_mob_reason(
                     lp,
                     "minecraft:slime",
                     [feet.x, feet.y + 0.5, feet.z],
                     false,
-                    sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
+                    sunrise_gameplay_common::game::creatures::SpawnSite::Raw,
                     None,
-                ) && let Some(joined) = self.insert_spawned_mob(lp, mob)
-                    && let Some(key) = mob_key_of(lp, joined.id)
-                {
-                    self.with_mob_turn(lp, key, |t| {
-                        sunrise_sim::mobs::cube::set_size(t.mob, t.synced, 2);
-                    });
-                    self.lan_add_joined(lp, key);
+                ) {
+                    sunrise_sim::mobs::cube::set_size(&mut mob.mob, &mut mob.synced, 2);
+                    if let Some(joined) = self.insert_spawned_mob(lp, mob) {
+                        self.lan_add_joined_batch(lp, &joined.keys);
+                    }
                 }
             }
         }
