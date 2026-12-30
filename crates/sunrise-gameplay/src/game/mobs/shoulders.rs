@@ -223,6 +223,7 @@ impl ServerGame<'_> {
                 Tag::List(pos.iter().map(|v| Tag::Double(v.to_bits())).collect()),
             );
             c.insert("Owner".into(), Tag::IntArray(uuid.to_vec()));
+            self.settle_entity_tree(&mut tag, true);
             self.load_mob(lp, tag, None);
         }
     }

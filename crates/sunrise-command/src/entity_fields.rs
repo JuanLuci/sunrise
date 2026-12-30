@@ -1,10 +1,11 @@
-//! What a vanilla entity reads of the items in the NBT it is given. A field whose items can be read
-//! whole is left as it is written.
+//! What a vanilla entity reads of the NBT it is given: the fields its type has, and of their items
+//! the readable part. A field whose items can be read whole is left as it is written.
 use super::args::Registries;
 use super::block_fields::{codec, stack, stacks};
 use super::codec::get;
+use super::entity_field_names::Read;
 use super::item_tests::{COMPONENTS, Check, component_as_read, entries, entry, named};
-use sunrise_core::nbt::{Compound, Tag, numeric_int};
+use sunrise_core::nbt::{Compound, JavaString, Tag, numeric_int};
 
 /// The registries an item is read with, and whether an item id is one of them.
 pub struct Known<'a> {
@@ -16,6 +17,8 @@ pub struct Known<'a> {
     pub had: &'a dyn Fn(&str, &Tag) -> bool,
     /// The namespaces, and single names, of the mods the world was saved with that aren't loaded.
     pub away: &'a [String],
+    /// Whether a namespaced name is of a mod that is loaded.
+    pub owned: &'a dyn Fn(&str) -> bool,
 }
 
 /// Whether `t` names, at any depth, something of a mod that is away.
@@ -45,6 +48,40 @@ pub fn absent(t: &Tag, known: &Known<'_>) -> bool {
 
 fn kept(name: &str, t: &Tag, known: &Known<'_>) -> bool {
     !known.away.is_empty() && absent(t, known) && (known.had)(name, t)
+}
+
+/// Drops the fields of `tag` that a vanilla type `kind` doesn't read, as its next save would. What a
+/// mod may have put there stays: a field named after a mod that is loaded or away, and, while one is
+/// away, any other the entity already had, as nothing tells whose it is.
+pub fn drop_unread(kind: &str, tag: &mut Tag, known: &Known<'_>) {
+    let (Some(read), Tag::Compound(map)) = (Read::of(kind), tag) else {
+        return;
+    };
+    let stays = |name: &JavaString, value: &Tag| {
+        read.has(name) || {
+            let name = name.to_string_lossy();
+            let ours = extra(kind, &name);
+            ours || of_a_mod(&name, known) || !known.away.is_empty() && (known.had)(&name, value)
+        }
+    };
+    if !map.iter().all(|(name, value)| stays(name, value)) {
+        map.retain(|name, value| stays(name, value));
+    }
+}
+
+/// A field that Sunrise keeps in an entity's save and vanilla doesn't know: the lifetime a mod gave
+/// a dropped item. The others are named `sunrise:…`.
+fn extra(kind: &str, name: &str) -> bool {
+    kind == "minecraft:item" && name == "Lifespan"
+}
+
+fn of_a_mod(name: &str, known: &Known<'_>) -> bool {
+    name.split_once(':').is_some_and(|(space, _)| match space {
+        "minecraft" => false,
+        // The second is where a NeoForge world has its mods' data.
+        "sunrise" | "neoforge" => true,
+        _ => known.away.iter().any(|away| away == space || away == name) || (known.owned)(name),
+    })
 }
 
 /// The fields with one stack of an entity type.
