@@ -1003,7 +1003,7 @@ pub fn write_mob(
                     "CannotHunt".into(),
                     Tag::Byte(m.extra.piglin.cannot_hunt as i8),
                 );
-                crate::mobs::piglin::write_guarded_anger(m, map);
+                crate::mobs::piglin::write_memories(m, map);
                 // InventoryCarrier.writeInventoryToTag.
                 map.insert(
                     "Inventory".into(),

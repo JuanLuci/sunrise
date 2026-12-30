@@ -26,9 +26,40 @@ impl Ttl {
     }
     /// `Brain.forgetOutdatedMemories`, once at the start of each tick.
     pub fn tick(&mut self) {
-        if self.0 > 0 {
+        if self.0 > 0 && self.0 != Self::NEVER {
             self.0 -= 1;
         }
+    }
+    /// The count of a memory without a time to live, which never expires.
+    const NEVER: i32 = i32::MAX;
+    /// A flag memory as `Brain.Packed` saves it, while it is present.
+    pub fn save_flag(self) -> Option<Tag> {
+        let ttl = self.left()?;
+        let mut memory = vec![("value", Tag::Byte(1))];
+        if self.0 != Self::NEVER {
+            memory.push(("ttl", Tag::Long(i64::from(ttl))));
+        }
+        Some(Tag::compound(memory))
+    }
+    /// A flag memory read back from its saved entry: absent when its value is no number. A time
+    /// past the counter's range counts as none.
+    pub fn read_flag(memory: Option<&Tag>) -> Self {
+        let Some(memory) = memory else {
+            return Self::default();
+        };
+        if memory
+            .get("value")
+            .and_then(crate::nbt_path::int_value)
+            .is_none()
+        {
+            return Self::default();
+        }
+        let count = match memory.get("ttl") {
+            None => i64::MAX,
+            Some(Tag::Long(ttl)) => *ttl,
+            Some(ttl) => crate::nbt_path::int_value(ttl).map_or(i64::MAX, i64::from),
+        };
+        Self(count.max(0).saturating_add(1).min(i64::from(Self::NEVER)) as i32)
     }
 }
 /// `Behavior`'s bookkeeping in the brains ported behaviour for behaviour
@@ -258,5 +289,39 @@ mod tests {
             t.tick();
         }
         assert_eq!(ticks, 3);
+    }
+
+    #[test]
+    fn a_saved_flag_memory_comes_back_with_its_time_left() {
+        let saved = |ttl: Option<Tag>| {
+            let ttl = ttl.map(|ttl| ("ttl", ttl));
+            Tag::compound([("value", Tag::Byte(1))].into_iter().chain(ttl))
+        };
+        assert_eq!(Ttl::default().save_flag(), None);
+        assert_eq!(Ttl::read_flag(None), Ttl::default());
+        assert_eq!(
+            Ttl::read_flag(Some(&Tag::compound([("ttl", Tag::Long(5))]))),
+            Ttl::default()
+        );
+        for ttl in [0, 40] {
+            let memory = saved(Some(Tag::Long(ttl)));
+            let read = Ttl::read_flag(Some(&memory));
+            assert_eq!(read.left(), Some(ttl as i32));
+            assert_eq!(read.save_flag(), Some(memory));
+        }
+        // Another integer tag reads as well, and a time below 0 is on its last tick.
+        assert_eq!(
+            Ttl::read_flag(Some(&saved(Some(Tag::Int(7))))).left(),
+            Some(7)
+        );
+        let mut last = Ttl::read_flag(Some(&saved(Some(Tag::Long(-5)))));
+        assert!(last.present());
+        last.tick();
+        assert!(!last.present());
+        // Without a time to live it stays for good, and saves none.
+        let mut kept = Ttl::read_flag(Some(&saved(None)));
+        kept.tick();
+        assert!(kept.present());
+        assert_eq!(kept.save_flag(), Some(saved(None)));
     }
 }

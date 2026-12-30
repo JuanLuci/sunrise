@@ -262,6 +262,49 @@ fn piglin_admire_hit_keeps_baby_gold_and_cancels_adult_barter() {
     });
 }
 
+/// A hit puts away whatever the off hand holds: a shield goes back to it, now sure to drop, and
+/// an item that blocks by its own component goes to the main hand with its count. Without a hit
+/// both stay.
+#[test]
+#[ignore = "daily"]
+fn piglin_admire_hit_puts_away_what_blocks() {
+    mod_platform::testing::with_mods(Vec::new().into(), || {
+        with_game(|g| {
+            g.with_turn(|g, lp| {
+                g.build_registries();
+                g.set_allow_commands(true);
+                lp.common.lv.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                );
+                let stick = r#"{id:"minecraft:stick",count:5,components:{"minecraft:blocks_attacks":{}}}"#;
+                for (item, slot) in [(r#"{id:"minecraft:shield",count:1}"#, OFFHAND), (stick, 0)] {
+                    sunrise_gameplay::game::server_side::creatures_server::projectile_targets_tests::clear_entities(g, lp);
+                    assert!(g.run_command(
+                        lp,
+                        &format!("summon minecraft:piglin 0 100 0 {{IsImmuneToZombification:1b,equipment:{{offhand:{item}}}}}")
+                    ));
+                    let key = piglin_key(lp).unwrap();
+                    let id = lp.common.lv.store.base(key).unwrap().id.get();
+                    let held = item_stack(lp.common.lv.bodies.mobs.get(key).unwrap(), OFFHAND);
+                    assert!(held.is_some());
+                    g.finish_admiring(lp, id);
+                    let m = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
+                    assert_eq!(item_stack(m, OFFHAND), held, "no hit");
+                    assert!(!m.persistent);
+                    m.extra.piglin.hit_stop = true;
+                    g.finish_admiring(lp, id);
+                    let m = lp.common.lv.bodies.mobs.get(key).unwrap();
+                    assert_eq!(item_stack(m, slot), held);
+                    assert_eq!(item_stack(m, OFFHAND).is_some(), slot == OFFHAND);
+                    assert_eq!(sunrise_sim::mobs::finalize::stored_drop_chance(m, slot), 2.0);
+                    assert!(m.persistent);
+                }
+            })
+        })
+    });
+}
+
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
 
 use sunrise_gameplay_common::game::creatures::ModGameExt1 as _;
