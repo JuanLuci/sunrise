@@ -448,7 +448,10 @@ pub fn drive(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWo
         } else {
             0
         };
-    if disabled {
+    let every_five = std::env::var("HFS_FLAGS5").is_ok();
+    if every_five && (base.tick_count <= 1 || !(base.tick_count - 1).is_multiple_of(5)) {
+        // The flags of the last multiple of five stand.
+    } else if disabled {
         m.ai.goals.disabled |= flags;
     } else {
         m.ai.goals.disabled &= !flags;
