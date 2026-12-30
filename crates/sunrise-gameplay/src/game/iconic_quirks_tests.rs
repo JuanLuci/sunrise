@@ -464,6 +464,51 @@ fn shot_zombie_flesh(
     dropped(lp, "minecraft:rotten_flesh") - before
 }
 
+/// A charged creeper that killed for a head gives no second one, and stays charged.
+#[test]
+#[ignore = "daily"]
+fn a_charged_creeper_gives_one_head_and_keeps_its_charge() {
+    with_resident_game(|game| {
+        game.with_turn(|game, lp| {
+            let loot = load_loot(game);
+            game.server.server_loot.0.set(Some(Arc::new(loot)));
+            let kinds = game.res.mob_types();
+            let creeper = kinds.get("minecraft:creeper").unwrap().clone();
+            let zombie = kinds.get("minecraft:zombie").unwrap().clone();
+            let admit = |game: &mut ServerGame<'_>, lp: &mut ServerTurn, id: u32, mob: Mob| {
+                let base = EntityBase::new(
+                    EntityId::new(id).unwrap(),
+                    mob.kind.type_key,
+                    [0, 0, 0, id as i32],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, base, ColdBase::new(), mob)
+            };
+            let mut killer = Mob::new(creeper, 0.0);
+            killer.extra.charged = true;
+            let killer = admit(game, lp, 200, killer);
+            let mut heads = Vec::new();
+            for id in 201..204 {
+                let mut victim = Mob::new(zombie.clone(), 0.0);
+                victim.last_damage = Some(sunrise_sim::health::CommittedBlow::synthetic(
+                    Damage::mob(200, [0.0; 3]),
+                    0,
+                ));
+                let key = admit(game, lp, id, victim);
+                let body = lp.common.lv.bodies.mobs.get(key).unwrap().clone();
+                let base = lp.common.lv.store.base(key).copied().unwrap();
+                let synced = lend_mob_synced(&lp.common.lv.store, key).unwrap();
+                game.mob_die(lp, &body, &base, synced.read());
+                heads.push(dropped(lp, "minecraft:zombie_head"));
+            }
+            assert_eq!(heads, [1, 1, 1]);
+            let killer = lp.common.lv.bodies.mobs.get(killer).unwrap();
+            assert!(killer.extra.charged, "the creeper lost its charge");
+        });
+    });
+}
+
 #[test]
 #[ignore = "daily"]
 fn a_looting_sword_swapped_into_the_main_hand_after_the_shot_raises_the_drops() {
