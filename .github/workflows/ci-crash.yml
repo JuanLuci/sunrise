@@ -1,0 +1,15 @@
+name: ci-crash
+on: { push: { branches: [ci-crash] } }
+permissions: { contents: read }
+jobs:
+  t:
+    strategy: { fail-fast: false, matrix: { debug: ["0", "line-tables-only"] } }
+    runs-on: ubuntu-24.04
+    env: { CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "${{ matrix.debug }}", CARGO_PROFILE_TEST_DEBUG: "${{ matrix.debug }}", SUNRISE_TELEMETRY_URL: "off" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
+          rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
+          cargo test -p sunrise-level --lib crash::tests
