@@ -133,6 +133,8 @@ pub struct Ai {
     pub owner_hurt_by_timestamp: i64,
     /// Sensing: line-of-sight results cached for one tick.
     pub seen_cache: Vec<(Who, bool)>,
+    /// The mob looks at a player past its rider: until the look ends, the tick must hold that player too.
+    pub looks_past_rider: bool,
     /// Swing animation progress (attackAnim) and ticks.
     pub swing_time: i32,
     pub swinging: bool,
