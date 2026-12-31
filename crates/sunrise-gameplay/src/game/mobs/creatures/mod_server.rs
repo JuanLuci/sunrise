@@ -1452,7 +1452,7 @@ impl crate::game::ServerGame<'_> {
             &mut new.synced,
             params,
         );
-        self.transfer_conversion_identity(lp, from_id, id, new.base.uuid);
+        let to_uuid = new.base.uuid;
         if matches!(from.species(), Species::Zombie | Species::Husk) {
             let at = from_base.position().components();
             let special = self.common.local_difficulty(&lp.common, at).special();
@@ -1492,6 +1492,7 @@ impl crate::game::ServerGame<'_> {
             mut created,
         } = new;
         let key = self.admit_new_mob_with_synced(lp, base, cold, mob, &synced);
+        self.transfer_conversion_identity(lp, from_id, id, to_uuid);
         self.seat_pending_rides(lp, &rides);
         self.copy_conversion_attachments(lp, from_id, id, kind);
         if !self.announce_fresh_join(lp, key, id) {

@@ -2525,8 +2525,7 @@ pub fn finish_tick(
         synced.set_air(m.max_air_supply());
     }
     // TraderLlama.maybeDespawn discards the llama in its aiStep: it leaves the level's entity list in this tick, after the rest of its tick ran.
-    !((base.is_removed() || synced.pending_removal().is_some())
-        && m.species() == Species::TraderLlama)
+    !(base.is_removed() || synced.pending_removal().is_some())
 }
 /// `LivingEntity.aiStep` after `travel`, with or without AI: the block walk (`applyEffectsFromBlocks`), then the freezing and its hurt, both before Whether the mob's box, shrunk by 1e-5, touches powder snow. It lives here, beside `sun_burn_tick`, so a replacement copy of that function can name it.
 pub(crate) fn in_powder_snow(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
