@@ -7,7 +7,7 @@ use super::{
     anim::{Poses, State},
     goals::{
         Breed, Cx, Float, FollowParent, Goal, LookAtPlayer, MOVE, Panic, RandomLookAround, Stroll,
-        Tempt, goal_clone,
+        Tempt, goal_clone, reduced,
     },
 };
 use crate::store::base::{BaseFlags, EntityBase};
@@ -520,12 +520,16 @@ impl Goal for RunAroundLikeCrazy {
         !m.extra.tame && !m.ai.nav.is_done() && is_vehicle(m, cx.base.id.get(), cx.w.rides)
     }
     #[inline]
-    fn every_tick(&self) -> bool {
-        true
-    }
-    #[inline]
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
-        if m.extra.tame || m.random.next_int_bound(50).unwrap_or(1) != 0 {
+        // `adjustedTickDelay(50)`: the goal ticks with the selector, every second tick.
+        if m.extra.tame || m.random.next_int_bound(reduced(50)).unwrap_or(1) != 0 {
+            return;
+        }
+        // Only a player can tame it. A mob on its back is thrown off, and the temper stays.
+        if m.rider.is_none() {
+            if is_vehicle(m, cx.base.id.get(), cx.w.rides) {
+                throw_riders(m, cx.base, cx.synced.read(), cx.events);
+            }
             return;
         }
         let temper = temper(m);
@@ -547,8 +551,8 @@ impl Goal for RunAroundLikeCrazy {
         refuse_rider(m, cx.base, cx.synced.read(), cx.events);
     }
 }
-/// `RunAroundLikeCrazyGoal.tick`'s failed taming: `modifyTemper(5)`, the
-/// rider thrown off (with entity event 6) and `makeMad`.
+/// `RunAroundLikeCrazyGoal.tick`'s failed taming: `modifyTemper(5)`, then the
+/// player is thrown off.
 pub fn refuse_rider(
     m: &mut Mob,
     base: &EntityBase,
@@ -556,6 +560,15 @@ pub fn refuse_rider(
     events: &mut Vec<MobEvent>,
 ) {
     modify_temper(m, 5);
+    throw_riders(m, base, synced, events);
+}
+/// `ejectPassengers`, entity event 6 and `makeMad`, for a player and for a mob.
+fn throw_riders(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    events: &mut Vec<MobEvent>,
+) {
     events.push(MobEvent::Buck { mob: base.id.get() });
     make_mad(m, base, synced, events);
 }
@@ -1302,7 +1315,7 @@ mod tests {
         use sunrise_core::random::{LegacyRandom, RandomSource};
         assert!(crate::mobs::world::with_test_world(&[], |world, _| {
             let seed = (0..1000)
-                .find(|seed| LegacyRandom::new(*seed).next_int_bound(50) == Ok(0))
+                .find(|seed| LegacyRandom::new(*seed).next_int_bound(25) == Ok(0))
                 .unwrap();
             for asks_animal_tame in [false, true] {
                 let world = crate::mobs::MobWorld {
@@ -1313,6 +1326,7 @@ mod tests {
                     ..world.clone()
                 };
                 let (mut m, mut base) = horse(Species::Horse);
+                m.rider = Some(Rider::default());
                 m.extra.equine_temper = 100;
                 m.random = LegacyRandom::new(seed);
                 let mut synced = MobSyncedWork::for_mob(&m, None);
@@ -1329,6 +1343,58 @@ mod tests {
                 RunAroundLikeCrazy::new().tick(&mut m, &mut cx);
                 assert_eq!(m.extra.tame, !asks_animal_tame);
                 assert!(matches!(events.as_slice(), [MobEvent::Tamed { mob: 1 }]));
+            }
+        }));
+    }
+
+    /// `RunAroundLikeCrazyGoal.tick` rolls one in 25 (`adjustedTickDelay(50)`) on the selector's ticks and nothing between them. A player raises the temper by 5 when thrown, a mob is thrown without a temper roll.
+    #[test]
+    #[ignore = "daily"]
+    fn an_untamed_horse_rolls_every_second_tick_for_its_rider() {
+        use sunrise_core::random::{LegacyRandom, RandomSource};
+        assert!(crate::mobs::world::with_test_world(&[], |world, _| {
+            let rides = crate::mobs::WireRides(vec![(9, 1)]);
+            let world = crate::mobs::MobWorld {
+                rides: &rides,
+                ..world.clone()
+            };
+            for (player, thrown_temper) in [(true, 5), (false, 0)] {
+                for seed in 0..200 {
+                    let (mut m, mut base) = horse(Species::Horse);
+                    m.rider = player.then(Rider::default);
+                    m.random = LegacyRandom::new(seed);
+                    let mut expected = m.random.clone();
+                    let mut synced = MobSyncedWork::for_mob(&m, None);
+                    let mut test_level = crate::health::TestLevel::new(0);
+                    let level = &mut test_level.level();
+                    let mut events = Vec::new();
+                    let mut cx = Cx {
+                        base: &mut base,
+                        synced: &mut synced,
+                        w: &world,
+                        level,
+                        events: &mut events,
+                    };
+                    let mut goal = RunAroundLikeCrazy::new();
+                    assert!(!goal.every_tick());
+                    goal.tick(&mut m, &mut cx);
+                    let thrown = expected.next_int_bound(25) == Ok(0);
+                    if thrown && player {
+                        expected.next_int_bound(100).unwrap();
+                    }
+                    let label = format!("player {player}, seed {seed}");
+                    let bucked = matches!(events.first(), Some(MobEvent::Buck { mob: 1 }));
+                    assert_eq!(bucked, thrown, "{label}");
+                    assert_eq!(
+                        temper(&m),
+                        if thrown { thrown_temper } else { 0 },
+                        "{label}"
+                    );
+                    assert!(!m.extra.tame, "{label}");
+                    if !thrown {
+                        assert_eq!(m.random.next_long(), expected.next_long(), "{label}");
+                    }
+                }
             }
         }));
     }
@@ -1378,11 +1444,11 @@ mod tests {
                         crate::entity_nbt::mob_from_nbt(&raw, &kinds, 7, None).unwrap();
                     m.rider = Some(Rider::default());
                     let seed = (0..10_000)
-                        .find(|&seed| LegacyRandom::new(seed).next_int_bound(50).unwrap() == 0)
+                        .find(|&seed| LegacyRandom::new(seed).next_int_bound(25).unwrap() == 0)
                         .unwrap();
                     m.random.set_seed(seed);
                     let mut expected = m.random.clone();
-                    assert_eq!(expected.next_int_bound(50).unwrap(), 0);
+                    assert_eq!(expected.next_int_bound(25).unwrap(), 0);
                     expected.next_int_bound(max).unwrap();
                     let mut test_level = crate::health::TestLevel::new(1);
                     let mut events = Vec::new();

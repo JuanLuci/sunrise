@@ -1118,6 +1118,22 @@ impl ServerGame<'_> {
             self.native_entity_tame(lp, mob, &kind, Some(owner));
         }
     }
+    /// `Entity.ejectPassengers` for the riders of `vehicle` that are no players.
+    fn eject_mob_riders(&mut self, lp: &mut crate::game::server_side::ServerTurn, vehicle: u32) {
+        let store = &lp.common.lv.store;
+        let riders: Vec<ActorRef> = self
+            .level_occupant(lp, vehicle)
+            .map(|v| {
+                let riders = store.riding().passengers_of(v).iter();
+                riders
+                    .filter_map(|p| Some(ActorRef::Entity(store.base(p.entity_key()?)?.id)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        for rider in riders {
+            let _ = self.stop_riding_actor(lp, rider, false);
+        }
+    }
     pub(in crate::game::server_side) fn mount_event(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -1141,6 +1157,7 @@ impl ServerGame<'_> {
                         self.as_player(lp, conn, |g, lp| g.dismount_mount(lp));
                     }
                 }
+                self.eject_mob_riders(lp, mob);
                 // RunAroundLikeCrazyGoal.tick: entity event 6, smoke.
                 self.mob_event_particles(lp, mob, 6);
             }
@@ -1165,21 +1182,7 @@ impl ServerGame<'_> {
                 for conn in self.guest_riders(lp, mob) {
                     self.as_player(lp, conn, |g, lp| g.leave_acting(lp));
                 }
-                let riders: Vec<ActorRef> = self
-                    .level_occupant(lp, mob)
-                    .map(|v| {
-                        let store = &lp.common.lv.store;
-                        store
-                            .riding()
-                            .passengers_of(v)
-                            .iter()
-                            .filter_map(|p| Some(ActorRef::Entity(store.base(p.entity_key()?)?.id)))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                for rider in riders {
-                    let _ = self.stop_riding_actor(lp, rider, false);
-                }
+                self.eject_mob_riders(lp, mob);
                 if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
                     m.set_server_old_pos(moved.1);
                     let _ = self
