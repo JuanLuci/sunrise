@@ -1,0 +1,43 @@
+name: ci-mbn8
+on:
+  push:
+    branches: [ci-mbn8]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: "0"
+  SUNRISE_TELEMETRY_URL: "off"
+  PYTHONUTF8: "1"
+jobs:
+  ai:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ["ci-mbs1", "ci-mbs3"]
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, ref: "${{ matrix.ref }}" }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '25' }
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
+          rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
+          cargo build --locked --profile fast -p sunrise-prepare
+          echo aW1wb3J0IGpzb24saGFzaGxpYixvcyxzeXMsdXJsbGliLnJlcXVlc3QsY29uY3VycmVudC5mdXR1cmVzIGFzIGNmCmxvY2s9anNvbi5sb2FkKG9wZW4oJ3Jlc2VhcmNoLWxvY2suanNvbicpKVsnbWluZWNyYWZ0J107IHY9bG9ja1sndmVyc2lvbiddOyBEPXN5cy5hcmd2WzFdCmRlZiBnZXQodXJsLHBhdGgsc2hhKToKICAgIGlmIG9zLnBhdGguZXhpc3RzKHBhdGgpOiByZXR1cm4KICAgIG9zLm1ha2VkaXJzKG9zLnBhdGguZGlybmFtZShwYXRoKSxleGlzdF9vaz1UcnVlKQogICAgZm9yIHQgaW4gcmFuZ2UoNCk6CiAgICAgICAgdHJ5OiBiPXVybGxpYi5yZXF1ZXN0LnVybG9wZW4odXJsLHRpbWVvdXQ9NjApLnJlYWQoKTsgYnJlYWsKICAgICAgICBleGNlcHQgRXhjZXB0aW9uOgogICAgICAgICAgICBpZiB0PT0zOiByYWlzZQogICAgYXNzZXJ0IGhhc2hsaWIuc2hhMShiKS5oZXhkaWdlc3QoKT09c2hhLCh1cmwsc2hhKQogICAgb3BlbihwYXRoLCd3YicpLndyaXRlKGIpCnM9bG9ja1snbWFuaWZlc3Rfc2hhMSddOyB2aj1mJ3tEfS92ZXJzaW9ucy97dn0ve3Z9Lmpzb24nCmdldChmJ2h0dHBzOi8vcGlzdG9uLW1ldGEubW9qYW5nLmNvbS92MS9wYWNrYWdlcy97c30ve3Z9Lmpzb24nLHZqLHMpCmo9anNvbi5sb2FkKG9wZW4odmopKTsgYz1qWydkb3dubG9hZHMnXVsnY2xpZW50J107IGdldChjWyd1cmwnXSxmJ3tEfS92ZXJzaW9ucy97dn0ve3Z9LmphcicsY1snc2hhMSddKQpzdj1qWydkb3dubG9hZHMnXVsnc2VydmVyJ107IGFzc2VydCBzdlsnc2hhMSddPT1sb2NrWydzZXJ2ZXJfc2hhMSddOyBnZXQoc3ZbJ3VybCddLGYne0R9L3NlcnZlci5qYXInLHN2WydzaGExJ10pCmpvYnM9W10KZm9yIGwgaW4galsnbGlicmFyaWVzJ106CiAgICBkPWwuZ2V0KCdkb3dubG9hZHMnLHt9KQogICAgZm9yIGEgaW4gW2QuZ2V0KCdhcnRpZmFjdCcpLCpkLmdldCgnY2xhc3NpZmllcnMnLHt9KS52YWx1ZXMoKV06CiAgICAgICAgaWYgYTogam9icy5hcHBlbmQoKGFbJ3VybCddLGYie0R9L2xpYnJhcmllcy97YVsncGF0aCddfSIsYVsnc2hhMSddKSkKYWk9alsnYXNzZXRJbmRleCddOyBpcD1mIntEfS9hc3NldHMvaW5kZXhlcy97YWlbJ2lkJ119Lmpzb24iOyBnZXQoYWlbJ3VybCddLGlwLGFpWydzaGExJ10pCmZvciBvIGluIGpzb24ubG9hZChvcGVuKGlwKSlbJ29iamVjdHMnXS52YWx1ZXMoKToKICAgIGg9b1snaGFzaCddOyBqb2JzLmFwcGVuZCgoZidodHRwczovL3Jlc291cmNlcy5kb3dubG9hZC5taW5lY3JhZnQubmV0L3toWzoyXX0ve2h9JyxmJ3tEfS9hc3NldHMvb2JqZWN0cy97aFs6Ml19L3tofScsaCkpCndpdGggY2YuVGhyZWFkUG9vbEV4ZWN1dG9yKDMyKSBhcyBlOiBsaXN0KGUubWFwKGxhbWJkYSBhOmdldCgqYSksam9icykpCnByaW50KGxlbihqb2JzKSwnZmlsZXMnKQo= | base64 -d > $HOME/ci-mc.py
+      - run: |
+          set -o pipefail
+          python3 $HOME/ci-mc.py $HOME/mc
+          python3 tools/lab.py prepare --minecraft-dir $HOME/mc --server-jar $HOME/mc/server.jar 2>&1 | tail -5
+          mkdir -p .local/sunrise-client
+          target/fast/sunrise-prepare --prepare --minecraft-dir $HOME/mc --root $PWD --server-jar $HOME/mc/server.jar --output $PWD/.local/sunrise-client/26.3 2>&1 | tail -20
+      - run: |
+          set -o pipefail
+          python3 tools/test_mob_ai_parity.py --report-only 2>&1 | tail -c 3000
+      - if: always()
+        run: mkdir -p out && cp .local/mob-ai-parity/*.txt .local/mob-ai-parity/*.log out/ || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "ai-${{ matrix.ref }}", path: out, retention-days: 5 }
