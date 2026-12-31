@@ -20,6 +20,7 @@ const AT: [f64; 3] = [1.5, 70.0, 1.5];
 
 #[derive(Clone, Debug, PartialEq)]
 enum Seen {
+    Event(i32, i8),
     Remove(i32),
     Passengers { vehicle: i32, passengers: Vec<i32> },
 }
@@ -63,6 +64,7 @@ fn deliver(game: &mut ServerGame<'_>, lp: &mut ServerTurn, rx: &mpsc::Receiver<O
             let mut reader = Reader::new(&body);
             let id = reader.varint().unwrap();
             match Clientbound::decode(id, reader.rest()).unwrap() {
+                Clientbound::EntityEvent(p) => out.push(Seen::Event(p.id, p.event)),
                 Clientbound::RemoveEntities(p) => out.extend(p.ids.into_iter().map(Seen::Remove)),
                 Clientbound::SetPassengers(p) => out.push(Seen::Passengers {
                     vehicle: p.vehicle,
@@ -279,6 +281,53 @@ fn a_ticking_mobs_own_mark_still_leaves_through_its_outcome() {
             assert!(gone(lp, key));
             let seen = deliver(game, lp, &rx);
             assert_eq!(removes(&seen, id), 1, "{seen:?}");
+        });
+    });
+}
+
+/// A silverfish that hides in the stone around it: the guest hears its poof (event 20) and then that it left, in the tick the stone is infested.
+#[test]
+#[ignore = "daily"]
+fn a_silverfish_that_hides_in_stone_poofs_before_it_leaves() {
+    with_resident_game(|game| {
+        game.with_turn(|game, lp| {
+            let rx = rig(game, lp);
+            summon(game, lp, "fill 0 69 0 2 71 2 minecraft:stone");
+            summon(game, lp, "setblock 1 70 1 minecraft:air");
+            let (id, key) = spawn(game, lp, "minecraft:silverfish");
+            deliver(game, lp, &rx);
+            let infested = |game: &ServerGame<'_>, lp: &ServerTurn| {
+                [
+                    [0, 70, 1],
+                    [2, 70, 1],
+                    [1, 69, 1],
+                    [1, 71, 1],
+                    [1, 70, 0],
+                    [1, 70, 2],
+                ]
+                .into_iter()
+                .filter(|p| {
+                    let block = lp.common.lv.world.block(p[0], p[1], p[2]);
+                    &*game.res.facts().get(block).name == "minecraft:infested_stone"
+                })
+                .count()
+            };
+            for _ in 0..2000 {
+                game.tick_world(lp, true).unwrap();
+                let mut seen = deliver(game, lp, &rx);
+                seen.retain(
+                    |s| matches!(s, Seen::Event(i, 20) | Seen::Remove(i) if *i == id as i32),
+                );
+                if !gone(lp, key) {
+                    assert_eq!((seen, infested(game, lp)), (Vec::new(), 0));
+                    continue;
+                }
+                let id = id as i32;
+                assert_eq!(seen, [Seen::Event(id, 20), Seen::Remove(id)]);
+                assert_eq!(infested(game, lp), 1);
+                return;
+            }
+            panic!("the silverfish never hid");
         });
     });
 }

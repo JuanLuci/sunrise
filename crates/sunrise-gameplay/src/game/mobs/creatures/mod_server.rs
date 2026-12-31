@@ -3375,11 +3375,7 @@ impl crate::game::ServerGame<'_> {
                         }
                     }
                 }
-                MobEvent::Infest {
-                    pos,
-                    infested,
-                    poof,
-                } => {
+                MobEvent::Infest { pos, infested } => {
                     let registry = &self.common.pack.assets.registry;
                     let old = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
                     if let Some(mut state) = registry.state(old).cloned() {
@@ -3392,9 +3388,6 @@ impl crate::game::ServerGame<'_> {
                         if let Ok(id) = registry.resolve(&state) {
                             self.level_set(lp, pos, id)?;
                         }
-                    }
-                    if let Some(mob) = poof {
-                        self.mob_poof(lp, mob);
                     }
                 }
                 MobEvent::BreakBlock {

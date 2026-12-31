@@ -3060,6 +3060,20 @@ impl crate::game::ServerGame<'_> {
         {
             self.server_shulker_lid_push(lp, shulker, area, delta);
         }
+        if !kept && !converting && poof.is_none() {
+            // What a mob its own step discarded broadcast and posted reaches its trackers and the level before it leaves them.
+            let own: Vec<MobEvent> = st
+                .events
+                .extract_if(.., |event| match event {
+                    MobEvent::EntityEvent { mob, .. } => *mob == id,
+                    MobEvent::GameEvent { source, .. } => *source == id,
+                    _ => false,
+                })
+                .collect();
+            if !own.is_empty() {
+                let _ = self.handle_mob_events(lp, own);
+            }
+        }
         let dead = if removal_reason.is_none() {
             let lv = &lp.common.lv;
             mob_read(&lv.bodies.mobs, &lv.store, key)
