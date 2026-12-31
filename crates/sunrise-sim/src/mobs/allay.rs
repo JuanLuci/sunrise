@@ -263,6 +263,7 @@ pub fn register(m: &mut Mob) {
     // FlyingPathNavigation.setRequiredPathLength(48).
     m.set_required_path_length(48.0);
     let g = &mut m.ai.goals;
+    g.stand_in_for_brain();
     g.add(0, Panic::new(2.5));
     g.add(1, Fetch);
     g.add(2, Deliver);

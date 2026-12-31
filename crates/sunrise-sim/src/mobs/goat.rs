@@ -58,6 +58,7 @@ pub struct State {
 }
 
 pub fn register(m: &mut Mob) {
+    m.ai.goals.stand_in_for_brain();
     m.ai.goals.add(2, Ram);
     // `GoatAi.initLongJumpActivity`: the long jump activity comes after the
     // ram activity and before the idle one.

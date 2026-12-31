@@ -52,6 +52,7 @@ pub fn register(m: &mut Mob) {
     let stop = if m.is_baby() { 2.5 } else { 3.5 };
     let is_zombie = zombie(m);
     let g = &mut m.ai.goals;
+    g.stand_in_for_brain();
     if is_zombie {
         // ZombieNautilusAi: no panic, no love, slower temptation and charge.
         let mut t = Tempt::new(0.9, tempt, false);

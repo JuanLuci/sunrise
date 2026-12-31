@@ -1596,6 +1596,7 @@ pub(crate) fn register_piglin(m: &mut Mob) {
     // `AbstractPiglin.<init>`: a piglin's navigation opens doors.
     m.ai.nav.can_open_doors = true;
     let g = &mut m.ai.goals;
+    g.stand_in_for_brain();
     g.add(0, Float);
     // `PiglinAi.initCoreActivity`: `InteractWithDoor.create()`.
     g.add(0, super::doors::InteractWithDoor::default());
@@ -1743,6 +1744,7 @@ impl Goal for HuntHoglin {
 }
 pub(crate) fn register_brute(m: &mut Mob) {
     let g = &mut m.ai.goals;
+    g.stand_in_for_brain();
     g.add(0, Float);
     g.add(2, MeleeAttack::new(1.0, true));
     // `PiglinBruteAi.createIdleMovementBehaviors`: `StrollToPoi(HOME, 0.6, 2,
@@ -1826,6 +1828,7 @@ impl Goal for BruteStrollHome {
 }
 pub(crate) fn register_hoglin(m: &mut Mob) {
     let g = &mut m.ai.goals;
+    g.stand_in_for_brain();
     g.add(0, Float);
     // `HoglinAi.initRetreatActivity`: `SetWalkTargetAwayFrom.entity(AVOID_TARGET, 1.3, 15, false)`.
     g.add(1, WalkAway::retreat(1.3, 15.0, false));
@@ -1854,6 +1857,7 @@ pub(crate) fn register_hoglin(m: &mut Mob) {
 }
 pub(crate) fn register_zoglin(m: &mut Mob) {
     let g = &mut m.ai.goals;
+    g.stand_in_for_brain();
     g.add(0, Float);
     // Zoglin.initMemories: MeleeAttack.create(40) for adults, 15 for babies.
     g.add(2, MeleeAttack::new(1.0, true).intervals(40, 15));

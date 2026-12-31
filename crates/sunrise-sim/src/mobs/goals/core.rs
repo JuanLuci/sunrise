@@ -137,6 +137,8 @@ pub struct GoalSelector {
     /// How many goals start on every tick ([`Goal::starts_every_tick`]): with none, a tick
     /// that only ticks the running goals tries no start.
     brain_starters: usize,
+    /// The goals stand in for a brain that is not ported ([`Self::stand_in_for_brain`]).
+    brain: bool,
     /// Bumped whenever the selector is cleared or reset so staged `register_goals`
     /// applications can detect selector mutations while listeners ran.
     generation: u64,
@@ -176,6 +178,27 @@ impl GoalSelector {
             running: false,
         });
     }
+    /// Said by a mob's setup that builds goals in place of the brain vanilla's mob thinks with. What
+    /// vanilla asks of goals only, like whether a mob rider holds them, passes over these.
+    pub fn stand_in_for_brain(&mut self) {
+        self.brain = true;
+    }
+    /// Whether the goals stand in for a brain.
+    pub fn stands_in_for_brain(&self) -> bool {
+        self.brain
+    }
+    /// The selector, taken out of its mob while the goals run; what stays behind still says
+    /// whether they stand in for a brain.
+    pub fn lend(&mut self) -> Self {
+        let left = Self {
+            brain: self.brain,
+            ..Self::default()
+        };
+        std::mem::replace(self, left)
+    }
+    pub fn is_empty(&self) -> bool {
+        self.goals.is_empty()
+    }
     /// `Goal::set_start_delay` of the goal of this name.
     pub fn set_start_delay(&mut self, name: &str, ticks: i32) {
         for g in &mut self.goals {
@@ -187,6 +210,7 @@ impl GoalSelector {
     pub fn clear(&mut self) {
         self.goals.clear();
         self.brain_starters = 0;
+        self.brain = false;
         self.locked = [None; 4];
         self.generation = self.generation.wrapping_add(1);
     }

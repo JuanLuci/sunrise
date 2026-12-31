@@ -1915,6 +1915,7 @@ mod breeding_variant_tests {
                     }],
                     locked: [Some(0), Some(0), None, None],
                     disabled: 0,
+                    brain: false,
                     brain_starters: 0,
                 };
                 let mut events = Vec::new();
