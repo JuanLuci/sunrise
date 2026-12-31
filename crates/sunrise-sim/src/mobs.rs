@@ -135,6 +135,8 @@ pub mod wither;
 #[cfg(test)]
 mod equine_graze_tests;
 #[cfg(test)]
+mod equine_step_tests;
+#[cfg(test)]
 mod invisible_follow_tests;
 #[cfg(test)]
 mod template_mob_tests;
