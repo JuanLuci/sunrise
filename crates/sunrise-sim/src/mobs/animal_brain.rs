@@ -406,6 +406,15 @@ fn kind_for_species(species: Species) -> Option<Kind> {
     }
 }
 
+/// The species that make their brain with the mob, as every vanilla constructor does, and once
+/// more for a saved one; the others here still make theirs later.
+pub fn made_at_birth(species: Species) -> bool {
+    matches!(
+        kind_for_species(species),
+        Some(Kind::Camel | Kind::Ghastling)
+    )
+}
+
 /// `Brain.Provider.makeBrain`, as the mob's constructor calls it.
 pub fn make(m: &mut Mob) {
     build(m, &mut crate::random_source::unique_seed);
@@ -3407,7 +3416,10 @@ pub fn read_common_memories(m: &mut Mob, tag: &Tag) {
     make(m);
     let number = |key: &str| crate::save::number(memories.get(key)?.get("value"));
     let temptation = number(SAVED_TEMPTATION).map(|t| t as i32);
-    let gaze = number(SAVED_GAZE).map(|t| t as i32);
+    // Of these brains, only a camel's has this memory.
+    let gaze = number(SAVED_GAZE)
+        .map(|t| t as i32)
+        .filter(|_| super::camel::is_camel(m.species()));
     let panicking = number(SAVED_PANIC).map(|on| on != 0);
     let mm = mem(m);
     mm.temptation_cooldown_ticks.set_opt(temptation);
