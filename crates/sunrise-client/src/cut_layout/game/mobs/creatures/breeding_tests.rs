@@ -261,6 +261,39 @@ fn first_chicken_breed_matches_without_mods_and_with_an_empty_mod() {
     });
 }
 
+/// `SulfurCube.mobInteract` grows a baby with `ageUp(.., true)`, like `Animal.mobInteract`: the forced step starts the 40 ticks of green sparkles.
+#[test]
+#[ignore = "daily"]
+fn a_baby_sulfur_cube_sparkles_when_it_is_fed() {
+    use sunrise_gameplay_common::game::{InteractTarget, ItemStack, PlayerMotion};
+    sunrise_gameplay::game::native_entity_refs::tests::with_resident_game(|game| {
+        game.with_turn(|game, lp| {
+            let body = PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5));
+            game.hold_console_body(lp, Box::new(body));
+            let kind = game.res.mob_types().get("minecraft:sulfur_cube").unwrap();
+            let mut mob = Mob::new(kind.clone(), 0.0);
+            mob.extra.age = -24_000;
+            let base = EntityBase::new(
+                mod_api::EntityId::new(931).unwrap(),
+                mob.kind.type_key,
+                [0, 0, 0, 931],
+                Vec3::new(2.5, 64.0, 2.5),
+                DEFAULT_MAX_AIR,
+            );
+            let key = game.admit_new_mob(lp, base, Default::default(), mob);
+            lp.common.pl.selected = 0;
+            lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:slime_ball", 1));
+            let target = InteractTarget {
+                id: 931,
+                location: [0.0; 3],
+            };
+            assert!(game.interact_mob(lp, Some(target)).unwrap());
+            let extra = &lp.common.lv.bodies.mobs.get(key).unwrap().extra;
+            assert_eq!((extra.age, extra.forced_age_timer), (-21_600, 40));
+        });
+    });
+}
+
 #[test]
 #[ignore = "daily"]
 fn empty_mod_never_defers_breeding_xp() {
