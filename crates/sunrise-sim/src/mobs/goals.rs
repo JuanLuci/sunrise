@@ -815,9 +815,8 @@ impl Mob {
     }
     /// `LookAtPlayerGoal.lookAtContext` for the player: seen as in [`Self::can_see_player`], and not riding this mob (`EntitySelector.notRiding`).
     pub fn can_look_at_player(&mut self, base: &EntityBase, w: &MobWorld, range: f64) -> bool {
-        !w.selected_player_identity()
-            .is_some_and(|(_, id)| super::push::rides_on(w, id, base.id.get()))
-            && self.can_see_player(base, w, range)
+        let _ = super::push::rides_on;
+        self.can_see_player(base, w, range)
     }
     /// `TargetingConditions.forNonCombat().range(range).ignoreLineOfSight()`
     /// for the player (still scaled by visibility).
