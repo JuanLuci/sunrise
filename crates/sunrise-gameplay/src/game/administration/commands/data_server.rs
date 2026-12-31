@@ -267,15 +267,20 @@ impl crate::game::ServerGame<'_> {
                 if let Some(k) = kind {
                     set_key(&mut tag, "id", Tag::String(k.as_str().into()));
                 }
-                let (loaded_base, mut new, mut synced) = entity_nbt::mob_from_nbt_into(
-                    &tag,
-                    self.common.res.mob_types(),
-                    id,
-                    Some(self.common.pack.assets.registry),
-                    self.common.res.items(),
-                    key.and_then(|key| lp.common.lv.bodies.mobs.get(key)),
-                )
-                .ok_or_else(stale)?;
+                let live = key.and_then(|key| lp.common.lv.bodies.mobs.get(key));
+                let load = || {
+                    entity_nbt::mob_from_nbt_into(
+                        &tag,
+                        self.common.res.mob_types(),
+                        id,
+                        Some(self.common.pack.assets.registry),
+                        self.common.res.items(),
+                        live,
+                    )
+                };
+                // Vanilla builds no second mob, of any kind, so this one takes no seeds.
+                let loaded = sunrise_sim::random_source::discard_seeds(load);
+                let (loaded_base, mut new, mut synced) = loaded.ok_or_else(stale)?;
                 let angry_at = sunrise_sim::mobs::loaded_anger_target(&new, &tag);
                 sunrise_sim::mobs::armor::prepare(&new, self.common.motion.attributes());
                 self.resolve_loaded_profession(&loaded_base, &mut new);
@@ -319,6 +324,14 @@ impl crate::game::ServerGame<'_> {
                         && tag.get("Brain").is_some()
                     {
                         sunrise_sim::mobs::armadillo::delay_sensors(slot);
+                    }
+                    // A camel's brain is made again from the resident random too.
+                    if sunrise_sim::mobs::camel::is_camel(slot.species()) {
+                        slot.extra.animal_brain = old.extra.animal_brain;
+                        // What mods still have to add belongs to the brain that stays.
+                        slot.staged_parts.brain_generation = old.staged_parts.brain_generation;
+                        slot.staged_parts.pending_behaviors = old.staged_parts.pending_behaviors;
+                        sunrise_sim::mobs::animal_brain::read_common_memories(slot, &tag);
                     }
                     // The anger's sounds and alerts, and a bear's stand, are runtime state.
                     if matches!(
@@ -1931,6 +1944,10 @@ impl crate::game::ServerGame<'_> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "data/camel_brain_tests_server.rs"]
+mod camel_brain_tests;
 
 #[cfg(test)]
 #[path = "data/drop_chances_tests_server.rs"]
