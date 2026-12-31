@@ -718,8 +718,7 @@ pub fn reads_another_player<'v>(
 /// `Wolf.wantsToAttack`'s player branch, `ServerPlayer.canHarmPlayer`: the `pvp` game
 /// rule, and the owner's team letting its players hurt the victim's
 /// (`Player.canHarmPlayer`). The victim is read through a peek, so the tick still sees
-/// the owner until the goal starts; the sight it measures leaves the cache with it,
-/// since the cache names the selected player only as `Who::Player`.
+/// the owner until the goal starts.
 fn wants_to_attack_player(
     m: &mut Mob,
     base: &EntityBase,
@@ -743,17 +742,9 @@ fn wants_to_attack_player(
     {
         return false;
     }
-    let cached =
-        m.ai.seen_cache
-            .iter()
-            .position(|(who, _)| *who == Who::Player);
-    let kept = cached.map(|i| m.ai.seen_cache.swap_remove(i));
-    let attackable = players
-        .peek(victim, || m.can_target_player(base, synced, w, -1.0, true))
-        .unwrap_or(false);
-    m.ai.seen_cache.retain(|(who, _)| *who != Who::Player);
-    m.ai.seen_cache.extend(kept);
-    attackable
+    m.peek_player(players, victim, |m| {
+        m.can_target_player(base, synced, w, -1.0, true)
+    })
 }
 /// `BegGoal`: tilt the head at a player holding something interesting.
 #[derive(Clone, Debug)]
