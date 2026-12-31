@@ -1174,6 +1174,10 @@ impl<'a> DamageLevel<'a> {
     fn resident_block(&self, [x, y, z]: [i32; 3]) -> Option<sunrise_world::registry::BlockStateId> {
         Some(self.chunks.get(&(x >> 4, z >> 4))?.block(x & 15, y, z & 15))
     }
+    /// The game time of the level the hit lands in.
+    pub(crate) fn game_time(&self) -> i64 {
+        self.game_time
+    }
     /// Read a resident cell's fluid without treating a missing column as empty fluid.
     pub fn fluid_state(&self, pos: [i32; 3]) -> Option<sunrise_world::fluid::FluidState> {
         if !self.shape.contains_y(pos[1]) {
