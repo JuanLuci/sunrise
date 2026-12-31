@@ -417,6 +417,15 @@ pub(super) fn kind_for_species(species: Species) -> Option<Kind> {
     }
 }
 
+/// The species that make their brain with the mob, as every vanilla constructor does, and once
+/// more for a saved one; the others here still make theirs later.
+pub fn made_at_birth(species: Species) -> bool {
+    matches!(
+        kind_for_species(species),
+        Some(Kind::Armadillo | Kind::Camel | Kind::Ghastling)
+    )
+}
+
 /// `Brain.Provider.makeBrain`, as the mob's constructor calls it.
 pub fn make(m: &mut Mob) {
     build(m, &mut crate::random_source::unique_seed);
@@ -483,11 +492,17 @@ pub fn set_transport_cooldown(m: &mut Mob, ticks: i32) {
 }
 
 /// The happy ghast grew up (`adultGhastSetup`): every running behaviour
-/// stops (`Brain.stopAll`) and the memories are cleared; the brain no
-/// longer ticks. A running mod behavior stops with its `stop` callback,
+/// stops (`Brain.stopAll`) and the memories are cleared, unless `cleared`
+/// says they were when its age crossed; the brain no longer ticks. A running mod behavior stops with its `stop` callback,
 /// as `Brain.stopAll` reaches every running behavior's (#824); the
 /// vanilla entries keep the port's own state reset.
-pub fn grown_up(m: &mut Mob, base: &mut EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld<'_>) {
+pub fn grown_up(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld<'_>,
+    cleared: bool,
+) {
     let Some(b) = m.extra.animal_brain.as_deref_mut() else {
         return;
     };
@@ -505,7 +520,9 @@ pub fn grown_up(m: &mut Mob, base: &mut EntityBase, synced: MobSyncedRef<'_>, w:
     let b = m.extra.animal_brain.as_deref_mut();
     let Some(b) = b else { return };
     b.list = list;
-    b.mem = Memories::default();
+    if !cleared {
+        b.mem = Memories::default();
+    }
     m.nav_stop();
 }
 

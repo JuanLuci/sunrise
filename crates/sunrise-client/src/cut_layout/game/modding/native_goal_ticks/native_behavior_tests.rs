@@ -986,6 +986,28 @@ fn a_behavior_joins_the_brain_a_camel_is_made_with() {
     });
 }
 
+/// A happy ghast is made with its brain at any age, so a behavior joins a grown one too. It waits
+/// there: only the brain of a ghastling ticks, as in vanilla.
+#[test]
+#[ignore = "daily"]
+fn a_behavior_joins_the_brain_of_a_grown_happy_ghast() {
+    let _test = TEST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    *ADDS.lock().unwrap() = vec![plan("minecraft:happy_ghast", |b| {
+        b.add(Activity::Idle, 5, 60, 60, &[], Probe::still_for(1))
+            .unwrap();
+    })];
+    install_game_mods();
+    with_game(|game| {
+        game.with_turn(|game, lp| {
+            mob_of(game, lp, "minecraft:happy_ghast", 8, [3.5, 70.0, 3.5]);
+            let ghast = lp.common.lv.bodies.mobs.get(key_of(lp, 8)).unwrap();
+            assert!(!ghast.is_baby());
+            let joined = mobs::animal_brain::entry_keys(ghast).unwrap();
+            assert_eq!(joined.iter().filter(|k| k.2).count(), 1);
+        });
+    });
+}
+
 #[test]
 #[ignore = "daily"]
 fn animal_behaviors_join_after_vanilla_of_their_priority() {
