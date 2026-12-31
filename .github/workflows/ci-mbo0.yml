@@ -1,0 +1,40 @@
+name: ci-mbo0
+on:
+  push:
+    branches: [ci-mbo0]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  SUNRISE_TELEMETRY_URL: "off"
+  RUST_MIN_STACK: "33554432"
+  SUNRISE_TEST_RESOURCES: /home/runner/res/26.3
+jobs:
+  diario:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '25' }
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
+          rustup toolchain install 1.99.1 --profile minimal
+      - id: prep
+        run: |
+          set -o pipefail
+          python3 .ci-mc.py $HOME/mc
+          cargo +1.99.1 build --release --locked -p sunrise-prepare
+          mkdir -p $HOME/res
+          target/release/sunrise-prepare --prepare --minecraft-dir $HOME/mc --root $PWD --server-jar $HOME/mc/server.jar --output $HOME/res/26.3 2>&1 | tail -40
+          ls $HOME/res/26.3 | wc -l
+      - if: ${{ !cancelled() && steps.prep.outcome == 'success' }}
+        run: |
+          P=$PWD; cd crates/sunrise-sim
+          cargo +1.99.1 test --locked --no-run -p sunrise-sim --lib > /dev/null 2>&1 || cargo +1.99.1 test --locked --no-run -p sunrise-sim --lib
+          E=$(find $P/target/debug/deps -name "sunrise_sim-*" -executable -type f | xargs ls -t | head -1); r=0
+          for f in mobs::ai::burn_and_rose_tests::a_mob_loaded_in_lava_burns_on_its_first_tick mobs::ai::noai_breather_air_tests::noai_breathers_keep_air_above_their_maximum mobs::ai::noai_breather_air_tests::noai_breathers_match_the_pinned_oracle mobs::ai::noai_ridden_tests::a_ridden_noai_donkey_travels_and_turns_with_its_rider mobs::ai::oxygen_bonus_tests::a_mob_losing_air_under_water_saves_oxygen_bonus mobs::cube::cube_spawn_size_tests::the_difficulty_bonus_makes_bigger_slimes_and_magma_cubes mobs::cube::own_base_tests::a_cube_keeps_the_bases_its_own_size_set mobs::dolphin::jump_turn_tests::the_jump_turn_matches_the_pinned_oracle mobs::finalize::load_tests::a_loaded_health_is_clamped_to_the_loaded_max_health mobs::fox::pounce_turn_tests::the_pounce_turn_matches_the_pinned_oracle mobs::leash::tests::happy_ghast_leash_dispatch_matches_vanilla mobs::piglin::brute_home_tests::a_brute_that_wanders_off_walks_back_home mobs::shulker::saved_bytes_tests::a_loaded_shulker_has_no_motion_and_keeps_its_yaw mobs::shulker::saved_bytes_tests::a_noai_shulker_in_flowing_water_keeps_zero_motion mobs::shulker::space_tests::shulker_space_parity_fixture mobs::sulfur_cube::tnt_rule_tests::a_loaded_fuse_is_kept_as_it_is_and_leaves_invulnerable_alone mobs::template_mob_tests::a_mod_type_on_the_drowned_swims_and_fights_in_water mobs::template_mob_tests::a_mod_type_on_the_skeleton_draws_and_shoots_an_arrow mobs::template_mob_tests::content_cube_types_keep_cube_behaviour_and_split_identity mobs::template_mob_tests::sunlight_ignition_follows_entity_type_tags mobs::villager_brain::farming_tests::farmer_plants_a_declared_items_block mobs::villager_brain::farming_tests::farming_uses_the_first_tagged_block_item_and_consumes_one_seed mobs::villager_brain::farming_tests::mod_crops_are_harvested_only_at_their_vanilla_templates_max_age; do echo "== sunrise-sim $f"; timeout 600 $E $f --exact --include-ignored --test-threads 3 > /tmp/o.txt 2>&1 || r=1; grep -aE "FAILED|panicked at|test result" -A6 /tmp/o.txt | cut -c1-500 | head -120; done; exit $r
