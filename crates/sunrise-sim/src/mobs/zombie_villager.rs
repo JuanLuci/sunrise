@@ -120,6 +120,9 @@ pub fn step(m: &mut Mob, cx: &mut Cx) {
     if c.time <= 0 {
         cx.events.push(MobEvent::CureZombieVillager {
             mob: cx.base.id.get(),
+            from: Box::new(m.clone()),
+            from_base: Box::new(*cx.base),
+            from_synced: Box::new(cx.synced.clone()),
         });
     }
 }
@@ -454,7 +457,7 @@ mod tests {
                 ticks += 1;
                 if events
                     .iter()
-                    .any(|e| matches!(e, MobEvent::CureZombieVillager { mob: 1 }))
+                    .any(|e| matches!(e, MobEvent::CureZombieVillager { mob: 1, .. }))
                 {
                     break;
                 }
