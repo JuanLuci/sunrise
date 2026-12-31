@@ -79,8 +79,18 @@ pub fn set_synced_pose_tick(m: &mut Mob, tick: i64) {
 pub fn tick_age(m: &mut Mob, base: &mut EntityBase, game_time: i64) {
     base.tick_count += 1;
     if is_camel(m.species()) {
+        // The pose keeps its game time over a stretch the camel did not tick.
+        let skipped = age_at(m, base, game_time) - i64::from(base.tick_count);
+        m.extra.egg_time = (i64::from(m.extra.egg_time) - skipped) as i32;
         note_tick(m, base, game_time);
     }
+}
+/// The mob age that matches `game_time`: one more than its own when the level's time went on and
+/// its turn is still to come, and more while its chunk does not tick.
+fn age_at(m: &Mob, base: &EntityBase, game_time: i64) -> i64 {
+    m.extra
+        .pose_epoch
+        .map_or(i64::from(base.tick_count), |epoch| game_time - epoch)
 }
 fn note_tick(m: &mut Mob, base: &EntityBase, game_time: i64) {
     m.extra.pose_epoch = Some(game_time - i64::from(base.tick_count));
@@ -307,13 +317,32 @@ pub fn stand_up(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
         m.extra.egg_time = base.tick_count as i32;
     }
 }
-fn stand_up_instantly_at(m: &mut Mob, tick_count: u32) {
+fn stand_up_instantly_at(m: &mut Mob, age: i64) {
     m.extra.camel_sitting = false;
-    m.extra.egg_time = (i64::from(tick_count) - STAND_UP - 1) as i32;
+    m.extra.egg_time = (age - STAND_UP - 1) as i32;
 }
 /// `standUpInstantly`.
 pub fn stand_up_instantly(m: &mut Mob, base: &EntityBase) {
-    stand_up_instantly_at(m, base.tick_count);
+    stand_up_instantly_at(m, i64::from(base.tick_count));
+}
+/// `Camel.actuallyHurt`: every hit that lands gets it up at once and posts the action, whatever armor or
+/// Resistance leaves of the damage, sitting or not. The box grows around its middle, so a camel in the
+/// air drops, and the pose changes at the level's time, whether its turn of this tick has come or not.
+pub fn stand_up_when_hurt(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    level: &crate::health::DamageLevel<'_>,
+) {
+    let (old_w, old_h, _) = m.dims();
+    stand_up_instantly_at(m, age_at(m, base, level.game_time()));
+    if let Some(reads) = level.reads() {
+        let boxes = |x, y, z| {
+            let state = level.block([x, y, z]);
+            reads.behaviours.collision_boxes(state, [x, y, z])
+        };
+        m.fudge_position_among(base, &boxes, None, old_w, old_h);
+    }
+    entity_action(base, &mut m.outbox);
 }
 /// `is_camel`: camels and camel husks (`CamelHusk extends Camel`).
 pub fn is_camel(s: super::Species) -> bool {
@@ -797,6 +826,62 @@ mod tests {
         assert_eq!(mm.temptation_cooldown_ticks.value(), Some(33));
         assert_eq!(mm.gaze_cooldown_ticks.value(), Some(170));
         assert_eq!(mm.is_panicking.value(), Some(true));
+    }
+
+    #[test]
+    fn a_hit_gets_a_sitting_camel_up_at_once() {
+        for absorbed in [0.0, 20.0] {
+            let mut m = camel();
+            register(&mut m);
+            m.base.tick_count = 100;
+            m.synced.set_health(32.0);
+            m.absorption = absorbed;
+            sit_down(&mut m.mob, &m.base, &mut Vec::new());
+            m.outbox.clear();
+            let mut level = crate::health::TestLevel::new(0);
+            let hit = super::super::Damage::player([0.0, 0.0, 0.0]);
+            assert!(m.damage(&mut level.level(), 1.0, hit));
+            assert!(!refuse_to_move(&m, &m.base), "up, with no time to rise");
+            assert!(
+                m.outbox.iter().any(|e| matches!(
+                    e,
+                    MobEvent::GameEvent {
+                        event: "minecraft:entity_action",
+                        ..
+                    }
+                )),
+                "and the action is posted"
+            );
+        }
+    }
+
+    #[test]
+    fn a_hit_before_its_turn_gets_the_camel_up_at_the_levels_time() {
+        let mut m = camel();
+        register(&mut m);
+        m.base.tick_count = 100;
+        // Its last turn was at game time -1; the hit lands at game time 0.
+        note_tick(&mut m.mob, &m.base, -1);
+        m.synced.set_health(32.0);
+        sit_down(&mut m.mob, &m.base, &mut Vec::new());
+        let mut level = crate::health::TestLevel::new(0);
+        let hit = super::super::Damage::player([0.0, 0.0, 0.0]);
+        assert!(m.damage(&mut level.level(), 1.0, hit));
+        tick_age(&mut m.mob, &mut m.base, 0);
+        assert_eq!(pose_time(&m, &m.base), STAND_UP + 1);
+    }
+
+    #[test]
+    fn a_camel_that_does_not_tick_keeps_the_time_of_its_pose() {
+        let mut m = camel();
+        register(&mut m);
+        m.base.tick_count = 100;
+        note_tick(&mut m.mob, &m.base, 1000);
+        sit_down(&mut m.mob, &m.base, &mut Vec::new());
+        assert_eq!(synced_pose_tick(&m, &m.base, 1000), -1000);
+        tick_age(&mut m.mob, &mut m.base, 1500);
+        assert_eq!(synced_pose_tick(&m, &m.base, 1500), -1000);
+        assert_eq!(pose_time(&m, &m.base), 500);
     }
 
     #[test]
