@@ -67,6 +67,31 @@ def program():
         cmd('/fill 1 196 1 4 203 4 air', name + ': remove')
         cmd('/fill 7 209 7 9 212 9 air', name + ': remove at the exit')
         tick()
+    # The fire it lights is the one its place calls for, where it stands and at the exit of a gateway.
+    planks = tuple(f'{x} {y} {z}' for x, y, z in ((1, 0, 0), (0, 1, 0), (0, 0, -1)))
+    for what, below, beside in (('soul sand', 'soul_sand', ()), ('soul soil', 'soul_soil', ()), ('stone', 'stone', ()),
+                                ('planks', 'oak_planks', ()), ('nothing by planks', 'air', planks),
+                                ('stone by planks', 'stone', planks), ('soul sand by planks', 'soul_sand', planks),
+                                ('a slab by planks', 'oak_slab', planks[:1])):
+        for through in (False, True):
+            x, y, z = (8, 210, 8) if through else (2, 200, 2)
+            name = f'crystal over {what}' + (' at the exit' if through else '')
+            cmd(f'/setblock {x} {y - 1} {z} {below}', name + ': below')
+            for side in beside:
+                dx, dy, dz = map(int, side.split())
+                cmd(f'/setblock {x + dx} {y + dy} {z + dz} oak_planks', name + ': beside', 1)
+            if through:
+                cmd('/setblock 2 200 2 ' + GATEWAY, name + ': portal', 1)
+            cmd('/summon end_crystal 2.5 200.2 2.5', name + ': summon', 1)
+            tick()
+            sides = (f'fire[{side}=true]' for side in ('north', 'east', 'south', 'west', 'up'))
+            for fire in ('fire', 'soul_fire', *sides):
+                cmd(f'/execute if block {x} {y} {z} {fire}', f'{name}: {fire}')
+            cmd('/tp @e[type=end_crystal] 0 -300 0', name + ': below the world')
+            cmd('/kill @e[type=end_crystal]', name + ': kill')
+            cmd('/fill 1 196 1 4 203 4 air', name + ': remove')
+            cmd('/fill 7 209 7 9 212 9 air', name + ': remove at the exit')
+            tick()
     # The fight's own dragon, once it has come. No dragon drops experience: the orbs' sizes are random.
     cmd('/gamerule mob_drops false', 'no drops')
     ops.append({'op': 'tick', 'n': 40})
