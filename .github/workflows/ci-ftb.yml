@@ -1,0 +1,47 @@
+name: ci-ftb
+on:
+  push:
+    branches: [ci-ftb]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: "0"
+  SUNRISE_TELEMETRY_URL: "off"
+  PYTHONUTF8: "1"
+jobs:
+  joga:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '25' }
+      - run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev mesa-vulkan-drivers xvfb libx11-6 libxcursor1 libxi6 libxrandr2 libxkbcommon-x11-0
+          rustup toolchain install 1.99.1 --profile minimal
+      - run: |
+          cargo +1.99.1 build --locked --profile fast -p sunrise-prepare
+          cargo +1.99.1 build --locked --profile fast -p sunrise-game --bin sunrise-client --no-default-features --features audio
+      - run: |
+          set -o pipefail
+          python3 .ci-mc.py $HOME/mc
+          python3 tools/lab.py prepare --minecraft-dir $HOME/mc --server-jar $HOME/mc/server.jar 2>&1 | tail -5
+          mkdir -p .local/sunrise-client
+          target/fast/sunrise-prepare --prepare --minecraft-dir $HOME/mc --root $PWD --server-jar $HOME/mc/server.jar --output $PWD/.local/sunrise-client/26.3 2>&1 | tail -20
+      - run: |
+          export RUSTUP_TOOLCHAIN=1.99.1
+          cargo test --locked -p sunrise-gameplay --lib --no-run 2>&1 | tail -3
+          mkdir -p out; r=0
+          export CARGO_BUILD_JOBS=4
+          for h in "test_dragon_contacts_parity" "test_dragon_spawn_parity" "test_mob_turn_parity" "test_projectile_targets_parity --filter witness_wind_charge_end_crystal_121"; do
+            set -- $h; t=$1; shift
+            echo "== $t"
+            timeout 5000 python3 tools/$t.py "$@" > out/$t.txt 2>&1 && echo PASSOU || { r=1; echo FALHOU; tail -25 out/$t.txt | cut -c1-600; }
+          done
+          cp .local/*parity/*.log out/ 2>/dev/null || true
+          exit $r
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: joga-ftb, path: out, retention-days: 5 }
