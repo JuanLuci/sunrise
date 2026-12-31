@@ -1184,7 +1184,7 @@ impl ServerGame<'_> {
                     }
                     for (_, rider, player) in g.seated_passengers(lp, mob) {
                         if !player {
-                            g.dismount_mob(lp, rider);
+                            let _ = rider;
                         }
                     }
                 });
