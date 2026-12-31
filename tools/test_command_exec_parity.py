@@ -33,7 +33,7 @@ from tools import lab, oracle_harness, test_rust_parity as base
 from tools.integration_env import run_game
 from tools import command_exec_corpus as corpus_module, seed_agent
 
-SEED = 1
+SEED = 2
 
 # Ops whose producers write a record unconditionally (no `record` gate).
 ALWAYS_RECORDED_OPS = frozenset({
