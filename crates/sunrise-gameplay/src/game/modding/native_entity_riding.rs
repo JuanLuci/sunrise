@@ -1052,7 +1052,7 @@ pub mod tests {
     };
     use sunrise_level::chunk::Chunk;
     use sunrise_sim::{
-        mobs::Mob,
+        mobs::{Mob, MobEvent},
         store::{
             base::{DEFAULT_MAX_AIR, EntityBase},
             cold::ColdBase,
@@ -1557,6 +1557,35 @@ pub mod tests {
                         game.dismount_mob(lp, rider);
                     }
                 }
+            })
+        });
+    }
+
+    /// `RunAroundLikeCrazyGoal.tick` ejects before the horse moves: the mob on its back is set down beside where the horse stood, and the horse keeps the tick's move.
+    #[test]
+    #[ignore = "daily"]
+    fn a_horse_throws_a_mob_off_beside_where_it_stood() {
+        super::super::native_entity_refs::tests::with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                let (stood, moved) = (Vec3::new(4.0, 0.0, 0.0), Vec3::new(20.0, 0.0, 0.0));
+                add_mob(game, lp, 70, "minecraft:horse", moved);
+                add_mob(game, lp, 71, "minecraft:pig", moved);
+                assert!(game.start_riding_target(lp, Target::Mob(71), Target::Mob(70), true));
+                let buck = MobEvent::Buck {
+                    mob: 70,
+                    from: stood,
+                    yaw: 90.0,
+                };
+                game.handle_mob_events(lp, vec![buck]).unwrap();
+                assert_eq!(vehicle_wire(game, lp, 71), None);
+                let at = |lp: &crate::game::server_side::ServerTurn, id| {
+                    let key = game.mob_key_by_id(lp, id).unwrap();
+                    let base = lp.common.lv.store.base(key).unwrap();
+                    (base.position(), base.yaw)
+                };
+                assert_eq!(at(lp, 70), (moved, 0.0));
+                let pig = at(lp, 71).0;
+                assert!(pig.distance_squared(stood) < 9.0, "set down at {pig:?}");
             })
         });
     }
