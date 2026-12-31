@@ -133,6 +133,8 @@ pub struct Ai {
     pub owner_hurt_by_timestamp: i64,
     /// Sensing: line-of-sight results cached for one tick.
     pub seen_cache: Vec<(Who, bool)>,
+    /// The mob looks at a player past its rider: until the look ends, the tick must hold that player too.
+    pub looks_past_rider: bool,
     /// Swing animation progress (attackAnim) and ticks.
     pub swing_time: i32,
     pub swinging: bool,
@@ -666,7 +668,11 @@ fn generic(m: &mut Mob) {
             g.add(3, Tempt::new(1.25, m.kind.food.clone(), false));
             g.add(4, FollowParent::new(1.25));
             g.add(5, Stroll::avoiding_water(1.0));
-            g.add(6, LookAtPlayer::new(6.0));
+            g.add(
+                6,
+                LookAtPlayer::new(6.0)
+                    .in_place_of(super::goals::LookRule::SetEntityLookTargetSometimes),
+            );
             g.add(7, RandomLookAround::default());
             return;
         }
