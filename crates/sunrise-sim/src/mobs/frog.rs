@@ -134,7 +134,10 @@ pub fn register(m: &mut Mob) {
         5,
         Unless(laying_trip, Stroll::avoiding_water(1.0).interval(1)),
     );
-    g.add(6, LookAtPlayer::new(6.0));
+    g.add(
+        6,
+        LookAtPlayer::new(6.0).in_place_of(super::goals::LookRule::SetEntityLookTargetSometimes),
+    );
     g.add(7, RandomLookAround::default());
 }
 

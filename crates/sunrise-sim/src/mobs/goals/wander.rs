@@ -374,6 +374,16 @@ impl Goal for Stroll {
         m.nav_stop();
     }
 }
+/// Which riders of the mob a look at players leaves out, by what vanilla's mob looks with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LookRule {
+    /// A goal: whoever rides the mob, through any number of vehicles (`EntitySelector.notRiding`).
+    Goal,
+    /// A brain's `SetEntityLookTarget`: only the mob's own passengers.
+    SetEntityLookTarget,
+    /// A brain's `SetEntityLookTargetSometimes`: nobody.
+    SetEntityLookTargetSometimes,
+}
 /// LookAtPlayerGoal (player targets only).
 #[derive(Clone, Debug)]
 pub struct LookAtPlayer {
@@ -386,6 +396,7 @@ pub struct LookAtPlayer {
     pub only: Option<Species>,
     /// InteractGoal: LOOK and MOVE.
     pub interact: bool,
+    pub rule: LookRule,
     look_at: Option<Who>,
     look_time: i32,
 }
@@ -398,6 +409,7 @@ impl LookAtPlayer {
             mobs: false,
             only: None,
             interact: false,
+            rule: LookRule::Goal,
             look_at: None,
             look_time: 0,
         }
@@ -427,18 +439,29 @@ impl LookAtPlayer {
         self.probability = p;
         self
     }
+    /// The goal stands in for this behaviour of a brain.
+    pub fn in_place_of(mut self, rule: LookRule) -> Self {
+        self.rule = rule;
+        self
+    }
     /// The goal's look target, alive, with its position and eye height.
     fn look_target(&self, w: &MobWorld) -> Option<(Vec3, f64)> {
-        match self.look_at? {
-            Who::Player => w
-                .selected_player()
-                .filter(|p| p.alive)
-                .map(|p| (p.position, p.eye[1])),
-            Who::Mob(id) => w
-                .seen(id)
-                .filter(|s| s.alive)
-                .map(|s| (s.position, s.eye_y)),
-        }
+        look_target(w, self.look_at?)
+    }
+}
+/// Where `who` stands and the height of their eyes, while they live. `Who::Mob` may name a player the tick does not see.
+pub(super) fn look_target(w: &MobWorld, who: Who) -> Option<(Vec3, f64)> {
+    let player = match who {
+        Who::Player => w.selected_player(),
+        Who::Mob(id) => w.player_selection.and_then(|s| s.get(id)).map(|p| &p.view),
+    };
+    match (player, who) {
+        (Some(p), _) => p.alive.then_some((p.position, p.eye[1])),
+        (None, Who::Mob(id)) => w
+            .seen(id)
+            .filter(|s| s.alive)
+            .map(|s| (s.position, s.eye_y)),
+        (None, Who::Player) => None,
     }
 }
 impl Goal for LookAtPlayer {
@@ -463,10 +486,7 @@ impl Goal for LookAtPlayer {
         self.look_at = None;
         let range = f64::from(self.range);
         if !self.mobs {
-            // level.getNearestPlayer(forNonCombat().range(lookDistance)).
-            if m.can_see_player(cx.base, cx.w, range) {
-                self.look_at = Some(Who::Player);
-            }
+            self.look_at = m.player_to_look_at(cx.base, cx.w, range, self.rule);
             return self.look_at.is_some();
         }
         // level.getNearestEntity(mobs in the box inflated by (range, 3, range)).
@@ -504,10 +524,12 @@ impl Goal for LookAtPlayer {
     #[inline]
     fn start(&mut self, m: &mut Mob, _: &mut Cx) {
         self.look_time = reduced(40 + m.random.next_int_bound(40).unwrap_or(0));
+        m.ai.looks_past_rider = !self.mobs && matches!(self.look_at, Some(Who::Mob(_)));
     }
     #[inline]
-    fn stop(&mut self, _: &mut Mob, _: &mut Cx) {
+    fn stop(&mut self, m: &mut Mob, _: &mut Cx) {
         self.look_at = None;
+        m.ai.looks_past_rider = false;
     }
     #[inline]
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
