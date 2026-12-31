@@ -86,6 +86,11 @@ impl PlayerSelection {
         self.selected.set(index_of(selected));
     }
 
+    /// Every real player in this tick's level.
+    pub fn iter(&self) -> impl Iterator<Item = &TickPlayer> {
+        self.players.iter()
+    }
+
     /// Find a real player in this tick's level by entity ID.
     pub fn get(&self, id: u32) -> Option<&TickPlayer> {
         self.players.iter().find(|player| player.entity_id == id)
