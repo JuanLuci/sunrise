@@ -71,6 +71,7 @@ sunrise-sim mobs::creaking::tests::activation_target_hook_cancels_and_redirects_
 sunrise-sim mobs::doors::tests::a_hard_zombie_breaks_a_wooden_door_unless_a_mod_denies_it lib daily resources
 sunrise-sim mobs::effect_refusal_tests::glow_squid_damage_result_keeps_parent_health_side_effect lib daily resources
 sunrise-sim mobs::effect_refusal_tests::squid_damage_result_keeps_parent_health_side_effect lib daily resources
+sunrise-sim mobs::equine::tests::an_untamed_horse_rolls_every_second_tick_for_its_rider lib daily resources
 sunrise-sim mobs::equine::tests::tame_listener_defers_the_successful_tame lib daily resources
 sunrise-sim mobs::equine::tests::temper_preservation_reaches_the_existing_taming_consumer lib daily resources
 sunrise-sim mobs::fox::pickup_tests::carry_crouch_advances_only_after_living_step lib daily resources

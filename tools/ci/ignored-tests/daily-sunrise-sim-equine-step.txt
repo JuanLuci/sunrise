@@ -1,4 +1,5 @@
 sunrise-sim mobs::equine::follow_mommy_tests::a_llama_foal_in_a_caravan_does_not_follow_its_mother lib daily resources
 sunrise-sim mobs::equine_step_tests::a_horse_gallops_with_a_mob_on_its_back_too lib daily resources
+sunrise-sim mobs::equine_step_tests::a_mount_that_threw_its_rider_is_free_for_the_rest_of_the_tick lib daily resources
 sunrise-sim mobs::equine_step_tests::every_mount_heals_and_only_llamas_never_graze lib daily resources
 sunrise-sim mobs::equine_step_tests::every_mount_stands_still_while_it_eats lib daily resources

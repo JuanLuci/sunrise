@@ -2497,6 +2497,11 @@ pub fn finish_tick(
     }
     // Mob.tick, after LivingEntity.tick.
     if start.is_none() && base.tick_count.is_multiple_of(5) {
+        let empty = super::equine::threw_riders(base.id.get(), events).then(|| MobWorld {
+            rides: &super::EmptyRides,
+            ..w.clone()
+        });
+        let w = empty.as_ref().unwrap_or(w);
         super::riders::update_control_flags(m, base, synced.read(), w);
     }
     // The species' own tick after the living tick, with or without AI.
