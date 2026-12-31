@@ -1361,7 +1361,7 @@ pub fn main() -> sunrise_client::Result<()> {
                 .types
                 .get(&spec.kind)
                 .ok_or_else(|| format!("unknown mob {}", spec.kind))?;
-            let (mut m, base, mut synced) = spawn(
+            let (mut m, mut base, mut synced) = spawn(
                 Arc::new(kind.clone()),
                 100_000 + i as u32,
                 Vec3::new(spec.pos[0], spec.pos[1], spec.pos[2]),
@@ -1398,6 +1398,7 @@ pub fn main() -> sunrise_client::Result<()> {
                         &mut Vec::new(),
                     ),
                     "inlove" => m.extra.in_love = 600,
+                    x if x.starts_with("fire=") => base.fire_ticks = x[5..].parse().unwrap(),
                     "nectar" => sunrise_client::mobs::bee::set_has_nectar(&mut m, true),
                     "tame" => m.extra.tame = true,
                     "owned" => {
@@ -1406,6 +1407,14 @@ pub fn main() -> sunrise_client::Result<()> {
                     }
                     x if x.starts_with("age=") => m.extra.age = x[4..].parse().unwrap(),
                     x if x.starts_with("strength=") => m.extra.variant2 = x[9..].parse().unwrap(),
+                    // A camel standing (pose) or sitting (posesit) for N ticks.
+                    x if x.starts_with("pose=") => {
+                        m.extra.egg_time = -x[5..].parse::<i32>().unwrap()
+                    }
+                    x if x.starts_with("posesit=") => {
+                        m.extra.egg_time = -x[8..].parse::<i32>().unwrap();
+                        m.extra.camel_sitting = true;
+                    }
                     x if x.starts_with("hand=") => {
                         let (id, count) = x[5..].split_once('*').unwrap();
                         let stack =
