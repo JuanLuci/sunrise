@@ -168,6 +168,32 @@ impl Behaviours {
     }
 }
 
+impl super::Behaviours {
+    /// The block's collision boxes in the world, for a reader with no block entities at hand: a
+    /// shulker box counts as closed and a moving piston as nothing.
+    pub fn collision_boxes(
+        &self,
+        state: BlockStateId,
+        pos: [i32; 3],
+    ) -> Vec<sunrise_core::geometry::Aabb> {
+        let positioned;
+        let shape = match (self.collision_shape(state), self.dynamic.get(&state)) {
+            (Some(shape), _) => shape,
+            (None, Some(support)) => match support.collision_shape(&mut NoBlockEntities, pos) {
+                Ok(shape) => {
+                    positioned = shape;
+                    &positioned
+                }
+                Err(_) => return Vec::new(),
+            },
+            (None, None) => return Vec::new(),
+        };
+        let [x, y, z] = pos.map(f64::from);
+        let offset = sunrise_core::geometry::Vec3::new(x, y, z);
+        shape.boxes().iter().map(|b| b.move_by(offset)).collect()
+    }
+}
+
 /// Block-entity lookups for dynamic shapes: Sunrise's level keeps no shulker
 /// box animation state, so boxes read as closed (a full cube).
 struct NoBlockEntities;
