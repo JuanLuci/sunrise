@@ -1452,7 +1452,6 @@ impl crate::game::ServerGame<'_> {
             &mut new.synced,
             params,
         );
-        self.transfer_conversion_identity(lp, from_id, id, new.base.uuid);
         if matches!(from.species(), Species::Zombie | Species::Husk) {
             let at = from_base.position().components();
             let special = self.common.local_difficulty(&lp.common, at).special();
@@ -1464,6 +1463,7 @@ impl crate::game::ServerGame<'_> {
             );
         }
         let mut nauseous = false;
+        let mut dropped = Vec::new();
         match (from.species(), kind) {
             (Species::Tadpole, "minecraft:frog") | (Species::Villager, "minecraft:witch") => {
                 if !self.finalize_with(lp, &mut new, SpawnReason::Conversion, None) {
@@ -1480,6 +1480,14 @@ impl crate::game::ServerGame<'_> {
             | (Species::Piglin | Species::PiglinBrute, "minecraft:zombified_piglin") => {
                 nauseous = true;
             }
+            (Species::ZombieVillager, "minecraft:villager") => {
+                dropped = crate::game::server_side::zombie_villagers::hand_over(&from, &mut new.mob);
+                if !self.finalize_with(lp, &mut new, SpawnReason::Conversion, None) {
+                    self.forget_entity(lp, id);
+                    return None;
+                }
+                nauseous = true;
+            }
             _ => {}
         }
         after(self, lp, &mut new.mob);
@@ -1491,7 +1499,9 @@ impl crate::game::ServerGame<'_> {
             rides,
             mut created,
         } = new;
+        let uuid = base.uuid;
         let key = self.admit_new_mob_with_synced(lp, base, cold, mob, &synced);
+        self.transfer_conversion_identity(lp, from_id, id, uuid);
         self.seat_pending_rides(lp, &rides);
         self.copy_conversion_attachments(lp, from_id, id, kind);
         if !self.announce_fresh_join(lp, key, id) {
@@ -1517,6 +1527,9 @@ impl crate::game::ServerGame<'_> {
         created.insert(0, key);
         self.lan_add_joined_batch(lp, &created);
         self.discard_converted_mob(lp, from_key);
+        for stack in dropped {
+            self.spawn_item_own(lp, stack, from_base.position().components(), 10);
+        }
         Some(id)
     }
     /// A server-built mob not yet admitted: wire id `id` and `uuid`, at `at` facing `mob.previous_yaw`.
