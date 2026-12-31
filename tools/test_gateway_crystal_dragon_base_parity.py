@@ -89,6 +89,22 @@ def program():
             cmd('/kill @e[type=ender_dragon]', name + ': kill')
             ops.append({'op': 'tick', 'n': 205})
             cmd('/execute if entity @e[type=ender_dragon]', name + ': gone')
+    # The highest its eyes are in water: a source's surface is at 8/9 of the block, or at the top under a sturdy block.
+    cmd('/fill -30 205 -30 -28 208 -28 air', 'no water at its eyes')
+    for what, y, over in (('in the top of a source under stone', 200.15, 'stone'), ('in the top of a source under air', 200.15, 'air'),
+                          ('at the bottom of stone over a source', 200.19999980926514, 'stone'),
+                          ('at a source\'s surface', 200.08888870477676, 'air'), ('over a source\'s surface', 200.0889, 'air')):
+        name = 'dragon with its eyes ' + what
+        cmd('/fill -30 206 -30 -28 206 -28 water', name + ': water')
+        cmd(f'/fill -30 207 -30 -28 207 -28 {over}', name + ': over it')
+        cmd(f'/summon ender_dragon -28.5 {y} -28.5 {{NoAI:1b,Air:100s}}', name, 1)
+        for n in range(1, 9):
+            ops.append({'op': 'tick', 'n': 1})
+            cmd('/data get entity @e[type=ender_dragon,limit=1] Air', f'{name}: Air at {n}')
+        cmd('/kill @e[type=ender_dragon]', name + ': kill')
+        ops.append({'op': 'tick', 'n': 205})
+        cmd('/execute if entity @e[type=ender_dragon]', name + ': gone')
+        cmd('/fill -30 206 -30 -28 207 -28 air', name + ': remove')
     return ops
 
 
