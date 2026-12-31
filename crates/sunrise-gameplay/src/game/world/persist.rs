@@ -2378,15 +2378,6 @@ impl crate::game::ServerGame<'_> {
             .get(&anon_key(kind, p))
             .map(|(_, raw)| raw)
     }
-    /// `Entity.applyEffectsFromBlocks` on a fire-immune entity that is not
-    /// burning (`EndCrystal.tick`): the loaded `Fire` is reset to
-    /// `-getFireImmuneTicks()`, which is 0.
-    pub fn clear_crystal_fire(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        for (_, crystal) in lp.common.lv.bodies.crystals.iter_mut() {
-            crystal.fire = 0;
-        }
-    }
-
     pub fn crystal_nbt(
         &self,
         lp: &crate::game::server_side::ServerTurn,
