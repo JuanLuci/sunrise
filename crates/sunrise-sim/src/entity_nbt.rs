@@ -339,47 +339,6 @@ fn saves_age(s: crate::mobs::Species) -> bool {
     s == Species::Tadpole || (ageable(s) && can_be_a_baby(s))
 }
 /// `LivingEntity` + `Mob` (+ `AgeableMob`, creeper and skeleton specifics).
-/// The mobs whose class extends vanilla's `Animal` (and so save `InLove`):
-/// not allays, villagers, golems, dolphins or fish.
-fn is_animal(id: &str) -> bool {
-    matches!(
-        id.strip_prefix("minecraft:").unwrap_or(id),
-        "pig"
-            | "cow"
-            | "mooshroom"
-            | "sheep"
-            | "chicken"
-            | "rabbit"
-            | "horse"
-            | "donkey"
-            | "mule"
-            | "zombie_horse"
-            | "skeleton_horse"
-            | "llama"
-            | "trader_llama"
-            | "goat"
-            | "panda"
-            | "polar_bear"
-            | "fox"
-            | "wolf"
-            | "cat"
-            | "ocelot"
-            | "parrot"
-            | "bee"
-            | "turtle"
-            | "armadillo"
-            | "frog"
-            | "axolotl"
-            | "hoglin"
-            | "strider"
-            | "camel"
-            | "camel_husk"
-            | "sniffer"
-            | "happy_ghast"
-            | "nautilus"
-            | "zombie_nautilus"
-    )
-}
 use crate::mobs::persistent_anger;
 /// The single player's UUID (`offline_uuid("Player")`): the entity the
 /// neutral mobs are angry at.

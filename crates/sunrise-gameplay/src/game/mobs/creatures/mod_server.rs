@@ -4863,7 +4863,7 @@ impl crate::game::ServerGame<'_> {
             }
             // HappyGhast.canFallInLove: never, so only a ghastling takes food.
             _ if is_food
-                && m.kind.flags.animal
+                && sunrise_sim::mobs::species::is_animal(species)
                 && species != Species::Parrot
                 && (species != Species::HappyGhast || m.is_baby()) =>
             {
@@ -4882,6 +4882,10 @@ impl crate::game::ServerGame<'_> {
                         base_dirty = true;
                         consume = true;
                         eat = sound;
+                        // Hoglin.mobInteract: one that took its food stays.
+                        if species == Species::Hoglin {
+                            m.persistent = true;
+                        }
                         // Axolotl.usePlayerItem: a tropical fish bucket is
                         // emptied into a water bucket in its place.
                         if species == Species::Axolotl && &*item == "minecraft:tropical_fish_bucket"

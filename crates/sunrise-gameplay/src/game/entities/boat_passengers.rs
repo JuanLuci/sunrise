@@ -11,8 +11,8 @@ use sunrise_gameplay_common::game::{
 use sunrise_sim::{
     lan::player_record::PlayerBody,
     mobs::{
-        BoxReach, Mob, MobRides, MobSyncedRef, Species, Who, drops::is_animal, mob_synced_ref,
-        seen_grid::SeenGrid,
+        BoxReach, Mob, MobRides, MobSyncedRef, Species, Who, mob_synced_ref, seen_grid::SeenGrid,
+        species::is_animal,
     },
     pose::Dimensions,
     store::{

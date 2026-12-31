@@ -1596,7 +1596,7 @@ pub fn dismount_location(
     if equine::is_equine(mount.species) {
         return horse_dismount_location(mount, rider, world);
     }
-    if sunrise_sim::mobs::drops::is_animal(mount.species) {
+    if sunrise_sim::mobs::species::is_animal(mount.species) {
         return animal_dismount_location(mount, rider, world);
     }
     // Entity.getDismountLocationForPassenger: on top of the vehicle's box.

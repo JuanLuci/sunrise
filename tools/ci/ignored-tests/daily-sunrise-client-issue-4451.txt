@@ -371,6 +371,7 @@ sunrise-client cut_layout::game::creatures::borrowed_tick::off_level_tests::borr
 sunrise-client cut_layout::game::creatures::borrowed_tick::off_level_tests::resident_descendant_does_not_tick_until_detached lib daily resources
 sunrise-client cut_layout::game::creatures::breeding_heart_tests::a_bred_turtle_posts_no_heart_burst_but_a_bred_frog_does lib daily resources
 sunrise-client cut_layout::game::creatures::breeding_orb_tests::breeding_drops_one_orb_of_the_whole_roll lib daily resources
+sunrise-client cut_layout::game::creatures::breeding_tests::a_hoglin_takes_crimson_fungus_like_any_animal_its_food lib daily resources
 sunrise-client cut_layout::game::server_side::creatures_server::breeding_tests::breeding_announces_the_orb_before_the_lower_id_child lib daily resources
 sunrise-client cut_layout::game::creatures::breeding_tests::camel_breeding_leaves_the_parent_stream_unchanged lib daily resources
 sunrise-client cut_layout::game::creatures::breeding_tests::equine_breeding_inheritance_precedes_same_tick_healing_and_grazing lib daily resources
