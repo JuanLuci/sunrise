@@ -1075,6 +1075,13 @@ impl crate::game::ServerGame<'_> {
             .raw(object)
             .cloned()
             .unwrap_or_else(|| Tag::Compound(Default::default()));
+        // The tags live in the mob's row: `/tag` and a conversion change them there, not in the compound it was loaded from.
+        if let Tag::Compound(raw) = &mut retained
+            && let Some(cold) = lp.common.lv.store.cold(object)
+        {
+            raw.remove(&"Tags".into());
+            sunrise_sim::store::codec::write_tags(cold, raw);
+        }
         self.put_last_hurt_by_mob(
             lp,
             self.mob_at(lp, object),

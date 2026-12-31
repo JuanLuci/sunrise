@@ -75,7 +75,7 @@ pub fn pig_thunder_hit(from: &mut Mob, to: &mut Mob) {
 
 /// The state [`single`] reads that the rest of a mob's tick changes after a conversion it made
 /// inside its AI step (`Mob.convertTo` runs then, before `travel`): `source` takes its
-/// position, rotation and motion from `at`, the mob as it was when it converted.
+/// position, rotation, motion, effects and hurt times from `at`, the mob as it was when it converted.
 pub fn motion_at(
     source: &mut Mob,
     source_base: &mut EntityBase,
@@ -96,6 +96,13 @@ pub fn motion_at(
         BaseFlags::ON_GROUND,
         at_base.flags.contains(BaseFlags::ON_GROUND),
     );
+    source.hurt_time = at.hurt_time;
+    source.hurt_animation_time = at.hurt_animation_time;
+    source.invulnerable_time = at.invulnerable_time;
+    source.extra.effects = at.extra.effects.clone();
+    source.extra.hidden_effects = at.extra.hidden_effects.clone();
+    source.extra.effect_chains = at.extra.effect_chains.clone();
+    source.extra.ambient_effects = at.extra.ambient_effects.clone();
 }
 
 /// `ConversionType.SINGLE.convert` and `ConversionType.convertCommon`: `to`
@@ -124,7 +131,7 @@ pub fn single(
     to.extra.passenger = from.extra.passenger;
     if params.keep_equipment {
         // Every slot, copyAndClear, and setDropChance from the old mob.
-        for slot in sunrise_items::equipment::MAINHAND..=sunrise_items::equipment::BODY {
+        for slot in sunrise_items::equipment::MAINHAND..=sunrise_items::equipment::SADDLE {
             to.extra
                 .set_slot_stack(slot, from.extra.slot_stack(slot).cloned());
         }

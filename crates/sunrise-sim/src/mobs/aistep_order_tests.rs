@@ -257,3 +257,36 @@ fn a_zombie_out_of_powder_snow_since_last_tick_does_not_burn_yet() {
         "vanilla data is missing"
     );
 }
+
+/// `Skeleton.tick` counts its conversion before `super.tick()`: by the snow its last move found, and with the effects that tick has not yet shortened.
+#[test]
+#[ignore = "daily"]
+fn a_skeleton_turns_into_a_stray_before_its_own_tick() {
+    with_prepared_built_test_world(
+        &[],
+        build("minecraft:stone", "minecraft:powder_snow"),
+        |w, types| {
+            let turned = |was_in_snow: bool| {
+                let kind = Arc::new(types.types["minecraft:skeleton"].clone());
+                let mut m = TestMob::new(5, kind, START, 0.0);
+                register(&mut m.mob);
+                m.in_powder_snow = was_in_snow;
+                m.extra.counter2 = 1;
+                let speed = crate::mobs::StoredEffect::new("minecraft:speed", 100, 0);
+                m.extra.effects.push(speed);
+                let old_pos = m.server_old().pos;
+                let mut events = Vec::new();
+                let mut level = crate::health::TestLevel::new(0);
+                tick(&mut m.turn(), old_pos, w, &mut level.level(), &mut events);
+                events.into_iter().find_map(|event| match event {
+                    MobEvent::Convert { kind, from, .. } => {
+                        Some((kind, from.extra.effects[0].duration))
+                    }
+                    _ => None,
+                })
+            };
+            assert_eq!(turned(true), Some(("minecraft:stray", 100)));
+            assert_eq!(turned(false), None, "the time is forgotten");
+        },
+    );
+}
