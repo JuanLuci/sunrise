@@ -1,4 +1,0 @@
-id = "refused_manifest_duplicate_namespace"
-name = "Refused manifest duplicate namespace"
-version = "1.2.3"
-namespaces = ["workshop", "workshop"]

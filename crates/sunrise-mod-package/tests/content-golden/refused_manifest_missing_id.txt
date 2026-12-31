@@ -1,5 +1,0 @@
-manifest:
-refused: sunrise-mod.toml: the field id is missing; add id = "my_mod"
-
-icon:
-unavailable

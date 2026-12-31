@@ -1,5 +1,0 @@
-id = "refused_manifest_bad_rule_version"
-name = "Refused manifest bad rule version"
-version = "1.2.3"
-[incompatible]
-other = "not a requirement"

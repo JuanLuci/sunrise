@@ -1,5 +1,0 @@
-manifest:
-refused: sunrise-mod.toml: unknown variant `during`, expected one of `after`, `before`, `none` (line 5, column 34)
-
-icon:
-unavailable
