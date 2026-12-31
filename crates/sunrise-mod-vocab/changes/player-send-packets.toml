@@ -1,7 +1,0 @@
-ids = [
-    "type:PresentationSend",
-    "type:SendPresentationError",
-    "handle:PlayerRef::send_presentation",
-]
-why = "Adds PlayerRef::send_presentation: send one player a bounded typed list of presentation-only clientbound play packets, optionally bundled. The whole list is checked and budgeted before encoding, and enqueue is atomic for root-commit publication."
-migrate = "Nothing to migrate. Use the typed PresentationSend variants; payloads use the payload API."

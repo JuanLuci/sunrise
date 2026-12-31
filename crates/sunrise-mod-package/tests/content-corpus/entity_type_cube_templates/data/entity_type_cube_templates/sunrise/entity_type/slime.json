@@ -1,6 +1,0 @@
-{
-  "template": "minecraft:slime",
-  "attributes": {
-    "minecraft:max_health": 16.0
-  }
-}

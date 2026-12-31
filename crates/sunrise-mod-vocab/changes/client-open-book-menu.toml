@@ -1,3 +1,0 @@
-ids = ["handle:ClientOpenBookMenu::new", "method:ClientSession::client_open_book_menu", "type:ClientOpenBookMenu"]
-why = "Adds a client read of an open book menu's book and page. A lectern's has_book stays on its block state."
-migrate = "Additive. Read it on the client; it is None outside a logged-in client world and when no book menu is open. A lectern's has_book is read from the block state, not here."

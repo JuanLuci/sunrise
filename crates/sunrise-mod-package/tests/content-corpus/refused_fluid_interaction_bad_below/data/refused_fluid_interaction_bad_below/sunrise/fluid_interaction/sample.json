@@ -1,1 +1,0 @@
-{"source": "minecraft:lava", "neighbour": {"fluid": "minecraft:water"}, "becomes": {"source": "minecraft:basalt"}, "below": {"fluid": "minecraft:water"}}

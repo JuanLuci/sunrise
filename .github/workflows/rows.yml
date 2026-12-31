@@ -1,0 +1,14 @@
+name: rows
+on: {push: {branches: [ci-rowsbed]}}
+permissions: {contents: read}
+jobs:
+  rows:
+    runs-on: ubuntu-latest
+    strategy: {fail-fast: false, matrix: {branch: [d4d0e479ed3a6d134f9ba2bb4788b798939399ec, 2eb30e0971b2bb7b5c11f50e4cdc67e74654af8b]}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ matrix.branch }}", fetch-depth: 0}
+      - run: |
+          git remote add upstream https://github.com/sunrise-org/sunrise
+          git fetch -q upstream main
+          python3 tools/ci/check_ignored_test_rows.py --base "$(git merge-base upstream/main HEAD)"
