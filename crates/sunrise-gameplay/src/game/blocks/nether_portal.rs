@@ -1567,7 +1567,7 @@ impl crate::game::ServerGame<'_> {
         }
         // AbstractArrow, ThrowableProjectile and AbstractHurtingProjectile apply block effects
         // before Entity.tick, so their new portal or refreshed cooldown is handled in this tick.
-        if self.meets_portal_after_move(lp, key) || self.bullet_in_portal(lp, key) {
+        if self.meets_portal_after_move(lp, key) || (key.slot() == u32::MAX && self.bullet_in_portal(lp, key)) {
             self.import_legacy_portal_arrivals();
             self.handle_entity_portal(lp, key);
         }

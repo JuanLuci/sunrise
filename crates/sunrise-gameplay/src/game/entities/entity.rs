@@ -3150,7 +3150,7 @@ impl ServerEntity for ItemEntity {
     }
     fn portal_moves(&self, from: Vec3, to: Vec3) -> PortalMoves {
         // One that rests meets the blocks of its last move again; one that never moved has none.
-        if from == to {
+        if from == to && to.y < -9999.0 {
             return self.last_move.iter().map(movement_record).collect();
         }
         smallvec::smallvec![self.ground.walked(from, to)]
