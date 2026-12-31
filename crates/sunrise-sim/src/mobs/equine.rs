@@ -569,6 +569,7 @@ fn throw_riders(
     synced: MobSyncedRef<'_>,
     events: &mut Vec<MobEvent>,
 ) {
+    THROWN.set(base.id.get());
     events.push(MobEvent::Buck {
         mob: base.id.get(),
         from: base.position(),
@@ -576,6 +577,7 @@ fn throw_riders(
     });
     make_mad(m, base, synced, events);
 }
+thread_local! { static THROWN: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
 /// `AbstractHorse.standIfPossible`: `setStanding(20)` (which also stops the
 /// eating) when `canPerformRearing`.
 pub(crate) fn stand_if_possible(m: &mut Mob) {
@@ -793,7 +795,7 @@ pub fn play_step(
     let at = [base.position().x, base.position().y, base.position().z];
     let baby = m.is_baby();
     let can_gallop = !matches!(m.species(), Species::Donkey | Species::Mule);
-    if m.rider.is_some() && can_gallop {
+    if is_vehicle(m, base.id.get(), w.rides) && can_gallop {
         m.ai.steps.gallop += 1;
         let count = m.ai.steps.gallop;
         if count > 5 && count % 3 == 0 {
@@ -1032,7 +1034,7 @@ pub fn ai_step(
 /// nobody on its back it starts, and it eats for 51 ticks.
 fn graze(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
     if !m.extra.flag
-        && !is_vehicle(m, base.id.get(), w.rides)
+        && (THROWN.take() == base.id.get() || !is_vehicle(m, base.id.get(), w.rides))
         && m.random.next_int_bound(300).unwrap_or(1) == 0
     {
         let at = base.position();
