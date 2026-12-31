@@ -32,6 +32,25 @@ fn data_makes_a_camels_brain_again_only_with_a_saved_one() {
                 game.build_registries();
                 game.set_allow_commands(true);
                 assert!(game.run_command(lp, "forceload add 0 0"));
+                let types = game.common.res.mob_types();
+                let mut ids: Vec<_> = types.keys().cloned().collect();
+                ids.sort();
+                let mut bad = Vec::new();
+                for id in &ids {
+                    for brain in ["", ",Brain:{memories:{}}"] {
+                        let snbt = format!("{{id:\"{id}\",Pos:[4.5d,200d,4.5d],UUID:[I;1,2,3,4]{brain}}}");
+                        let tag = sunrise_core::nbt::parse_snbt(&snbt).unwrap().0;
+                        let load = || sunrise_sim::entity_nbt::mob_from_nbt_into(&tag, types, 77, None, &Default::default(), None).map(|(_, m, _)| m.random.clone().next_long());
+                        let (first, taken) = random_source::record_seeds(load);
+                        let second = random_source::discard_seeds(load);
+                        // `complete` on a tape nobody replayed: it is empty.
+                        if !taken.complete() || first != second {
+                            bad.push(format!("{id}{brain} seeds:{} same:{}", !taken.complete(), first == second));
+                        }
+                    }
+                }
+                panic!("SONDA {} kinds, take seeds or differ: {bad:?}", ids.len());
+                #[allow(unreachable_code)]
                 for (n, kind, lists, sensors) in [(1, "camel", 2, 4), (2, "horse", 0, 0)] {
                     let uuid = format!("0000d09d-0000-0000-0000-00000000000{n}");
                     let data = format!("UUID:[I;53405,0,0,{n}],NoAI:1b,NoGravity:1b");
