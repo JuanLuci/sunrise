@@ -1,1 +1,0 @@
-Consumable.consumeSeconds	port	crates/sunrise-items/src/item_data.rs::ConsumableComponent::new	consume_seconds from the stack's consumable component

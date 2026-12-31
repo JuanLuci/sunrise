@@ -1,5 +1,0 @@
-manifest:
-refused: icon.png: Corrupt deflate stream. BadZlibHeader
-
-icon:
-unavailable

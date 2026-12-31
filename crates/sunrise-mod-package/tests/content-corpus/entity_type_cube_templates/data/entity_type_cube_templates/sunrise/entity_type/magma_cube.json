@@ -1,6 +1,0 @@
-{
-  "template": "minecraft:magma_cube",
-  "attributes": {
-    "minecraft:max_health": 24.0
-  }
-}

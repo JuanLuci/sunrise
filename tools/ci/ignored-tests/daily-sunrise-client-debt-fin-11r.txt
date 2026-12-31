@@ -1,1 +1,0 @@
-sunrise-gameplay game::slot_rules_tests::nested_menu_reads_use_base_slot_rules lib daily resources

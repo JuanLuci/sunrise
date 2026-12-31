@@ -1,2 +1,0 @@
-# Client open book menu read from the open menu only (#8365), from the prepared resources.
-sunrise-client-gameplay game::client_side::native_client_session::tests::open_book_menu_reads_only_the_open_menu lib daily resources

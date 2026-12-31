@@ -1,4 +1,0 @@
-id = "refused_manifest_invalid_toml"
-name = "Refused manifest invalid toml"
-version = "1.2.3"
-[properties

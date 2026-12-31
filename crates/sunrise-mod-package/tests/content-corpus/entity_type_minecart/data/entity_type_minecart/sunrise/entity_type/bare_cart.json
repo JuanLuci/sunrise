@@ -1,5 +1,0 @@
-{
-  "template": "minecraft:hopper_minecart",
-  "item": "entity_type_minecart:bare_cart",
-  "placement": "bare"
-}
