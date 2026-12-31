@@ -1,0 +1,2 @@
+# The rider a mob does not look at.
+sunrise-sim mobs::goals::look_at_rider_tests::no_mob_looks_at_the_player_on_its_back lib daily resources
