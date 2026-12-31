@@ -188,6 +188,8 @@ fn memory_present(m: &Mob, memory: mod_api::BrainMemory) -> Option<bool> {
         Species::Sniffer
         | Species::CopperGolem
         | Species::Tadpole
+        | Species::Camel
+        | Species::CamelHusk
         | Species::HappyGhast
         | Species::Axolotl => {
             let mem = super::animal_brain::mem_ref(m)?;
@@ -261,6 +263,8 @@ pub fn walk_target(m: &Mob, w: &MobWorld<'_>) -> Option<mod_api::BrainWalkTarget
         Species::Sniffer
         | Species::CopperGolem
         | Species::Tadpole
+        | Species::Camel
+        | Species::CamelHusk
         | Species::HappyGhast
         | Species::Axolotl => {
             let walk = super::animal_brain::mem_ref(m)?.walk_target.value()?;
@@ -286,6 +290,8 @@ pub fn look_target(m: &Mob, w: &MobWorld<'_>) -> Option<[f64; 3]> {
         Species::Sniffer
         | Species::CopperGolem
         | Species::Tadpole
+        | Species::Camel
+        | Species::CamelHusk
         | Species::HappyGhast
         | Species::Axolotl => super::animal_brain::mem_ref(m)?
             .look_target
@@ -315,6 +321,8 @@ pub fn set_walk_target(m: &mut Mob, at: [i32; 3], speed: f64, close: i32) {
         Species::Sniffer
         | Species::CopperGolem
         | Species::Tadpole
+        | Species::Camel
+        | Species::CamelHusk
         | Species::HappyGhast
         | Species::Axolotl => {
             super::animal_brain::mem(m)
@@ -351,21 +359,11 @@ pub fn set_walk_target(m: &mut Mob, at: [i32; 3], speed: f64, close: i32) {
 
 /// Whether the species thinks with one of the brains wired for mod behaviors
 /// (#824): where `register_behaviors` runs at the brain's own construction.
-/// The species' brains join commit by commit: the villager, then the
-/// animal five, then the monster pair and the warden.
+/// Each brain says itself which species it is for.
 pub fn has_brain(s: Species) -> bool {
-    matches!(
-        s,
-        Species::Villager
-            | Species::Sniffer
-            | Species::CopperGolem
-            | Species::Tadpole
-            | Species::HappyGhast
-            | Species::Axolotl
-            | Species::Breeze
-            | Species::Creaking
-            | Species::Warden
-    )
+    super::animal_brain::kind_for_species(s).is_some()
+        || super::monster_brain::has_brain(s)
+        || matches!(s, Species::Villager | Species::Warden)
 }
 
 /// Which brain instance (if any) a staged `register_behaviors` dispatch targets.
@@ -375,7 +373,7 @@ pub enum BehaviorTarget {
     NoBrain,
     /// Villager brain carrying `generation`.
     Villager(u64),
-    /// Animal brain (axolotl, sniffer, ghastling, copper golem, tadpole) carrying `generation`.
+    /// Animal brain (axolotl, sniffer, ghastling, copper golem, tadpole, camel) carrying `generation`.
     Animal(u64),
     /// Monster brain (breeze, creaking) carrying `generation`.
     Monster(u64),
