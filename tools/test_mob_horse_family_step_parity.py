@@ -108,6 +108,46 @@ def own(kind, no_ai, data, fields):
     return name, ops
 
 
+def brain(kind, no_ai):
+    """A camel loaded with a saved brain makes its brain twice."""
+    name = f"{kind} NoAI:{no_ai}, saved brain"
+    ops = scene(ROOMS[4:5]) + summon(kind, ROOMS[4], "m", 6, "Brain:{memories:{}},NoAI:%s" % no_ai)
+    for step in range(1, 31):
+        ops += tick(40) + look(f"{name} +{step * 40}", "m", "Health", "EatingHaystack", *(["Pos"] if no_ai == "0b" else []))
+    return name, ops
+
+
+def changed(kind):
+    """`/data` loads the camel again in place: its brain is made once more, unless the data has no `Brain`."""
+    entity = "entity @e[tag=%s,limit=1]"
+    commands = {"merged": f"data merge {entity} {{Health:5f}}", "modified": f"data modify {entity} Health set value 5f", "brainless": f"data remove {entity} Brain"}
+    ops = scene(ROOMS[4:7])
+    for room, tag in zip(ROOMS[4:7], commands):
+        ops += summon(kind, room, tag, 6, "NoAI:1b")
+    ops += tick(5) + quiet(*(command % tag for tag, command in commands.items()))
+    for step in range(1, 31):
+        ops += tick(40)
+        for tag in commands:
+            ops += look(f"{kind} {tag} +{step * 40}", tag, "Health", "EatingHaystack")
+    return f"{kind} changed by /data", ops
+
+
+def next_after(kind):
+    """The mob made after `/data` changed a camel, or a horse, which has no brain: its random comes from the seeds the command left."""
+    entity = "entity @e[tag=%s,limit=1]"
+    second = ("modified", f"data modify {entity} Health set value 5f") if kind == "horse" else ("brainless", f"data remove {entity} Brain")
+    commands = dict([("merged", f"data merge {entity} {{Health:5f}}"), second])
+    ops = scene(ROOMS[4:8])
+    for (tag, command), first, (x, z) in zip(commands.items(), ROOMS[4:6], ROOMS[6:8]):
+        ops += summon(kind, first, tag, 6, "NoAI:1b") + quiet(command % tag)
+        ops += quiet("summon horse %s.0 200 %s {Tags:[after_%s],%s}" % (x + 1, z + 2.5, tag, BODY % (6, "NoAI:1b")))
+    for step in range(1, 31):
+        ops += tick(40)
+        for tag in commands:
+            ops += look(f"the horse after a {kind} {tag} +{step * 40}", f"after_{tag}", "Health", "EatingHaystack")
+    return f"the mob after a {kind} changed by /data", ops
+
+
 def foal(kind):
     """A bred foal keeps going to its bred parent."""
     name = f"bred {kind}"
@@ -130,6 +170,9 @@ def groups():
     scenes = [(long, kind, no_ai) for no_ai in ("1b", "0b") for kind in KINDS] + [(eating, kind, no_ai) for no_ai in ("1b", "0b") for kind in KINDS]
     scenes += [(own, kind, no_ai, data, fields) for no_ai in ("1b", "0b") for kind, data, fields in OWN] + [(foal, kind) for kind in KINDS]
     scenes += [(perched, kind, no_ai) for no_ai in ("1b", "0b") for kind in KINDS]
+    scenes += [(brain, kind, no_ai) for no_ai in ("1b", "0b") for kind in ("camel", "camel_husk")]
+    scenes += [(changed, kind) for kind in ("camel", "camel_husk")]
+    scenes += [(next_after, kind) for kind in ("camel", "camel_husk", "horse")]
     return out + [make(*rest) for make, *rest in scenes]
 
 

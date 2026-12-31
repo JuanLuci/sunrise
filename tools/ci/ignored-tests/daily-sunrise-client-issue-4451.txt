@@ -1237,6 +1237,7 @@ sunrise-client cut_layout::game::server_side::native_fishing_hook_refs::tests::a
 sunrise-client cut_layout::game::server_side::native_fishing_hook_refs::tests::real_hook_lifetime_survives_a_body_loan_and_retires_only_at_physical_sweep lib daily resources
 sunrise-client cut_layout::game::server_side::native_game_event_context::tests::contextual_game_event_keeps_guest_cause_until_emission lib daily resources
 sunrise-client cut_layout::game::server_side::native_game_event_context::tests::sensor_receives_context_source_and_affected_state_at_requested_position lib daily resources
+sunrise-client cut_layout::game::server_side::native_goal_ticks::behavior_tests::a_behavior_joins_the_brain_a_camel_is_made_with lib daily resources
 sunrise-client cut_layout::game::server_side::native_goal_ticks::behavior_tests::a_behavior_writes_the_walk_target_and_the_refusals_hold lib daily resources
 sunrise-client cut_layout::game::server_side::native_goal_ticks::behavior_tests::a_breeze_behavior_starts_in_fight_and_writes_its_target lib daily resources
 sunrise-client cut_layout::game::server_side::native_goal_ticks::behavior_tests::a_failed_entry_condition_draws_nothing_and_calls_nothing lib daily resources
