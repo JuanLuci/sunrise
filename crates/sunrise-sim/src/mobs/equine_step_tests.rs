@@ -102,3 +102,65 @@ fn every_mount_stands_still_while_it_eats() {
         },
     );
 }
+
+/// `AbstractHorse.playStepSound` asks `isVehicle`: a mob on its back makes a horse walk on wood for five steps and gallop every third after them, as a player does. Only a `Horse` draws for its breath, and donkeys and mules never gallop.
+#[test]
+#[ignore = "daily"]
+fn a_horse_gallops_with_a_mob_on_its_back_too() {
+    with_prepared_built_test_world(
+        &[],
+        |world, registry| {
+            world
+                .chunks
+                .insert((0, 0), Arc::new(crate::chunk::Chunk::empty(0, 0)));
+            let stone = registry.default_state("minecraft:stone").unwrap();
+            world.set(8, 63, 8, stone).unwrap();
+        },
+        |w, types| {
+            let stone = w.world.block(8, 63, 8);
+            for (kind, _) in KINDS.into_iter().take(5) {
+                let gallops = !matches!(kind, "minecraft:donkey" | "minecraft:mule");
+                for rider in ["none", "mob", "player"] {
+                    let label = format!("{kind}, rider {rider}");
+                    let rides = WireRides(if rider == "none" {
+                        vec![]
+                    } else {
+                        vec![(9, 1)]
+                    });
+                    let mut w = w.clone();
+                    w.rides = &rides;
+                    let at = Vec3::new(8.5, 64.0, 8.5);
+                    let mut m = TestMob::new(1, Arc::new(types.types[kind].clone()), at, 0.0);
+                    m.rider = (rider == "player").then(equine::Rider::default);
+                    m.random = LegacyRandom::new(3);
+                    let mut random = m.random.clone();
+                    for step in 1..=60 {
+                        let mut events = Vec::new();
+                        equine::play_step(&mut m.mob, &m.base, &w, [8, 63, 8], stone, &mut events);
+                        let heard: Vec<_> = events
+                            .iter()
+                            .filter_map(|e| match e {
+                                MobEvent::Sound(name, ..) => Some(*name),
+                                _ => None,
+                            })
+                            .collect();
+                        let mut expected = Vec::new();
+                        if rider == "none" || !gallops {
+                            expected.push("entity.horse.step");
+                        } else if step <= 5 {
+                            expected.push("entity.horse.step_wood");
+                        } else if step % 3 == 0 {
+                            expected.push("entity.horse.gallop");
+                            if kind == "minecraft:horse" && random.next_int_bound(10).unwrap() == 0
+                            {
+                                expected.push("entity.horse.breathe");
+                            }
+                        }
+                        assert_eq!(heard, expected, "{label}, step {step}");
+                        assert_eq!(m.random.state(), random.state(), "{label}, step {step}");
+                    }
+                }
+            }
+        },
+    );
+}
