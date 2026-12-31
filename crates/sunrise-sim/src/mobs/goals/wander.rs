@@ -449,7 +449,7 @@ impl Goal for LookAtPlayer {
         let range = f64::from(self.range);
         if !self.mobs {
             // level.getNearestPlayer(forNonCombat().range(lookDistance)).
-            if m.can_see_player(cx.base, cx.w, range) {
+            if m.rider.is_none() && m.can_see_player(cx.base, cx.w, range) {
                 self.look_at = Some(Who::Player);
             }
             return self.look_at.is_some();
