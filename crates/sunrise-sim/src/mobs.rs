@@ -4566,6 +4566,9 @@ impl Mob {
         } else {
             incoming
         };
+        if camel::is_camel(self.species()) {
+            camel::stand_up_when_hurt(self, base, level);
+        }
         // Wolf.actuallyHurt wears armor using the outer argument, not the container's
         // live damage, and skips LivingEntity.actuallyHurt entirely.
         let absorbed = self.wolf_armor_absorbs(&source, tags);
