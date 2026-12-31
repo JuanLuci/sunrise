@@ -133,6 +133,8 @@ pub mod witch;
 pub mod wither;
 
 #[cfg(test)]
+mod control_flags_tests;
+#[cfg(test)]
 mod equine_graze_tests;
 #[cfg(test)]
 mod equine_step_tests;

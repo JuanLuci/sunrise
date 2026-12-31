@@ -7,7 +7,7 @@
 use super::{
     Damage, Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld,
     control::MoveKind,
-    goals::{Cx, Goal, JUMP, LOOK, MOVE, goal_clone},
+    goals::{Cx, Goal, LOOK, goal_clone},
 };
 #[cfg(test)]
 use super::{DamageKind, NamedDamage};
@@ -1569,16 +1569,12 @@ pub fn ai_step(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Ve
     // Growing to size 2 is `ageBoundaryReached`, run only where `setAge` crosses
     // the baby boundary (`finalize::set_age`), never by the tick (#14916).
     let body = has_body(m);
-    // collectEquipmentChanges: a swallowed block takes every goal away.
     if body {
-        m.ai.goals.disabled |= MOVE | LOOK | JUMP;
         m.ai.speed = 0.0;
         // SulfurCubeLookControl: square to the nearest quarter turn.
         let close = sunrise_core::mth::positive_modulo_f32(base.yaw + 45.0, 90.0) - 45.0;
         base.yaw -= close;
         m.head_yaw = base.yaw;
-    } else {
-        m.ai.goals.disabled &= !(MOVE | LOOK | JUMP);
     }
     // travelInFluid: a buoyant block bobs up.
     if body && m.is_in_liquid(base) && archetype(m).is_some_and(|a| a.buoyant) {
