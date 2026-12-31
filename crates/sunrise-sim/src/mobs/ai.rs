@@ -2586,11 +2586,11 @@ fn animal_step(
                 let x = base.position().x + w * (2.0 * r.next_double() - 1.0);
                 let y = base.position().y + h * r.next_double() + 0.5;
                 let z = base.position().z + w * (2.0 * r.next_double() - 1.0);
-                events.push(MobEvent::ParticleAt {
+                if m.species() != Species::Hoglin { events.push(MobEvent::ParticleAt {
                     kind: "heart",
                     at: [x, y, z],
                     velocity,
-                });
+                }); }
             }
         }
     }
