@@ -279,6 +279,21 @@ impl crate::game::ClientGame<'_> {
         {
             return;
         }
+        if other_block
+            && previous.is_some_and(|p| (self.common.res.behaviours()).keeps_block_entity(p, state))
+        {
+            let entities = &lp.common.lv.world.block_entities;
+            if let Some(line) = sunrise_gameplay_common::game::spill_common::mismatched_entity(
+                entities,
+                self.pack.assets.registry,
+                self.common.res.facts(),
+                pos,
+                entities.type_at(&pos),
+                state,
+            ) {
+                log::warn!("{line}");
+            }
+        }
         // State-aware factories decide creation only. A valid same-block
         // instance survives even when the new state would create none.
         if !other_block

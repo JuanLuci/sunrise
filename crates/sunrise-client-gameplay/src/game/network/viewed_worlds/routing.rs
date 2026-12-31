@@ -6,6 +6,7 @@ use super::{
     worlds::{Binding, ViewedWorld, stored_state},
 };
 use crate::game::remote_chunks::section_blocks;
+use sunrise_gameplay_common::game::spill_common::block_entity_block;
 use sunrise_items::blocks::BlockFacts;
 use sunrise_level::{containers::BlockEntity, world::World};
 use sunrise_protocol::{
@@ -142,16 +143,6 @@ impl From<ViewedLevelsError> for RouteError {
     fn from(error: ViewedLevelsError) -> Self {
         Self::Codec(error)
     }
-}
-
-/// Whether a block of `state` has a block entity (`EntityBlock`), as `block_entity_for_block`
-/// decides it for the player's world: a declared type's block, a sign, or a vanilla block entity's
-/// block. A mod's state-aware block is asked at the travel, where its block entity is made.
-fn block_entity_block(facts: &BlockFacts, state: BlockStateId) -> bool {
-    let block = facts.get(state);
-    sunrise_game_data::block_entity_types::type_for(&block.name).is_some()
-        || block.sign_form().is_some()
-        || BlockEntity::for_block(&block.name).is_some()
 }
 
 /// Whether the block entity `viewed` holds at `pos` stays when its block goes from `old` to

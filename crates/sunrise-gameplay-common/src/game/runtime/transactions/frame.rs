@@ -736,6 +736,8 @@ pub enum After {
         Vec<sunrise_level::world::WatchedWrite>,
         Vec<[i32; 3]>,
         StrictBlockSteps,
+        /// The log's lines for the block entities it found mismatched.
+        Vec<String>,
     ),
     /// An explicit connection group or appearance write, published in order with block writes.
     ConnectionCell(Pos, CellEdit),

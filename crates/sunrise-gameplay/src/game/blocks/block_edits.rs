@@ -10,6 +10,7 @@ use sunrise_gameplay_common::game::LevelData;
 use sunrise_gameplay_common::game::block_edits_common::Tracked;
 #[allow(unused_imports)]
 pub(in crate::game) use sunrise_gameplay_common::game::block_edits_common::column_height;
+use sunrise_gameplay_common::game::spill_common::mismatched_entity;
 use sunrise_gameplay_common::game::transactions::{LevelKey, StrictBlockStep, StrictBlockSteps};
 use sunrise_level::{
     block_edit::{BulkPublication, Run},
@@ -96,12 +97,25 @@ impl ServerGame<'_> {
         let facts = resources.facts();
         let behaviours = resources.behaviours();
         let name = |s: u32| facts.get(BlockStateId(s)).name.clone();
+        let mut mismatched = Vec::new();
         let outcomes = decide_block_entities(
             &mut (&mut *self, &mut *lp),
             &out.tracked,
             name,
             |old, new| behaviours.keeps_block_entity(BlockStateId(old), BlockStateId(new)),
             |(_, lp), pos, name| lp.common.lv.world.block_entities.fits_at(&pos, name),
+            |(game, lp), pos, made, new| {
+                let entities = &lp.common.lv.world.block_entities;
+                let kind = made.map_or_else(|| entities.type_at(&pos), |e| Some(e.id()));
+                mismatched.extend(mismatched_entity(
+                    entities,
+                    game.common.pack.assets.registry,
+                    facts,
+                    pos,
+                    kind,
+                    BlockStateId(new),
+                ));
+            },
             |(game, lp), state| game.new_block_entity_for_state(lp, BlockStateId(state)),
         );
         if publication.is_some() {
@@ -130,9 +144,13 @@ impl ServerGame<'_> {
                     watched,
                     removed,
                     steps,
+                    mismatched,
                 ),
             );
         } else {
+            for line in mismatched {
+                log::warn!("{line}");
+            }
             self.flush_retired_block_entities(lp);
             for pos in removed {
                 self.jukebox_removed(lp, pos);
@@ -238,6 +256,8 @@ enum Outcome {
 /// The outcome of each write in `tracked`, in order, as `LevelChunk.setBlockState` decides it
 /// from the write's own transition: a position written twice is asked about what its earlier
 /// write left. `resident_fits` answers for the block entity in the level before the edit.
+/// `mismatched` is told of a write whose block keeps a block entity it is not valid for: the one
+/// an earlier write made, or `None` for the level's, if any.
 /// Each replacement calls `make`, as vanilla calls `EntityBlock.newBlockEntity` for each (a
 /// mod's may number its instances); a state that makes none (stone) is asked once.
 fn decide_block_entities<C>(
@@ -246,22 +266,30 @@ fn decide_block_entities<C>(
     name: impl Fn(u32) -> Arc<str>,
     keeps_block_entity: impl Fn(u32, u32) -> bool,
     resident_fits: impl Fn(&C, (i32, i32, i32), &str) -> bool,
+    mut mismatched: impl FnMut(&C, (i32, i32, i32), Option<&BlockEntity>, u32),
     mut make: impl FnMut(&mut C, u32) -> Option<BlockEntity>,
 ) -> Vec<Outcome> {
     let mut none: FxHashSet<u32> = FxHashSet::default(); // LOOKUP
     let mut latest: FxHashMap<(i32, i32, i32), usize> = FxHashMap::default(); // LOOKUP
     let mut outcomes: Vec<Outcome> = Vec::with_capacity(tracked.len());
     for &(pos, old, new) in tracked {
-        let kept = keeps_block_entity(old, new)
-            && match latest.get(&pos).map(|&at| &outcomes[at]) {
-                Some(Outcome::Replaced(entity)) => {
-                    entity.as_ref().is_some_and(|e| e.fits(&name(new)))
-                }
-                _ => resident_fits(cx, pos, &name(new)),
+        if keeps_block_entity(old, new) {
+            let made = match latest.get(&pos).map(|&at| &outcomes[at]) {
+                Some(Outcome::Replaced(entity)) => Some(entity.as_ref()),
+                _ => None,
             };
-        if kept {
-            outcomes.push(Outcome::Kept);
-            continue;
+            let kept = match made {
+                Some(entity) => entity.is_some_and(|e| e.fits(&name(new))),
+                None => resident_fits(cx, pos, &name(new)),
+            };
+            if kept {
+                outcomes.push(Outcome::Kept);
+                continue;
+            }
+            // An earlier write that left none leaves nothing to tell of.
+            if !matches!(made, Some(None)) {
+                mismatched(cx, pos, made.flatten(), new);
+            }
         }
         let entity = if none.contains(&new) {
             None
@@ -367,6 +395,7 @@ mod tests {
             &name,
             keeps_block_entity,
             |w, pos, name| w.block_entities.fits_at(&pos, name),
+            |_, _, _, _| (),
             |_, state| make(&name(state)),
         );
         replace_block_entities(w, &LevelData::default(), tracked, outcomes, &name, None)
@@ -1129,6 +1158,7 @@ mod tests {
             names,
             |_, _| false,
             |_, _, _| unreachable!("nothing is kept"),
+            |_, _, _, _| unreachable!("nothing is kept"),
             |_, state| {
                 calls.push(state);
                 (state == 3)
@@ -1211,6 +1241,7 @@ mod tests {
             |_| "machines:heater".into(),
             |_, _| false,
             |_, _, _| unreachable!("nothing is kept"),
+            |_, _, _, _| unreachable!("nothing is kept"),
             |_, state| {
                 calls.push(state);
                 (state == 8)
