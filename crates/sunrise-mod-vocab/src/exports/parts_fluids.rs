@@ -1,4 +1,0 @@
-//! Exports of `crate::parts` items defined in `parts/fluids.rs`.
-mod __private {
-    pub use crate::parts::{declared_fluid_interactions, declared_world_fluids, fluid_listens};
-}

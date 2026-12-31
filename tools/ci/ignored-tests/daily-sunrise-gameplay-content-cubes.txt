@@ -1,2 +1,0 @@
-# The content cube registry is isolated in a child with prepared server resources.
-sunrise-gameplay game::server_side::native_entities::cube_template_regression_tests::cube_templates_keep_spawn_clearance_and_saved_state lib daily child-process

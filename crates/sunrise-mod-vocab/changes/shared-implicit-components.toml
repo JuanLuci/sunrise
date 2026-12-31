@@ -1,3 +1,0 @@
-ids = ["handle:ImplicitComponentInput::shared", "handle:ImplicitComponentOutput::set_shared", "type:CollectImplicitComponentsEvent.dimension", "handle:CollectImplicitComponentsEvent::in_dimension"]
-why = "A Java block entity holds the item's component value itself between BlockEntity.applyImplicitComponents and collectImplicitComponents, so the dropped and the picked item refer to the object the placed one did. ImplicitComponentInput::shared lends that value and ImplicitComponentOutput::set_shared gives it back. CollectImplicitComponentsEvent::dimension tells apart blocks at the same position of two dimensions."
-migrate = "None. CollectImplicitComponentsEvent::new makes an event with no dimension."

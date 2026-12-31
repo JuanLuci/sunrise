@@ -1,9 +1,0 @@
-# PACKAGE TEST TARGET daily REASON
-sunrise-gameplay game::server_side::encoder_cache_tests::a_block_command_loads_a_changed_value_of_an_equal_encoder_cache_key lib daily resources
-sunrise-gameplay game::server_side::encoder_cache_tests::a_boxs_item_holds_its_stacks_as_they_are lib daily resources
-sunrise-gameplay game::server_side::encoder_cache_tests::a_decorated_pot_holds_its_stack_as_it_is lib daily resources
-sunrise-gameplay game::server_side::encoder_cache_tests::a_save_finds_an_emptied_value_by_the_hash_of_its_creation lib daily resources
-sunrise-gameplay game::server_side::encoder_cache_tests::a_save_finds_an_entry_by_its_first_hash_and_compares_the_value_as_it_is_now lib daily resources
-sunrise-gameplay game::server_side::encoder_cache_tests::a_stack_named_in_feedback_is_encoded_once_the_line_is_sent lib daily resources
-sunrise-gameplay game::server_side::encoder_cache_tests::saves_and_data_reads_of_a_component_that_did_not_opt_in_write_its_value lib daily resources
-sunrise-gameplay game::server_side::encoder_cache_tests::saves_and_data_reads_reuse_the_first_encoding_until_another_world_opens lib daily resources
