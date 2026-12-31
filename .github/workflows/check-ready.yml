@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        branch: [chested-items-empty]
+        branch: [love-hearts-once]
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
@@ -23,9 +23,11 @@ jobs:
         with: { ref: "${{ matrix.branch }}", fetch-depth: 0, persist-credentials: false }
       - run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          sudo fallocate -l 16G /mnt/swap2 && sudo chmod 600 /mnt/swap2 && sudo mkswap -q /mnt/swap2 && sudo swapon /mnt/swap2; free -g
           sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
           rustup toolchain install 1.99.1 --profile minimal --component rustfmt --component clippy
           rustup default 1.99.1
+          printf '[profile.dev.package.sunrise-level]\ndebug = "line-tables-only"\n[profile.test.package.sunrise-level]\ndebug = "line-tables-only"\n' >> ~/.cargo/config.toml
           git remote add upstream https://github.com/sunrise-org/sunrise.git && git fetch -q upstream main
           # The release tests read dev/26.3 of origin, which only the main repository has.
           git remote set-url origin https://github.com/sunrise-org/sunrise.git && git fetch -q origin
