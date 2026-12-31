@@ -39,7 +39,8 @@ impl crate::game::ServerGame<'_> {
             && world.loaded(at.x, at.z)
         {
             // Soul fire on its base blocks, and fire shaped by what burns around it elsewhere.
-            let fire = self.with_level(lp, |b, level, ticks| b.fire_state_for(level, ticks, at));
+            let level_fire = self.common.pack.assets.registry.default_state("minecraft:fire").unwrap();
+            let fire = self.with_level(lp, |b, level, ticks| { let _ = b.fire_state_for(level, ticks, at); level_fire });
             let _ = self.level_set(lp, [at.x, at.y, at.z], fire);
         }
     }
