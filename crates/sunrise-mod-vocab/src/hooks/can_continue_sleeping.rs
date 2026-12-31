@@ -2,8 +2,9 @@
 
 pub trait Hooks {
     /// `CanContinueSleepingEvent`: a sleeping living entity's check that it may go on
-    /// sleeping, run each tick for a server player the dead and health checks would not
-    /// already wake, and for a sleeping villager or wandering trader. `entity` is its UUID,
+    /// sleeping, run each tick for a server player and for a sleeping villager or wandering
+    /// trader. A dead player and a spectator are asked about too while the bed exists, but
+    /// `Some(true)` holds neither: both get up in that same tick. `entity` is its UUID,
     /// `name` a player's name (empty for a mob) and `kind` its type (`minecraft:player`).
     /// `problem` is what vanilla found (`getProblem`): `NotPossibleHere` when the bed at `pos`
     /// is gone, `NotPossibleNow` when a player's bed rule no longer lets them sleep (daytime),
