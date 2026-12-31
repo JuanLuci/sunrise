@@ -813,6 +813,59 @@ impl Mob {
     pub fn can_see_player(&mut self, base: &EntityBase, w: &MobWorld, range: f64) -> bool {
         self.player_in_range(base, w, range, true, true)
     }
+    /// The nearest player to look at, seen as in [`Self::can_see_player`], past those that `rule` leaves out. The tick sees one player: past a rider, the others it holds are asked, and one of them is named by their entity id.
+    pub fn player_to_look_at(
+        &mut self,
+        base: &EntityBase,
+        w: &MobWorld,
+        range: f64,
+        rule: LookRule,
+    ) -> Option<Who> {
+        let depth = match rule {
+            LookRule::Goal => usize::MAX,
+            LookRule::SetEntityLookTarget => 1,
+            LookRule::SetEntityLookTargetSometimes => 0,
+        };
+        let rides = |player| super::push::rides_within(w, player, base.id.get(), depth);
+        if !w
+            .selected_player_identity()
+            .is_some_and(|(_, id)| rides(id))
+        {
+            return self.can_see_player(base, w, range).then_some(Who::Player);
+        }
+        let players = w.player_selection?;
+        let at = base.position();
+        let eye = Vec3::new(at.x, self.eye_y(base), at.z);
+        let mut others: Vec<_> = players
+            .iter()
+            .filter(|p| !rides(p.entity_id))
+            .map(|p| (p.view.position.distance_squared(eye), p.entity_id))
+            .collect();
+        others.sort_by(|a, b| a.0.total_cmp(&b.0));
+        others
+            .into_iter()
+            .map(|(_, id)| id)
+            .find(|&id| self.peek_player(players, id, |m| m.can_see_player(base, w, range)))
+            .map(Who::Mob)
+    }
+    /// Asks `test` with the player `id` as the one the tick sees. The sight it measures leaves the cache with it, since the cache names that player only as `Who::Player`.
+    pub(super) fn peek_player(
+        &mut self,
+        players: &super::player_selection::PlayerSelection,
+        id: u32,
+        test: impl FnOnce(&mut Self) -> bool,
+    ) -> bool {
+        let cached = self
+            .ai
+            .seen_cache
+            .iter()
+            .position(|(who, _)| *who == Who::Player);
+        let kept = cached.map(|i| self.ai.seen_cache.swap_remove(i));
+        let passed = players.peek(id, || test(self)).unwrap_or(false);
+        self.ai.seen_cache.retain(|(who, _)| *who != Who::Player);
+        self.ai.seen_cache.extend(kept);
+        passed
+    }
     /// `TargetingConditions.forNonCombat().range(range).ignoreLineOfSight()`
     /// for the player (still scaled by visibility).
     pub fn can_see_player_through_walls(
@@ -3066,6 +3119,10 @@ mod breed_xp_tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "look_at_rider_tests.rs"]
+mod look_at_rider_tests;
 
 #[cfg(test)]
 #[path = "breed_partner_range_tests.rs"]
