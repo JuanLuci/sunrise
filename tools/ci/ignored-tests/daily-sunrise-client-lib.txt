@@ -117,6 +117,7 @@ sunrise-sim mobs::ai::iron_golem_push_tests::an_iron_golem_targets_the_monster_t
 sunrise-sim mobs::ai::iron_golem_push_tests::an_iron_golem_without_ai_is_angry_at_its_target lib daily resources
 sunrise-sim mobs::ai::noai_breather_air_tests::noai_nautilus_keeps_superclass_refill_in_both_media lib daily resources
 sunrise-sim mobs::ai::noai_breather_air_tests::normal_nautilus_keeps_its_custom_handler lib daily resources
+sunrise-sim mobs::ai::noai_species_step_tests::a_mob_its_own_step_discards_leaves_with_its_tick lib daily resources
 sunrise-sim mobs::ai::noai_species_step_tests::a_saved_noai_bee_with_extreme_hive_and_anger_ticks lib daily resources
 sunrise-sim mobs::ai::noai_species_step_tests::a_saved_noai_bee_with_extreme_ticks_frozen_thaws_like_vanilla lib daily resources
 sunrise-sim mobs::ai::noai_species_step_tests::noai_mobs_still_run_their_own_ai_step lib daily resources
