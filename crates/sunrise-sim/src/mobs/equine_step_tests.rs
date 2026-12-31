@@ -164,3 +164,56 @@ fn a_horse_gallops_with_a_mob_on_its_back_too() {
         },
     );
 }
+
+/// `RunAroundLikeCrazyGoal` throws the rider before the rest of the tick: that same tick the mount steps and grazes as one with nobody on its back. Another mount's throw changes nothing.
+#[test]
+#[ignore = "daily"]
+fn a_mount_that_threw_its_rider_is_free_for_the_rest_of_the_tick() {
+    with_prepared_built_test_world(
+        &[],
+        |world, registry| {
+            world
+                .chunks
+                .insert((0, 0), Arc::new(crate::chunk::Chunk::empty(0, 0)));
+            let stone = registry.default_state("minecraft:stone").unwrap();
+            world.set(8, 63, 8, stone).unwrap();
+        },
+        |w, types| {
+            let stone = w.world.block(8, 63, 8);
+            let rides = WireRides(vec![(9, 1)]);
+            let mut w = w.clone();
+            w.rides = &rides;
+            for (kind, grazes) in KINDS {
+                for (thrown, free) in [(None, false), (Some(1), true), (Some(2), false)] {
+                    let label = format!("{kind}, thrown off {thrown:?}");
+                    let at = Vec3::new(8.5, 64.0, 8.5);
+                    let mut m = TestMob::new(1, Arc::new(types.types[kind].clone()), at, 0.0);
+                    m.random = LegacyRandom::new(3);
+                    let mut random = m.random.clone();
+                    let mut events: Vec<_> = thrown
+                        .map(|mob| MobEvent::Buck {
+                            mob,
+                            from: at,
+                            yaw: 0.0,
+                        })
+                        .into_iter()
+                        .collect();
+                    equine::ai_step(&mut m.mob, &m.base, &mut m.synced, &w, &mut events);
+                    random.next_int_bound(900).unwrap();
+                    if grazes && free {
+                        random.next_int_bound(300).unwrap();
+                    }
+                    assert_eq!(m.random.state(), random.state(), "{label}");
+                    if equine::hoof_steps(m.species()) {
+                        equine::play_step(&mut m.mob, &m.base, &w, [8, 63, 8], stone, &mut events);
+                        let plain = events
+                            .iter()
+                            .any(|e| matches!(e, MobEvent::Sound("entity.horse.step", ..)));
+                        let mule = matches!(kind, "minecraft:donkey" | "minecraft:mule");
+                        assert_eq!(plain, free || mule, "{label}");
+                    }
+                }
+            }
+        },
+    );
+}
