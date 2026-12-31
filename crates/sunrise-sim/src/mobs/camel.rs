@@ -683,10 +683,7 @@ mod tests {
             max_head_x_rot: 40.0,
             max_head_y_rot: 75.0,
             ambient_interval: 120,
-            flags: Flags {
-                animal: true,
-                ..Default::default()
-            },
+            flags: Flags::default(),
             brain: Brain::Passive,
             anim: Anim::Camel,
             sounds: [""; 3],

@@ -243,7 +243,7 @@ impl ClientGame<'_> {
         // Animal.mobInteract: its food is CONSUME on a client. A nautilus
         // overrides mobInteract, and an untamed one only takes its taming
         // items, so it answers in its own arm below.
-        if m.kind.flags.animal
+        if sunrise_sim::mobs::species::is_animal(m.species())
             && !matches!(m.species(), Species::Nautilus | Species::ZombieNautilus)
             && m.kind.food.iter().any(|f| f.as_str() == item)
         {

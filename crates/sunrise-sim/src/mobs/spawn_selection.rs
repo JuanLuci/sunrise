@@ -14,7 +14,7 @@
 //! vanilla's order.
 use super::spawn_cap::CapIndex;
 use super::spawn_rules::{self, Reason, SpawnLevel};
-use super::{MobType, Species};
+use super::{MobType, Species, species::is_animal};
 use crate::biome::SpawnEntry;
 use crate::fast_hash::FxHashMap;
 use mod_api::{SpawnCheck, SpawnFlags, SpawnLimits};
@@ -290,22 +290,6 @@ fn removed_when_far(s: Species) -> bool {
         | S::Warden => false,
         _ => !is_animal(s),
     }
-}
-fn is_animal(s: Species) -> bool {
-    use Species as S;
-    matches!(walk_target(s), WalkTarget::Animal)
-        || matches!(
-            s,
-            S::Axolotl
-                | S::Nautilus
-                | S::ZombieNautilus
-                | S::Mooshroom
-                | S::Turtle
-                | S::Strider
-                | S::Hoglin
-                | S::Bee
-                | S::HappyGhast
-        )
 }
 /// `Mob.getMaxSpawnClusterSize`.
 pub fn max_cluster_size(s: Species) -> i32 {
