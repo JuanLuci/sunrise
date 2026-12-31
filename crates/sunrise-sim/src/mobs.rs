@@ -2022,9 +2022,11 @@ pub enum MobEvent {
     Tamed {
         mob: u32,
     },
-    /// A horse throws its rider off.
+    /// A horse throws its rider off, before it moved off `from` or turned from `yaw`.
     Buck {
         mob: u32,
+        from: Vec3,
+        yaw: f32,
     },
     /// `Entity.unRide`'s `ejectPassengers` before a move (a shulker's
     /// teleport): whoever rides `mob` gets off where it stood, `from`.
