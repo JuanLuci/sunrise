@@ -301,6 +301,7 @@ impl crate::game::ServerGame<'_> {
                         unreadable_brain && slot.species() == sunrise_sim::mobs::Species::Allay;
                     new.random = slot.random.clone();
                     let old = std::mem::replace(slot, new);
+                    let was_baby = old.is_baby();
                     // Entity.load updates saved data on the existing entity; lastTradedPlayer survives a live NoAI edit.
                     if slot.species() == sunrise_sim::mobs::Species::Villager {
                         sunrise_sim::mobs::villager::ext_mut(slot).last_traded_player =
@@ -325,10 +326,13 @@ impl crate::game::ServerGame<'_> {
                     {
                         sunrise_sim::mobs::armadillo::delay_sensors(slot);
                     }
-                    // A camel's brain is made again from the resident random too.
-                    if sunrise_sim::mobs::camel::is_camel(slot.species()) {
+                    // A brain made with its mob is made again from the resident random too.
+                    if sunrise_sim::mobs::animal_brain::made_at_birth(slot.species()) {
                         slot.extra.animal_brain = old.extra.animal_brain;
                         sunrise_sim::mobs::animal_brain::read_common_memories(slot, &tag);
+                        if was_baby {
+                            sunrise_sim::mobs::happy_ghast::forget_if_grown(slot);
+                        }
                     }
                     // The anger's sounds and alerts, and a bear's stand, are runtime state.
                     if matches!(
