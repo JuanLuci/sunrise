@@ -433,12 +433,21 @@ fn controller<'a>(id: u32, synced: MobSyncedRef<'_>, w: &'a MobWorld) -> Option<
                 && !w.entity_tag_bit(&r.kind, crate::items::EntityTypeTags::NON_CONTROLLING_RIDER)
         })
 }
-/// Vehicle goal flags are independent of whether the rider has a combat target.
-/// Ravager.updateControlFlags permits a rider in `#minecraft:raiders` (the resolved
-/// tag, so a data pack's change applies), unlike Mob.updateControlFlags.
-pub fn drive(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
-    let rider = controller(base.id.get(), synced, w);
-    let disabled = rider.is_some_and(|r| {
+/// `Mob.updateControlFlags`: the goals a mob rider takes from its vehicle, with or without a
+/// target. The mob asks at the end of every fifth tick, so a vehicle keeps its goals
+/// for up to five ticks after a mob gets on, and stays without them as long after it gets off.
+/// The ravager's own lets a rider in `#minecraft:raiders` (the resolved tag, so a data pack's
+/// change applies) leave them on. A brain does not ask these flags, nor do goals that stand in for one.
+pub fn update_control_flags(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+) {
+    if m.ai.goals.stands_in_for_brain() {
+        return;
+    }
+    let disabled = controller(base.id.get(), synced, w).is_some_and(|r| {
         m.species() != Species::Ravager
             || !w.entity_tag_bit(&r.kind, crate::items::EntityTypeTags::RAIDERS)
     });
@@ -453,7 +462,10 @@ pub fn drive(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWo
     } else {
         m.ai.goals.disabled &= !flags;
     }
-    // Keep the existing combat steering and ranged stopping distance.
+}
+/// A rider with a target steers its vehicle at it, or stops it in shooting range.
+pub fn drive(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
+    let rider = controller(base.id.get(), synced, w);
     let Some((seen, t)) = rider.and_then(|r| {
         r.target
             .and_then(|target| w.target_info(target))
@@ -481,6 +493,11 @@ pub fn drive(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWo
 /// Whether a passenger steers the mob `id`.
 pub fn mob_controlled(id: u32, synced: MobSyncedRef<'_>, w: &MobWorld) -> bool {
     controller(id, synced, w).is_some()
+}
+/// `RandomStrollGoal`'s `hasControllingPassenger`: a mob rider keeps the mob from strolling
+/// by a goal. A brain's stroll does not ask.
+pub fn holds_stroll(m: &Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) -> bool {
+    !m.ai.goals.stands_in_for_brain() && mob_controlled(base.id.get(), synced, w)
 }
 /// `Mob.getControllingPassenger` is `rider`: the vehicle's first passenger (a
 /// player aboard sits first, `Entity.addPassenger`), the vehicle not NoAI,
@@ -1386,7 +1403,7 @@ mod tests {
                     rides: &rides,
                     ..w.clone()
                 };
-                drive(&mut vehicle, &vehicle_base, vehicle_synced.read(), &w);
+                update_control_flags(&mut vehicle, &vehicle_base, vehicle_synced.read(), &w);
                 assert_eq!(vehicle.ai.goals.disabled & CONTROLLED, CONTROLLED);
                 assert!(w.seen(rider_base.id.get()).is_none());
                 assert!(
@@ -1404,7 +1421,7 @@ mod tests {
                     .into(),
                     vec![rider.kind.id.clone()].into(),
                 ));
-                drive(
+                update_control_flags(
                     &mut vehicle,
                     &vehicle_base,
                     vehicle_synced.read(),
@@ -1415,7 +1432,7 @@ mod tests {
                 );
                 assert_eq!(vehicle.ai.goals.disabled & CONTROLLED, 0);
 
-                drive(
+                update_control_flags(
                     &mut vehicle,
                     &vehicle_base,
                     vehicle_synced.read(),
@@ -1426,7 +1443,7 @@ mod tests {
                 );
                 assert_eq!(vehicle.ai.goals.disabled & CONTROLLED, 0);
                 vehicle_synced.set_no_ai(true);
-                drive(&mut vehicle, &vehicle_base, vehicle_synced.read(), &w);
+                update_control_flags(&mut vehicle, &vehicle_base, vehicle_synced.read(), &w);
                 assert_eq!(vehicle.ai.goals.disabled & CONTROLLED, 0);
             }
         ));
@@ -1511,7 +1528,7 @@ mod tests {
                         rides: &first,
                         ..w.clone()
                     };
-                    drive(&mut ravager, &ravager_base, ravager_synced.read(), &w);
+                    update_control_flags(&mut ravager, &ravager_base, ravager_synced.read(), &w);
                     let off = ravager.ai.goals.disabled & CONTROLLED == CONTROLLED;
                     assert_eq!(!off, steers, "{members:?}, rider {}", ids[rider]);
                 }

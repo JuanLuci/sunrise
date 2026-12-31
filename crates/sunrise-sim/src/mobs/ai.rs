@@ -2493,6 +2493,10 @@ pub fn finish_tick(
     if start.is_none() {
         flower_contact_effects(m, base, synced, w);
     }
+    // Mob.tick, after LivingEntity.tick.
+    if start.is_none() && base.tick_count.is_multiple_of(5) {
+        super::riders::update_control_flags(m, base, synced.read(), w);
+    }
     // The species' own tick after the living tick, with or without AI.
     match m.species() {
         // CopperGolem.tick: updateWeathering.
@@ -3113,7 +3117,7 @@ impl<'a> BorrowedGoalSelectors<'a> {
     fn new(mob: &'a mut Mob) -> Self {
         Self {
             targets: std::mem::take(&mut mob.ai.targets),
-            goals: std::mem::take(&mut mob.ai.goals),
+            goals: mob.ai.goals.lend(),
             mob,
         }
     }
