@@ -191,6 +191,8 @@ public final class VanillaMobAiOracle {
         boolean spawning;
         /** The player hits a mob for 1 at the start of a tick: {tick, mob index}. */
         List<int[]> hurts = new ArrayList<>();
+        /** An animal is at full health and in love from the start of a tick: {tick, mob index}. */
+        List<int[]> loves = new ArrayList<>();
         /** The player feeds an animal, or uses another item on it, at the start of a tick
          *  (Animal.mobInteract with the item in its main hand): {tick, mob index, item id}. */
         List<Object[]> feeds = new ArrayList<>();
@@ -231,6 +233,7 @@ public final class VanillaMobAiOracle {
                 }
                 case "heart" -> s.hearts.add(f);
                 case "hurt" -> s.hurts.add(new int[] {Integer.parseInt(f[1]), Integer.parseInt(f[2])});
+                case "love" -> s.loves.add(new int[] {Integer.parseInt(f[1]), Integer.parseInt(f[2])});
                 case "feed", "interact" -> s.feeds.add(new Object[] {Integer.parseInt(f[1]), Integer.parseInt(f[2]), f[3]});
                 case "player" -> {
                     s.player = new double[] {Double.parseDouble(f[1]), Double.parseDouble(f[2]), Double.parseDouble(f[3])};
@@ -635,6 +638,7 @@ public final class VanillaMobAiOracle {
                             }
                         }
                         case "inlove" -> ((net.minecraft.world.entity.animal.Animal) mob).setInLoveTime(600);
+                        case "fire" -> mob.setRemainingFireTicks(Integer.parseInt(v));
                         case "nectar" -> method(net.minecraft.world.entity.animal.bee.Bee.class, "setHasNectar", boolean.class).invoke(mob, true);
                         case "tame" -> { if (mob instanceof net.minecraft.world.entity.animal.equine.AbstractHorse horse) horse.setTamed(true); }
                         // TamableAnimal.tame without the player entity: tamed (with its side effects) by the scenario's player.
@@ -646,6 +650,14 @@ public final class VanillaMobAiOracle {
                         case "strength" -> method(net.minecraft.world.entity.animal.equine.Llama.class, "setStrength", int.class)
                             .invoke(mob, Integer.parseInt(v));
                         case "dead" -> mob.setHealth(0.0F);
+                        // A camel standing (pose) or sitting (posesit) for N ticks.
+                        case "pose", "posesit" -> {
+                            var camel = (net.minecraft.world.entity.animal.camel.Camel) mob;
+                            long since = level.getGameTime() - Long.parseLong(v);
+                            boolean sits = kv[0].equals("posesit");
+                            if (sits) camel.setPose(net.minecraft.world.entity.Pose.SITTING);
+                            camel.resetLastPoseChangeTick(sits ? -since : since);
+                        }
                         // effect=<name>:<amplifier>, never running out.
                         case "effect" -> {
                             String[] ea = v.split(":");
@@ -802,6 +814,12 @@ public final class VanillaMobAiOracle {
                 for (int[] hurt : s.hurts) {
                     if (hurt[0] == t && hurt[1] < ENTS.size() && ENTS.get(hurt[1]) instanceof LivingEntity hurtMob && !hurtMob.isRemoved())
                         hurtMob.hurtServer(level, level.damageSources().playerAttack(player), 1.0F);
+                }
+                for (int[] love : s.loves) {
+                    if (love[0] == t && ENTS.get(love[1]) instanceof net.minecraft.world.entity.animal.Animal animal) {
+                        animal.setHealth(animal.getMaxHealth());
+                        animal.setInLoveTime(600);
+                    }
                 }
                 for (Object[] feed : s.feeds) {
                     int index = (Integer) feed[1];

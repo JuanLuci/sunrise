@@ -135,6 +135,8 @@ pub mod wither;
 #[cfg(test)]
 mod equine_graze_tests;
 #[cfg(test)]
+mod equine_step_tests;
+#[cfg(test)]
 mod invisible_follow_tests;
 #[cfg(test)]
 mod template_mob_tests;
@@ -3954,7 +3956,7 @@ impl Mob {
     }
     /// Stage construction-time `register_behaviors`: `NoBrain` for species with no
     /// brain, or the already-built brain for species whose brain is constructed inside
-    /// `ai::register` (warden, axolotl, tadpole). Lazy-brain species stage when their
+    /// `ai::register` (warden, axolotl, tadpole, camel). Lazy-brain species stage when their
     /// brain is built.
     fn stage_initial_mod_behaviors(&mut self) {
         if !mod_api::__private::entity_part_hooked(
@@ -4564,6 +4566,9 @@ impl Mob {
         } else {
             incoming
         };
+        if camel::is_camel(self.species()) {
+            camel::stand_up_when_hurt(self, base, level);
+        }
         // Wolf.actuallyHurt wears armor using the outer argument, not the container's
         // live damage, and skips LivingEntity.actuallyHurt entirely.
         let absorbed = self.wolf_armor_absorbs(&source, tags);

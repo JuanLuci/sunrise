@@ -1872,10 +1872,7 @@ fn ai_and_finish_tick_at(
             super::tame::update_persistent_anger(m, base, synced.read(), w);
         }
         // AbstractHorse.aiStep (it overrides LivingEntity.aiStep, which NoAI doesn't skip) and AbstractHorse.tick: a NoAI horse still swishes its tail before super.aiStep, then heals, grazes and runs its stand counter and animations.
-        let horse = super::equine::is_equine(m.species())
-            && !super::camel::is_camel(m.species())
-            && !super::llama::is_llama(m.species());
-        if horse {
+        if super::equine::is_equine(m.species()) {
             super::equine::tail_tick(m);
         }
         // Guardian.aiStep keeps the air and flops on land before its super.aiStep.
@@ -2157,10 +2154,7 @@ fn continue_ai_tail(
                         super::allay::update_duplication_cooldown(m);
                     }
                     // AbstractHorse.aiStep, Camel.tick, Bee.aiStep and WanderingTrader.aiStep have steps without AI.
-                    if super::camel::is_camel(m.species())
-                        || (super::equine::is_equine(m.species())
-                            && !super::llama::is_llama(m.species()))
-                    {
+                    if super::equine::is_equine(m.species()) {
                         super::equine::ai_step(m, base, synced, w, events);
                     }
                     if m.species() == Species::Bee {
@@ -2195,9 +2189,6 @@ fn continue_ai_tail(
                     }
                     if m.species() == Species::Shulker {
                         super::shulker::shell_tick(m, base, synced, w, events);
-                    }
-                    if m.species() == Species::TraderLlama {
-                        super::caravan::trader_llama_tick(m, synced, w);
                     }
                     if m.species() == Species::Fox {
                         super::fox::finish_ai_step(m, base, synced.read(), w, events);
@@ -2375,10 +2366,11 @@ pub(super) fn resume_movement(
 }
 
 /// The constructors that set `setCanFloat` on a navigation (a floater rises 0.04 a tick, the others 0.3).
-const FLOATERS: [Species; 6] = [
+const FLOATERS: [Species; 7] = [
     Species::Allay,
     Species::Armadillo,
     Species::Camel,
+    Species::CamelHusk,
     Species::Goat,
     Species::Parrot,
     Species::Wither,
@@ -3270,6 +3262,7 @@ fn finish_server_ai_step_from(
         || m.species() == Species::HappyGhast && m.is_baby()
         || m.species() == Species::CopperGolem
         || m.species() == Species::Axolotl
+        || super::camel::is_camel(m.species())
         || m.species() == Species::Tadpole;
     if stage.is_none() {
         // The bee's navigation waits while it pollinates.
@@ -3394,8 +3387,17 @@ fn tick_ai_controls(
     }
     if !super::axolotl::is_playing_dead(m) {
         m.move_control_tick(base, synced, w, events);
-        // BeeLookControl: still while angry.
-        if !(m.species() == Species::Bee && super::bee::angry(m, w)) {
+        let still = match m.species() {
+            // BeeLookControl: still while angry.
+            Species::Bee => super::bee::angry(m, w),
+            // CamelLookControl: still with a controlling passenger.
+            Species::Camel | Species::CamelHusk => {
+                super::equine::controlled(m)
+                    || super::riders::mob_controlled(base.id.get(), synced.read(), w)
+            }
+            _ => false,
+        };
+        if !still {
             m.look_control_tick(base);
         }
     }
