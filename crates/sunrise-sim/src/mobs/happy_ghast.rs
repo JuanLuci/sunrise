@@ -64,9 +64,30 @@ pub fn travel_speed(m: &Mob) -> f32 {
 }
 
 pub fn register(m: &mut Mob) {
+    // Made for an adult too: its brain never ticks, but it makes the draws.
+    super::animal_brain::make(m);
     // No world at construction, and no ghastling to grow out of yet: the
     // age crossing — the only grown_up — happens where the world is.
     setup(m, m.is_baby(), None);
+}
+/// `/data` loads into the live ghast: what it was doing goes on from `scratch` and `counter2`, and
+/// one whose age now crosses the boundary is set up for the new age, as [`setup`] does when it is fed.
+pub fn loaded_in_place(m: &mut Mob, was_baby: bool, scratch: [i32; 4], counter2: i32) {
+    m.extra.scratch = scratch;
+    m.extra.counter2 = counter2;
+    if was_baby && !m.is_baby() && scratch[0] == 2 {
+        // It has not ticked yet: vanilla set it up as a ghastling when it read its age.
+        m.extra.scratch[0] = 1;
+    }
+    // One that waits for its grown-up callback crossed the boundary before: this load's memories stay.
+    let waits = m.extra.scratch[0] == 3 && !m.is_baby();
+    if !waits && !is_set_up(m) {
+        setup(m, m.is_baby(), None);
+    }
+}
+/// Whether the last setup was the one for its age.
+fn is_set_up(m: &Mob) -> bool {
+    m.extra.scratch[0] == if m.is_baby() { 1 } else { 2 }
 }
 /// `adultGhastSetup` and `babyGhastSetup`: the ghastling flies with a
 /// `FlyingMoveControl` and has no goals (its brain drives it); the adult
@@ -122,7 +143,7 @@ fn setup(
     if matches!(was, 1 | 3)
         && let Some((base, synced, w)) = world
     {
-        super::animal_brain::grown_up(m, base, synced, w);
+        super::animal_brain::grown_up(m, base, synced, w, was == 3);
     }
     m.ai.mov.kind = MoveKind::Custom;
     m.ai.nav.kind = NavKind::Ground;
@@ -640,9 +661,8 @@ pub fn ensure_setup(
     synced: super::MobSyncedRef<'_>,
     w: Option<&MobWorld<'_>>,
 ) {
-    let baby = m.is_baby();
-    if m.extra.scratch[0] != if baby { 1 } else { 2 } {
-        setup(m, baby, w.map(|w| (base, synced, w)));
+    if !is_set_up(m) {
+        setup(m, m.is_baby(), w.map(|w| (base, synced, w)));
     }
 }
 /// `HappyGhast.aiStep`, `tick` and `checkRestriction`: the adult/baby
@@ -844,6 +864,82 @@ mod tests {
                 .walk_target
                 .present(),
             "adultGhastSetup must clear brain memories even on feeding"
+        );
+    }
+}
+
+#[cfg(test)]
+mod birth_tests {
+    use crate::mobs::{Mob, Species};
+    use crate::random_source::{record_seeds, replay_seeds, unique_seed};
+    use std::sync::Arc;
+    use sunrise_core::nbt::Tag;
+    use sunrise_core::random::{LegacyRandom, RandomSource};
+
+    /// `LivingEntity`'s constructor makes a grown happy ghast's brain as it makes a
+    /// ghastling's: one seed for its list and a delay for each of the five sensors. A
+    /// saved brain is made once more, and growing up makes none.
+    #[test]
+    fn a_happy_ghast_draws_its_sensor_delays_at_every_age() {
+        let mut kind = (*crate::mobs::sensor_scan_tests::kind()).clone();
+        kind.id = "minecraft:happy_ghast".into();
+        kind.species = Species::HappyGhast;
+        let kind = Arc::new(kind);
+        let drawn = |times: usize| {
+            let mut r = LegacyRandom::new(42);
+            // The constructor's yaw comes first.
+            r.next_float();
+            for _ in 0..5 * times {
+                r.next_int_bound(20).unwrap();
+            }
+            r.next_float()
+        };
+        // `complete` tells whether exactly this many steps were taken.
+        let steps = |n: usize| record_seeds(|| (0..n).map(|_| unique_seed()).max()).1;
+        let seeds = steps(1);
+        let mut built = replay_seeds(seeds.clone(), || {
+            Mob::with_random(kind.clone(), 0.0, LegacyRandom::new(42))
+        });
+        assert!(seeds.complete(), "built: one seed for its list");
+        assert_eq!(built.random.next_float(), drawn(1), "built");
+        let types = std::collections::HashMap::from([(kind.id.clone(), kind.clone())]);
+        for age in [0, -24000] {
+            for (brain, times) in [(false, 1), (true, 2)] {
+                let mut tag = vec![
+                    ("id", Tag::String((*kind.id).into())),
+                    ("NoAI", Tag::Byte(1)),
+                    ("Age", Tag::Int(age)),
+                ];
+                if brain {
+                    let none = Tag::compound(Vec::<(&str, Tag)>::new());
+                    tag.push(("Brain", Tag::compound([("memories", none)])));
+                }
+                let seeds = steps(times);
+                let (_, mut loaded, _) = replay_seeds(seeds.clone(), || {
+                    crate::entity_nbt::mob_from_nbt_with_random(
+                        &Tag::compound(tag),
+                        &types,
+                        2,
+                        None,
+                        &Default::default(),
+                        LegacyRandom::new(42),
+                    )
+                    .unwrap()
+                });
+                let name = format!("loaded, age {age}, brain {brain}");
+                assert!(seeds.complete(), "{name}: seeds");
+                assert_eq!(loaded.random.next_float(), drawn(times), "{name}");
+            }
+        }
+        let mut m = crate::mobs::TestMob::new(1, kind, sunrise_core::geometry::Vec3::ZERO, 0.0);
+        crate::mobs::finalize::set_age(&mut m.mob, &mut m.base, &mut m.synced, -24000, None);
+        m.random = LegacyRandom::new(42);
+        crate::mobs::ai::age_up(&mut m.mob, &mut m.base, &mut m.synced, 1200, true);
+        assert!(!m.is_baby());
+        assert_eq!(
+            m.random.next_float(),
+            LegacyRandom::new(42).next_float(),
+            "growing up"
         );
     }
 }
