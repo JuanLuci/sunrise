@@ -27,7 +27,7 @@ KINDS = {'item': (0.25, ',Item:{id:"minecraft:coal"}'), 'experience_orb': (0.5, 
          'oak_boat': (1.375, ''), 'minecart': (0.98, ''), 'pig': (0.9, STILL), 'zombie': (0.6, STILL),
          'firework_rocket': (0.25, ',LifeTime:100'), 'armor_stand': (0.5, ''), 'snowball': (0.25, ''),
          'arrow': (0.5, ''), 'ender_pearl': (0.25, ''), 'small_fireball': (0.3125, ',acceleration_power:0d'),
-         'wind_charge': (0.3125, ',acceleration_power:0d'),
+         'wind_charge': (0.3125, ',acceleration_power:0d'), 'shulker_bullet': (0.3125, ''),
          'falling_block': (0.98, ',BlockState:{Name:"minecraft:sand"},Time:1')}
 WALL = '/fill 3 200 1 3 203 8 stone'
 
@@ -111,6 +111,22 @@ def program():
                 cmd('/kill @e[tag=a]', name + ': kill')
                 cmd('/fill 2 200 2 3 200 2 air', name + ': remove')
                 cmd('/kill @e[type=item]', name + ': kill what it dropped')
+    # An item that came to rest under a portal meets it for up to 3 more ticks, on ticks its id picks: of four in a row,
+    # how many have each cooldown. The same fall without a portal, and items that slide on, are the controls.
+    cmd('/fill 0 200 0 12 200 5 stone', 'floor under the portal')
+    for portal, block in {**PORTALS, 'nothing': 'air'}.items():
+        for what, x, motion in ('rest', 2.5, '0d,-3d,0d'), ('slide', 1.9, '0.6d,-3d,0d'):
+            name = f'items that {what} under the {portal}'
+            cmd('/setblock 2 202 2 ' + block, name + ': portal')
+            for n, item in enumerate(('coal', 'stick', 'stone', 'dirt')):
+                cmd(f'/summon item {x} 203.3 2.5 {{Tags:["a"],PortalCooldown:100,Motion:[{motion}],'
+                    f'Item:{{id:"minecraft:{item}"}}}}', f'{name}: summon {n}', 1)
+            for tick in range(1, 13):
+                ops.append({'op': 'tick', 'n': 1})
+                for left in (*range(288, 301), 100 - tick):
+                    cmd(f'/execute if entity @e[tag=a,nbt={{PortalCooldown:{left}}}]', f'{name}: {left} left at {tick}')
+            cmd('/kill @e[tag=a]', name + ': kill')
+            cmd('/setblock 2 202 2 air', name + ': remove')
     return ops
 
 

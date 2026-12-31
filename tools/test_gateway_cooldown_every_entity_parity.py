@@ -21,7 +21,8 @@ KINDS = {kind: '' for kind in (
     'oak_boat', 'oak_chest_boat', 'bamboo_raft', 'bamboo_chest_raft', 'minecart', 'chest_minecart', 'furnace_minecart',
     'hopper_minecart', 'tnt_minecart', 'spawner_minecart', 'armor_stand', 'arrow', 'spectral_arrow', 'trident',
     'experience_orb', 'snowball', 'egg', 'experience_bottle', 'marker', 'item_display', 'block_display', 'text_display',
-    'interaction', 'ender_pearl', 'small_fireball', 'wind_charge')}
+    'interaction', 'ender_pearl', 'small_fireball', 'wind_charge',
+    'shulker_bullet')}
 KINDS |= {'pig': ',NoAI:1b', 'zombie': ',NoAI:1b', 'bat': ',NoAI:1b', 'ghast': ',NoAI:1b', 'spider': ',NoAI:1b',
           'item': ',Item:{id:"minecraft:coal"}', 'tnt': ',fuse:200s',
           'falling_block': ',BlockState:{Name:"minecraft:sand"},Time:1', 'firework_rocket': ',LifeTime:200'}
@@ -44,7 +45,8 @@ CASES += [(f'{a} then {b}', 200, [one(a, 'a'), one(b, 'b')], 50, {}) for a in PA
           if a != b and {a, b} not in ({'oak_boat', 'pig'}, {'oak_boat', 'item'})]
 CASES += [(f'{k} flying {motion} from {x} {y} {z}', 200, [one(k, 'a', '', x, y, z, motion)], 60,
            {8: '/summon ' + one('item', 'b')})
-          for k in ('arrow', 'minecart', 'item', 'oak_boat', 'tnt', 'pig', 'falling_block') for x, y, z, motion in (
+          for k in ('arrow', 'minecart', 'item', 'oak_boat', 'tnt', 'pig', 'falling_block', 'shulker_bullet')
+          for x, y, z, motion in (
               (-2.5, 200.3, 2.5, '3d,0d,0d'), (7.5, 200.3, 2.8, '-3d,0d,0d'), (2.5, 206.5, 2.5, '0d,-3d,0d'),
               (2.2, 194.5, 2.5, '0d,3d,0d'), (-3.5, 205.6, -2.5, '2.1d,-1.9d,1.7d'),
               (8.3, 204.9, 7.9, '-1.7d,-1.3d,-1.5d'), (1.4, 200.3, 2.5, '0.4d,0d,0d'))]
