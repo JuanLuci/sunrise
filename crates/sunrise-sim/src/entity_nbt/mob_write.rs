@@ -889,6 +889,9 @@ pub fn write_mob(
         }
         _ => {}
     }
+    if crate::mobs::animal_brain::made_at_birth(species) {
+        write_animal_memories(m, map);
+    }
     match id {
         // Fox.addAdditionalSaveData.
         "minecraft:fox" => {
@@ -1044,7 +1047,6 @@ pub fn write_mob(
                     "LastPoseTick".into(),
                     Tag::Long(crate::mobs::camel::synced_pose_tick(m, entity, game_time)),
                 );
-                write_animal_memories(m, map);
             }
             if id == "minecraft:horse" {
                 let loaded = map.get_str("Variant").and_then(int_value);
@@ -1264,7 +1266,6 @@ pub fn write_mob(
         // the state it is in, which is always written (`idle` when it is not
         // rolled up).
         "minecraft:armadillo" => {
-            write_animal_memories(m, map);
             map.insert(
                 "state".into(),
                 string(crate::mobs::armadillo::state_name(

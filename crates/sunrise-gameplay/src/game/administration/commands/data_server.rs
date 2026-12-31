@@ -301,10 +301,9 @@ impl crate::game::ServerGame<'_> {
                         unreadable_brain && slot.species() == sunrise_sim::mobs::Species::Allay;
                     new.random = slot.random.clone();
                     let mut old = std::mem::replace(slot, new);
+                    let was_baby = old.is_baby();
                     // A brain made with its mob stays, or is made again from the resident random.
-                    if slot.species() == sunrise_sim::mobs::Species::Armadillo
-                        || sunrise_sim::mobs::camel::is_camel(slot.species())
-                    {
+                    if sunrise_sim::mobs::animal_brain::made_at_birth(slot.species()) {
                         sunrise_sim::mobs::animal_brain::load_live(slot, &mut old, &tag);
                     }
                     // Entity.load updates saved data on the existing entity; lastTradedPlayer survives a live NoAI edit.
@@ -368,6 +367,14 @@ impl crate::game::ServerGame<'_> {
                         st.brain = was.brain;
                     }
                     slot.ai = old.ai;
+                    if slot.species() == sunrise_sim::mobs::Species::HappyGhast {
+                        sunrise_sim::mobs::happy_ghast::loaded_in_place(
+                            slot,
+                            was_baby,
+                            old.extra.scratch,
+                            old.extra.counter2,
+                        );
+                    }
                     // Mob.readAdditionalSaveData updates persistent home fields,
                     // while retaining the rest of the live AI/runtime state.
                     entity_nbt::read_mob_home(slot, &tag);
