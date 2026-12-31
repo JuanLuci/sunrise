@@ -725,7 +725,6 @@ allow_attributions = []
 "AbstractFurnaceBlockEntity.awardUsedRecipesAndPopExperience" = 4
 "AbstractFurnaceBlockEntity.dataAccess" = 1
 "AbstractFurnaceBlockEntity.serverTick" = 3
-"AbstractHorse.aiStep" = 1
 "AbstractHorse.getDismountLocationForPassenger" = 1
 "AbstractHorse.handleEating" = 4
 "AbstractHorse.isTamed" = 1
