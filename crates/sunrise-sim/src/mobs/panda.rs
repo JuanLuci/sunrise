@@ -1012,18 +1012,7 @@ struct PandaLook {
 }
 impl PandaLook {
     fn target(m: &Mob, cx: &Cx) -> Option<(Vec3, f64)> {
-        match get(m)?.look_at? {
-            Who::Player => {
-                cx.w.selected_player()
-                    .filter(|p| p.alive)
-                    .map(|p| (p.position, p.eye[1]))
-            }
-            Who::Mob(id) => {
-                cx.w.seen(id)
-                    .filter(|s| s.alive)
-                    .map(|s| (s.position, s.eye_y))
-            }
-        }
+        super::goals::look_target(cx.w, get(m)?.look_at?)
     }
 }
 impl Goal for PandaLook {
@@ -1042,8 +1031,7 @@ impl Goal for PandaLook {
             return false;
         }
         if st(m).look_at.is_none() {
-            let seen = m.can_see_player(cx.base, cx.w, 6.0);
-            st(m).look_at = seen.then_some(Who::Player);
+            st(m).look_at = m.player_to_look_at(cx.base, cx.w, 6.0);
         }
         acts(m, cx.w) && st(m).look_at.is_some()
     }
@@ -1057,10 +1045,12 @@ impl Goal for PandaLook {
     #[inline]
     fn start(&mut self, m: &mut Mob, _: &mut Cx) {
         self.look_time = reduced(40 + rnd(m, 40));
+        m.ai.looks_past_rider = matches!(st(m).look_at, Some(Who::Mob(_)));
     }
     #[inline]
     fn stop(&mut self, m: &mut Mob, _: &mut Cx) {
         st(m).look_at = None;
+        m.ai.looks_past_rider = false;
     }
     #[inline]
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
