@@ -264,6 +264,7 @@ impl crate::game::ServerGame<'_> {
                 if let Some(k) = kind {
                     set_key(&mut tag, "id", Tag::String(k.as_str().into()));
                 }
+                use sunrise_sim::mobs::animal_brain::made_at_birth;
                 let live = key.and_then(|key| lp.common.lv.bodies.mobs.get(key));
                 let load = || {
                     entity_nbt::mob_from_nbt_into(
@@ -276,12 +277,11 @@ impl crate::game::ServerGame<'_> {
                     )
                 };
                 // Vanilla builds no second mob: this one's brain gives way to the resident's below.
-                let loaded =
-                    if live.is_some_and(|m| sunrise_sim::mobs::camel::is_camel(m.species())) {
-                        sunrise_sim::random_source::discard_seeds(load)
-                    } else {
-                        load()
-                    };
+                let loaded = if live.is_some_and(|m| made_at_birth(m.species())) {
+                    sunrise_sim::random_source::discard_seeds(load)
+                } else {
+                    load()
+                };
                 let (loaded_base, mut new, mut synced) = loaded.ok_or_else(stale)?;
                 let angry_at = sunrise_sim::mobs::loaded_anger_target(&new, &tag);
                 sunrise_sim::mobs::armor::prepare(&new, self.common.motion.attributes());
@@ -303,6 +303,7 @@ impl crate::game::ServerGame<'_> {
                         unreadable_brain && slot.species() == sunrise_sim::mobs::Species::Allay;
                     new.random = slot.random.clone();
                     let old = std::mem::replace(slot, new);
+                    let was_baby = old.is_baby();
                     // Entity.load updates saved data on the existing entity; lastTradedPlayer survives a live NoAI edit.
                     if slot.species() == sunrise_sim::mobs::Species::Villager {
                         sunrise_sim::mobs::villager::ext_mut(slot).last_traded_player =
@@ -327,10 +328,13 @@ impl crate::game::ServerGame<'_> {
                     {
                         sunrise_sim::mobs::armadillo::delay_sensors(slot);
                     }
-                    // A camel's brain is made again from the resident random too.
-                    if sunrise_sim::mobs::camel::is_camel(slot.species()) {
+                    // A brain made with its mob is made again from the resident random too.
+                    if made_at_birth(slot.species()) {
                         slot.extra.animal_brain = old.extra.animal_brain;
                         sunrise_sim::mobs::animal_brain::read_common_memories(slot, &tag);
+                        if was_baby {
+                            sunrise_sim::mobs::happy_ghast::forget_if_grown(slot);
+                        }
                     }
                     // The anger's sounds and alerts, and a bear's stand, are runtime state.
                     if matches!(
