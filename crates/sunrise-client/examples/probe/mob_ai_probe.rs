@@ -76,6 +76,8 @@ struct Scenario {
     daycycle: bool,
     /// The player hits a mob for 1 at the start of a tick: (tick, mob index).
     hurts: Vec<(i32, usize)>,
+    /// An animal is at full health and in love from the start of a tick: (tick, mob index).
+    loves: Vec<(i32, usize)>,
     /// The player feeds an animal at the start of a tick (Animal.mobInteract):
     /// (tick, mob index, None); the scenario only feeds each animal its food.
     /// `interact` uses another item on a horse: (tick, mob index, Some(item)).
@@ -119,6 +121,7 @@ fn parse(text: &str) -> Vec<Scenario> {
             }
             "heart" => s.hearts.push(f.iter().map(|x| (*x).to_owned()).collect()),
             "hurt" => s.hurts.push((f[1].parse().unwrap(), f[2].parse().unwrap())),
+            "love" => s.loves.push((f[1].parse().unwrap(), f[2].parse().unwrap())),
             "feed" => s
                 .feeds
                 .push((f[1].parse().unwrap(), f[2].parse().unwrap(), None)),
@@ -1361,7 +1364,7 @@ pub fn main() -> sunrise_client::Result<()> {
                 .types
                 .get(&spec.kind)
                 .ok_or_else(|| format!("unknown mob {}", spec.kind))?;
-            let (mut m, base, mut synced) = spawn(
+            let (mut m, mut base, mut synced) = spawn(
                 Arc::new(kind.clone()),
                 100_000 + i as u32,
                 Vec3::new(spec.pos[0], spec.pos[1], spec.pos[2]),
@@ -1398,6 +1401,7 @@ pub fn main() -> sunrise_client::Result<()> {
                         &mut Vec::new(),
                     ),
                     "inlove" => m.extra.in_love = 600,
+                    x if x.starts_with("fire=") => base.fire_ticks = x[5..].parse().unwrap(),
                     "nectar" => sunrise_client::mobs::bee::set_has_nectar(&mut m, true),
                     "tame" => m.extra.tame = true,
                     "owned" => {
@@ -1406,6 +1410,14 @@ pub fn main() -> sunrise_client::Result<()> {
                     }
                     x if x.starts_with("age=") => m.extra.age = x[4..].parse().unwrap(),
                     x if x.starts_with("strength=") => m.extra.variant2 = x[9..].parse().unwrap(),
+                    // A camel standing (pose) or sitting (posesit) for N ticks.
+                    x if x.starts_with("pose=") => {
+                        m.extra.egg_time = -x[5..].parse::<i32>().unwrap()
+                    }
+                    x if x.starts_with("posesit=") => {
+                        m.extra.egg_time = -x[8..].parse::<i32>().unwrap();
+                        m.extra.camel_sitting = true;
+                    }
                     x if x.starts_with("hand=") => {
                         let (id, count) = x[5..].split_once('*').unwrap();
                         let stack =
@@ -1732,6 +1744,11 @@ pub fn main() -> sunrise_client::Result<()> {
                     }
                 }
                 events.append(&mut mobs.0[i].0.outbox);
+            }
+            for &(_, i) in s.loves.iter().filter(|love| love.0 == t) {
+                let (m, _, synced) = &mut mobs.0[i];
+                synced.set_health(m.attrs.max_health);
+                m.extra.in_love = 600;
             }
             for (tick, i, item) in &s.feeds {
                 let (tick, i) = (*tick, *i);
