@@ -417,6 +417,15 @@ pub(super) fn kind_for_species(species: Species) -> Option<Kind> {
     }
 }
 
+/// The species that make their brain with the mob, as every vanilla constructor does, and once
+/// more for a saved one; the others here still make theirs later.
+pub fn made_at_birth(species: Species) -> bool {
+    matches!(
+        kind_for_species(species),
+        Some(Kind::Armadillo | Kind::Camel | Kind::Ghastling)
+    )
+}
+
 /// `Brain.Provider.makeBrain`, as the mob's constructor calls it.
 pub fn make(m: &mut Mob) {
     build(m, &mut crate::random_source::unique_seed);

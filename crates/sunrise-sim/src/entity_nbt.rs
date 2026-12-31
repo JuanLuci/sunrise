@@ -4304,7 +4304,7 @@ fn write_axolotl_memories(m: &Mob, map: &mut EntityTagWriter) {
     );
 }
 
-/// The memories with a codec that an armadillo's or a camel's brain may hold.
+/// The memories with a codec that a brain made with its mob may hold.
 fn write_animal_memories(m: &Mob, map: &mut EntityTagWriter) {
     // Brain.pack writes the registered memories that have a codec. Start from
     // those slots so old saves cannot keep a runtime-only memory through a load.
@@ -4336,6 +4336,7 @@ fn write_animal_memories(m: &Mob, map: &mut EntityTagWriter) {
 }
 
 pub(crate) fn restore_animal_memories(m: &mut Mob, tag: &Tag) {
+    use crate::mobs::animal_brain::Kind;
     let Some(b) = m.extra.animal_brain.as_deref_mut() else {
         return;
     };
@@ -4351,7 +4352,7 @@ pub(crate) fn restore_animal_memories(m: &mut Mob, tag: &Tag) {
         boolean,
     );
     // Only the armadillo's brain registers it.
-    if b.kind == crate::mobs::animal_brain::Kind::Armadillo {
+    if b.kind == Kind::Armadillo {
         unpack_brain_memory(
             &mut b.mem.danger_detected_recently,
             memory("minecraft:danger_detected_recently"),
@@ -4368,6 +4369,10 @@ pub(crate) fn restore_animal_memories(m: &mut Mob, tag: &Tag) {
             &mut b.mem.gaze_cooldown_ticks,
         ),
     ] {
+        // A ghastling's brain has no gaze to wait for.
+        if b.kind == Kind::Ghastling && key == "minecraft:gaze_cooldown_ticks" {
+            continue;
+        }
         unpack_brain_memory(slot, memory(key), |v| number(v).map(|n| n as i32));
     }
     m.ai.panicking = b.mem.is_panicking.present();

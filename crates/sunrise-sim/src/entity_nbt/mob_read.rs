@@ -672,6 +672,8 @@ fn mob_from_nbt_at(
         m.extra.camel_sitting = tick < 0;
         // Camels are always tame (`Camel.register` in Sunrise).
         m.extra.tame = true;
+    }
+    if live_armadillo.is_none() && crate::mobs::animal_brain::made_at_birth(m.species()) {
         crate::mobs::animal_brain::read_saved(&mut m, tag);
     }
     if crate::mobs::nautilus::is_nautilus(m.species()) {
@@ -744,9 +746,6 @@ fn mob_from_nbt_at(
     if m.species() == crate::mobs::Species::Armadillo {
         let state = text(tag.get("state"));
         let scute_time = number(tag.get("scute_time")).map(|t| t as i32);
-        if live_armadillo.is_none() {
-            crate::mobs::animal_brain::read_saved(&mut m, tag);
-        }
         crate::mobs::armadillo::load(&mut m, state.as_deref(), scute_time);
     }
     if m.species() == crate::mobs::Species::Ravager {
