@@ -1,8 +1,9 @@
-//! What a converted mob carries over that lives outside `Mob`: its tags, its team and its mods'
-//! attachments (`Mob.convertTo`).
+//! What a converted mob carries over that lives outside `Mob`: its tags, its team, its portal
+//! cooldown and its mods' attachments (`Mob.convertTo`).
 
 impl crate::game::ServerGame<'_> {
-    /// Transfer the entity-owned state that is stored outside `Mob`.
+    /// Transfer the entity-owned state that is stored outside `Mob`. `to` must be in the level: its
+    /// tags live in its row there.
     pub(in crate::game) fn transfer_conversion_identity(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -29,6 +30,18 @@ impl crate::game::ServerGame<'_> {
             let new_name = uuid_text(to_uuid);
             self.common.score.board.add_to_team(&new_name, &team);
             self.common.score.board.remove_from_team(&old_name);
+        }
+        let portals = &mut lp.lv.portal_states.entities;
+        if let Some(cooldown) = portals.get(&from).map(|p| p.cooldown)
+            && cooldown != 0
+        {
+            portals.insert(
+                to,
+                sunrise_sim::nether_portal::PortalState {
+                    cooldown,
+                    process: None,
+                },
+            );
         }
     }
     /// `IEntityExtension.copyAttachmentsFrom(from, false)` (NeoForge's conversion copy): every
