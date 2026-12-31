@@ -1601,7 +1601,19 @@ impl ServerGame<'_> {
                         Ok(())
                     })?;
                 }
+                // The connected client answers its own teleports.
+                "answer_teleport" => {}
                 "use_block" => {
+                    // Clicks are refused until the client has answered a teleport: let it, without a tick.
+                    while self.server.lan.as_ref().is_some_and(|h| {
+                        (h.hub.guests.iter()).any(|g| g.awaiting_teleport.is_some() || g.landing)
+                    }) {
+                        self.harness_paused_tick(lp)?;
+                        if Instant::now() > deadline {
+                            return Err("use block: the teleport was not answered".into());
+                        }
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
                     // Exercise the connected owner's normal server packet route.
                     let pos = std::array::from_fn(|i| op["pos"][i].as_i64().unwrap_or(0) as i32);
                     let sequence = op["sequence"].as_i64().unwrap_or(0) as i32;

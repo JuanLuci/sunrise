@@ -3163,7 +3163,6 @@ impl crate::game::ServerGame<'_> {
             if last && let Some(host) = self.server.lan.as_mut() {
                 sunrise_level::spans::time("lan_end_tick", || host.hub.end_tick());
             }
-            self.wake_woken_guests(lp);
             let Some(host) = self.server.lan.take() else {
                 return;
             };
