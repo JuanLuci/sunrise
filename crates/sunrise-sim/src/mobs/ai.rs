@@ -2145,7 +2145,7 @@ fn continue_ai_tail(
             AiStage::AfterPush => {
                 if no_ai {
                     ageable_step(m, base, synced, w, level, events);
-                    animal_step(m, base, synced.read(), events);
+                    animal_step(m, synced.read());
                     if m.species() == Species::Chicken {
                         farm::chicken_egg_step(m, base, synced.read(), events);
                     }
@@ -2200,7 +2200,7 @@ fn continue_ai_tail(
                         m.climbing = m.ground.horizontal_collision;
                     }
                     ageable_step(m, base, synced, w, level, events);
-                    animal_step(m, base, synced.read(), events);
+                    animal_step(m, synced.read());
                     burn_undead(m, base, synced, w, events);
                     species_ai_step(m, base, synced, w, level, events)
                 }
@@ -2554,12 +2554,7 @@ pub(super) fn in_rain(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
     w.raining_at(x, y, z) || w.raining_at(x, top, z)
 }
 /// `Animal.aiStep`: age-based love clearing and countdown, following the age step. Both the normal and NoAI paths run it after the age step.
-fn animal_step(
-    m: &mut Mob,
-    base: &EntityBase,
-    synced: MobSyncedRef<'_>,
-    events: &mut Vec<MobEvent>,
-) {
+fn animal_step(m: &mut Mob, synced: MobSyncedRef<'_>) {
     if synced.alive() {
         if m.extra.age != 0 {
             m.extra.in_love = 0;
@@ -2567,22 +2562,14 @@ fn animal_step(
         if m.extra.in_love > 0 {
             m.extra.in_love -= 1;
             if m.extra.in_love % 10 == 0 {
-                // The heart's speed and getRandomX/Y/Z, drawn even on the server.
-                let (w, h) = (f64::from(m.width()), f64::from(m.height()));
-                let r = &mut m.random;
-                let velocity = [
-                    r.next_gaussian() * 0.02,
-                    r.next_gaussian() * 0.02,
-                    r.next_gaussian() * 0.02,
-                ];
-                let x = base.position().x + w * (2.0 * r.next_double() - 1.0);
-                let y = base.position().y + h * r.next_double() + 0.5;
-                let z = base.position().z + w * (2.0 * r.next_double() - 1.0);
-                events.push(MobEvent::ParticleAt {
-                    kind: "heart",
-                    at: [x, y, z],
-                    velocity,
-                });
+                // A heart's speed and place are drawn, but no heart is sent: only a client adds one here, and
+                // no client learns that the animal is in love. The hearts players see are entity event 18's.
+                for _ in 0..3 {
+                    m.random.next_gaussian();
+                }
+                for _ in 0..3 {
+                    m.random.next_double();
+                }
             }
         }
     }
@@ -4866,6 +4853,9 @@ mod oxygen_bonus_tests {
         }
     }
 }
+#[cfg(test)]
+#[path = "ai/tests/love_hearts_tests.rs"]
+mod love_hearts_tests;
 #[cfg(test)]
 #[path = "ai/tests/poison_effect_tests.rs"]
 mod poison_effect_tests;

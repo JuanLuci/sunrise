@@ -62,7 +62,7 @@ impl ServerGame<'_> {
                 && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
             {
                 // AgeableMob.ageUp: a grown cube is size 2 (SulfurCube.ageBoundaryReached).
-                sunrise_sim::mobs::ai::age_up(m, &mut base, &mut work, secs as i32, false);
+                sunrise_sim::mobs::ai::age_up(m, &mut base, &mut work, secs as i32, true);
                 self.settle_mob_row(lp, key, Some(&base), Some(&work));
             }
             self.consume_held(lp);
