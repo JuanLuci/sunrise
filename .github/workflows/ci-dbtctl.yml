@@ -1,0 +1,20 @@
+name: ci-dbtctl
+on: {push: {branches: [ci-dbtctl]}}
+permissions: {contents: read}
+env: {CARGO_INCREMENTAL: "0", SUNRISE_TELEMETRY_URL: "off"}
+jobs:
+  game:
+    runs-on: windows-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: rustup toolchain install 1.99.1 --profile minimal
+      - shell: bash
+        run: |
+          cargo +1.99.1 build --locked --profile fast -p sunrise-game --bin sunrise-client --no-default-features --features audio
+          mkdir out && cp target/fast/sunrise-client.exe out/ && cp target/fast/*.dll out/ 2>/dev/null || true
+          cargo +1.99.1 build --locked --profile fast -p sunrise-client-lib --bin sunrise-ctl
+          cp target/fast/sunrise-ctl.exe out/
+      - uses: actions/upload-artifact@v4
+        with: { name: game-dbtctl, path: out, retention-days: 5 }
