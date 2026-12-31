@@ -796,7 +796,7 @@ pub fn play_step(
     let at = [base.position().x, base.position().y, base.position().z];
     let baby = m.is_baby();
     let can_gallop = !matches!(m.species(), Species::Donkey | Species::Mule);
-    if m.rider.is_some() && can_gallop {
+    if is_vehicle(m, base.id.get(), w.rides) && can_gallop {
         m.ai.steps.gallop += 1;
         let count = m.ai.steps.gallop;
         if count > 5 && count % 3 == 0 {
