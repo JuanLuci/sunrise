@@ -52,11 +52,19 @@ pub(crate) mod off_level_tests {
                 game.admit_new_mob(lp, base, ColdBase::new(), vehicle);
                 game.admit_new_mob(lp, rider_base, ColdBase::new(), rider);
                 assert!(game.try_mount_mob(lp, 72, 71));
-                game.tick_creature_entities(lp).unwrap();
-                assert_eq!(
-                    game.mob_object(lp, 71).unwrap().ai.goals.disabled & (MOVE | JUMP | LOOK),
-                    MOVE | JUMP | LOOK
-                );
+                // `Mob.tick` asks who controls it every fifth tick.
+                let own = MOVE | JUMP | LOOK;
+                for tick in 1..=10 {
+                    if tick == 7 {
+                        game.dismount_mob(lp, 72);
+                    }
+                    game.tick_creature_entities(lp).unwrap();
+                    assert_eq!(
+                        game.mob_object(lp, 71).unwrap().ai.goals.disabled & own,
+                        if (5..10).contains(&tick) { own } else { 0 },
+                        "tick {tick}"
+                    );
+                }
                 assert_eq!(lp.common.lv.bodies.mobs.iter().len(), 2);
             });
         });
