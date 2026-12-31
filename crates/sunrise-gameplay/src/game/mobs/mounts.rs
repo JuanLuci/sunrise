@@ -1118,6 +1118,43 @@ impl ServerGame<'_> {
             self.native_entity_tame(lp, mob, &kind, Some(owner));
         }
     }
+    /// Runs `f` with the mount `key` back at `from`, turned to `yaw`: a goal lets riders off before that tick's move, and the event is handled after it.
+    fn with_mount_at(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        from: Vec3,
+        yaw: Option<f32>,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn),
+    ) {
+        let lv = &mut lp.common.lv;
+        let (Some(m), Some(base)) = (lv.bodies.mobs.get_mut(key), lv.store.base(key)) else {
+            return;
+        };
+        let (at, turned, pitch, old) = (base.position(), base.yaw, base.pitch, m.server_old().pos);
+        m.set_server_old_pos(from);
+        self.place_mount(lp, key, from, yaw.map(|yaw| (yaw, pitch)));
+        f(self, lp);
+        if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+            m.set_server_old_pos(old);
+            self.place_mount(lp, key, at, yaw.map(|_| (turned, pitch)));
+        }
+    }
+    fn place_mount(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        at: Vec3,
+        turn: Option<(f32, f32)>,
+    ) {
+        let mut edit = self.edit_server(lp);
+        let _ = edit.set_position(ServerOccupant::Entity(key), at);
+        if let Some((yaw, pitch)) = turn
+            && let Some((mut actor, _)) = edit.turn_view(key)
+        {
+            actor.set_rotation(yaw, pitch);
+        }
+    }
     pub(in crate::game::server_side) fn mount_event(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -1132,15 +1169,25 @@ impl ServerGame<'_> {
                     self.tame_mount(lp, mob);
                 }
             }
-            MobEvent::Buck { mob } => {
-                if self.acting_rides(lp, mob) {
-                    self.dismount_mount(lp);
-                } else {
-                    // ejectPassengers: a server's player gets off too, and the put-back at the end of `guest_turn` tells their client.
-                    for conn in self.guest_riders(lp, mob) {
-                        self.as_player(lp, conn, |g, lp| g.dismount_mount(lp));
+            MobEvent::Buck { mob, from, yaw } => {
+                let Some(key) = self.mob_key_by_id(lp, mob) else {
+                    return;
+                };
+                self.with_mount_at(lp, key, from, Some(yaw), |g, lp| {
+                    if g.acting_rides(lp, mob) {
+                        g.dismount_mount(lp);
+                    } else {
+                        // ejectPassengers: a server's player gets off too, and the put-back at the end of `guest_turn` tells their client.
+                        for conn in g.guest_riders(lp, mob) {
+                            g.as_player(lp, conn, |g, lp| g.dismount_mount(lp));
+                        }
                     }
-                }
+                    for (_, rider, player) in g.seated_passengers(lp, mob) {
+                        if !player {
+                            g.dismount_mob(lp, rider);
+                        }
+                    }
+                });
                 // RunAroundLikeCrazyGoal.tick: entity event 6, smoke.
                 self.mob_event_particles(lp, mob, 6);
             }
@@ -1149,43 +1196,31 @@ impl ServerGame<'_> {
                 let Some(key) = self.mob_key_by_id(lp, mob) else {
                     return;
                 };
-                let lv = &mut lp.common.lv;
-                let (Some(m), Some(base)) = (lv.bodies.mobs.get_mut(key), lv.store.base(key))
-                else {
-                    return;
-                };
-                let moved = (base.position(), m.server_old().pos);
-                m.set_server_old_pos(from);
-                let _ = self
-                    .edit_server(lp)
-                    .set_position(ServerOccupant::Entity(key), from);
-                if self.acting_rides(lp, mob) {
-                    self.leave_acting(lp);
-                }
-                for conn in self.guest_riders(lp, mob) {
-                    self.as_player(lp, conn, |g, lp| g.leave_acting(lp));
-                }
-                let riders: Vec<ActorRef> = self
-                    .level_occupant(lp, mob)
-                    .map(|v| {
-                        let store = &lp.common.lv.store;
-                        store
-                            .riding()
-                            .passengers_of(v)
-                            .iter()
-                            .filter_map(|p| Some(ActorRef::Entity(store.base(p.entity_key()?)?.id)))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                for rider in riders {
-                    let _ = self.stop_riding_actor(lp, rider, false);
-                }
-                if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
-                    m.set_server_old_pos(moved.1);
-                    let _ = self
-                        .edit_server(lp)
-                        .set_position(ServerOccupant::Entity(key), moved.0);
-                }
+                self.with_mount_at(lp, key, from, None, |g, lp| {
+                    if g.acting_rides(lp, mob) {
+                        g.leave_acting(lp);
+                    }
+                    for conn in g.guest_riders(lp, mob) {
+                        g.as_player(lp, conn, |g, lp| g.leave_acting(lp));
+                    }
+                    let riders: Vec<ActorRef> = g
+                        .level_occupant(lp, mob)
+                        .map(|v| {
+                            let store = &lp.common.lv.store;
+                            store
+                                .riding()
+                                .passengers_of(v)
+                                .iter()
+                                .filter_map(|p| {
+                                    Some(ActorRef::Entity(store.base(p.entity_key()?)?.id))
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    for rider in riders {
+                        let _ = g.stop_riding_actor(lp, rider, false);
+                    }
+                });
             }
             // `LivingEntity.stabAttack`: `target.stopRiding()`.
             MobEvent::StabDismount { target } => match target {
