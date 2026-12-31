@@ -1,9 +1,0 @@
-{
-  "source": "minecraft:water",
-  "neighbour": {
-    "block_tag": "minecraft:ice"
-  },
-  "becomes": {
-    "source": "minecraft:ice"
-  }
-}

@@ -1,2 +1,0 @@
-ids = ["method:prelude::ClientViewClientHost::current_contextual_bar", "type:ContextualBar"]
-why = "Adds the contextual-bar choice itself (#8315): current_contextual_bar reads Hud.nextContextualInfoState (Empty, Experience, Locator or JumpableVehicle) so a mod painting over minecraft:contextual_info_bar gates on the HUD's choice instead of reconstructing it from has_waypoints, jumpable_vehicle and jump_riding_scale."

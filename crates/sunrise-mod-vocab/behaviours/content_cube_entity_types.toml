@@ -1,7 +1,0 @@
-version = 1
-doc = "A content mod's entity type with the template `minecraft:slime` or `minecraft:magma_cube` is that cube under its own id: it keeps the template's `Size` state, size-scaled attributes, movement, attack and spawn clearance, saves and loads under its own id, its client replica takes the size from the template's synced data, and the children it splits into keep that id."
-tests = [
-    "crates/sunrise-gameplay/src/game/modding/cube_template_regression_tests.rs::cube_templates_keep_spawn_clearance_and_saved_state",
-    "crates/sunrise-sim/src/mobs/template_mob_tests.rs::content_cube_types_keep_cube_behaviour_and_split_identity",
-    "crates/sunrise-client-gameplay/src/game/network/remote_mob_data.rs::content_slime_receives_size_through_its_template_layout",
-]

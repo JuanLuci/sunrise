@@ -1,1 +1,0 @@
-cargo-sunrise-mod check_validates_registration_refusals_and_incomplete_execution test:registration_check daily own-sdk
