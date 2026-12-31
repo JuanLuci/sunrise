@@ -2338,6 +2338,9 @@ impl crate::game::ServerGame<'_> {
             }
             selection
         } else if mod_api::__private::listened(mod_api::HookId::LivingChangeTarget)
+            // Its look goal passes over a rider for the next player.
+            || !st.guests.is_empty()
+                && active_identity.is_some_and(|(_, player)| sunrise_sim::mobs::rides_on(&w, player, id))
             || rows.row(key).is_some_and(|r| {
                 sunrise_sim::mobs::tame::reads_another_player(
                     r.mob,
