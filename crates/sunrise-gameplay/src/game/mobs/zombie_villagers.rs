@@ -13,7 +13,7 @@ use sunrise_sim::{
     gossip::GossipType,
     lan::playerdata,
     mobs::{
-        Mob, MobEvent, MobSyncedRef, MobSyncedWork, Species, doors::is_zombie, drops, finalize,
+        Mob, MobEvent, MobSyncedRef, MobSyncedWork, Species, conversion, doors::is_zombie, drops,
         mob_synced_ref, villager, zombie_villager,
     },
     store::{
@@ -201,10 +201,12 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `ZombieVillager.finishConversion`: the villager returns with its data, trades and gossip, and the curer earns trust.
+    /// `at_conversion` is the zombie villager as it was when the cure ended, before the rest of its tick.
     pub(in crate::game) fn cure_zombie_villager(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
+        at_conversion: Option<(&Mob, &EntityBase, MobSyncedRef<'_>)>,
     ) {
         let Some(key) = self.mob_key_by_id(lp, id) else {
             return;
@@ -220,58 +222,21 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let at = old_base.position().components();
-        let Some(joined) = self
-            .create_mob_reason(
-                lp,
-                "minecraft:villager",
-                at,
-                old.persistent,
-                sunrise_gameplay_common::game::creatures::SpawnSite::Finalizing(
-                    sunrise_sim::mobs::spawn_rules::Reason::Conversion,
-                ),
-                None,
-            )
-            .and_then(|mob| self.insert_spawned_mob(lp, mob))
-        else {
+        let Some(vid) = self.convert_to_moved(
+            lp,
+            key,
+            &old,
+            "minecraft:villager",
+            conversion::Params::NONE,
+            false,
+            at_conversion,
+            |_, _lp, _| {},
+        ) else {
             return;
         };
-        let vid = joined.id;
-        // The villager's `addEffect(CONFUSION, 200)` asks `canBeAffected` first, on the fresh villager.
-        let nausea = self.can_be_affected(
-            lp,
-            Some(vid as i32),
-            "minecraft:villager",
-            "minecraft:nausea",
-        );
         let Some(vkey) = self.mob_key_by_id(lp, vid) else {
             return;
         };
-        let Some(mut villager_base) = lp.common.lv.store.base(vkey).copied() else {
-            return;
-        };
-        let Some(mut villager_synced) = lend_mob_synced(&lp.common.lv.store, vkey) else {
-            return;
-        };
-        let Some(v) = lp.common.lv.bodies.mobs.get_mut(vkey) else {
-            return;
-        };
-        let drops = convert_to_villager(
-            &old,
-            &old_base,
-            old_synced.read(),
-            v,
-            &mut villager_base,
-            &mut villager_synced,
-            nausea,
-        );
-        self.settle_mob_row(lp, vkey, Some(&villager_base), Some(&villager_synced));
-        self.convert_riding(lp, old_base.id.get(), vid);
-        self.seat_mob(lp, vid);
-        self.lan_add_joined_batch(lp, &joined.keys);
-        self.discard_converted_mob(lp, key);
-        for stack in drops {
-            self.spawn_item(lp, stack, at, [0.0; 3], 10);
-        }
         // `level.getPlayerByUUID(conversionStarter)`: the player who fed the apple, if still here.
         let starter = zombie_villager::cure(&old).and_then(|c| c.starter);
         let curer = starter.and_then(|uuid| Some((uuid, self.player_here(lp, uuid)?)));
@@ -287,7 +252,10 @@ impl crate::game::ServerGame<'_> {
         let Some((cured, cured_base)) = mob_body(lp, vkey) else {
             return;
         };
-        let villager_view = self.mob_entity(lp, cured, cured_base, villager_synced.read());
+        let Some(cured_synced) = mob_synced_ref(&lp.common.lv.store, vkey) else {
+            return;
+        };
+        let villager_view = self.mob_entity(lp, cured, cured_base, cured_synced);
         let zombie_view = self.mob_entity(lp, &old, &old_base, old_synced.read());
         if let Some((_, who)) = curer {
             self.for_player(lp, who, |g, lp| {
@@ -436,37 +404,36 @@ pub(in crate::game::server_side) fn convert_to_zombie_villager(
     carry_over(from, from_base, from_synced, to, to_base, to_synced);
     to.extra.age = if from.is_baby() { i32::MIN / 2 } else { 0 };
 }
-/// A cured zombie villager becomes a villager again, queasy for 10 seconds when `nausea` allows it.
-pub fn convert_to_villager(
-    from: &Mob,
-    from_base: &EntityBase,
-    from_synced: MobSyncedRef<'_>,
-    to: &mut Mob,
-    to_base: &mut EntityBase,
-    to_synced: &mut MobSyncedWork,
-    nausea: bool,
-) -> Vec<ItemStack> {
-    carry_over(from, from_base, from_synced, to, to_base, to_synced);
-    let mut drops_out = Vec::new();
-    // `EquipmentSlot.VALUES` order: main hand, off hand, feet, legs, chest, head.
-    for (slot, name) in drops::SLOTS.iter().take(6).enumerate() {
-        let Some(stack) = finalize::item_stack(from, slot) else {
+/// What `ZombieVillager.finishConversion` gives the villager `to` besides `conversion::single`: its trade
+/// data and gossip, and the cursed pieces in its inventory. Returns the pieces that drop.
+pub fn hand_over(from: &Mob, to: &mut Mob) -> Vec<ItemStack> {
+    let mut dropped = Vec::new();
+    for (slot, name) in drops::SLOTS.iter().enumerate() {
+        let Some(stack) = drops::slot_item(from, name) else {
             continue;
         };
-        drops::clear_slot(to, name);
         if stack.enchantment_level("minecraft:binding_curse") > 0 {
-            // `getIndex() + 300`: hands 0..1, then feet, legs, chest, head 0..3.
-            let index = if slot < 2 { slot } else { slot - 2 };
+            // `getIndex() + 300`: hands 0..1, then feet, legs, chest, head 0..3, body and saddle 0.
+            let index = match slot {
+                0 | 1 => slot,
+                2..=5 => slot - 2,
+                _ => 0,
+            };
             villager::ext_mut(to).inventory.set(index, Some(stack));
-        } else if drops::drop_chance(from, name) > 1.0 {
-            drops_out.push(stack);
+        } else if drops::is_preserved(from, name) {
+            dropped.push(stack);
         }
     }
-    to.extra.age = if from.is_baby() { -24000 } else { 0 };
-    if nausea {
-        to.add_effect(to_synced, "minecraft:nausea", 200, 0);
+    to.extra.variant = from.extra.variant;
+    to.extra.profession = from.extra.profession.clone();
+    to.extra.villager_level = from.extra.villager_level.max(1);
+    to.extra.trade = from.extra.trade.clone();
+    if let Some(old) = villager::ext(from) {
+        let new = villager::ext_mut(to);
+        new.gossips = old.gossips.clone();
+        new.data_finalized = old.data_finalized;
     }
-    drops_out
+    dropped
 }
 
 use sunrise_gameplay_common::game::side_ops::presentation::PresentationSideGameExt as _;
@@ -514,17 +481,17 @@ mod tests {
     fn to_villager(
         (from, from_synced): (&Mob, &MobSyncedWork),
         (to, to_synced): (&mut Mob, &mut MobSyncedWork),
-        nausea: bool,
     ) -> Vec<ItemStack> {
-        convert_to_villager(
+        conversion::single(
             from,
             &base_of(from),
             from_synced.read(),
             to,
             &mut base_of(to),
             to_synced,
-            nausea,
-        )
+            conversion::Params::NONE,
+        );
+        hand_over(from, to)
     }
 
     #[test]
@@ -549,14 +516,13 @@ mod tests {
         assert_eq!(zombie.extra.body_stack(), source.extra.body_stack());
         let mut cured = mob("minecraft:villager");
         let mut cured_synced = synced_of(&cured);
-        to_villager(
-            (&zombie, &zombie_synced),
-            (&mut cured, &mut cured_synced),
-            true,
+        let dropped = to_villager((&zombie, &zombie_synced), (&mut cured, &mut cured_synced));
+        assert!(dropped.is_empty());
+        assert_eq!(
+            cured.extra.body_stack(),
+            None,
+            "the cure keeps no equipment"
         );
-        assert_eq!(cured.extra.body_id(), Some("minecraft:wolf_armor"));
-        assert_eq!(cured.extra.body_damage(), 7);
-        assert_eq!(cured.extra.body_stack(), source.extra.body_stack());
     }
 
     #[test]
@@ -660,11 +626,7 @@ mod tests {
         assert_eq!(value(&zombie, Attr::MovementSpeed), 0.700_000_002_980_232_2);
         let mut cured = test_mob(Species::Villager, "minecraft:villager", &speed);
         let mut cured_synced = synced_of(&cured);
-        to_villager(
-            (&zombie, &zombie_synced),
-            (&mut cured, &mut cured_synced),
-            false,
-        );
+        to_villager((&zombie, &zombie_synced), (&mut cured, &mut cured_synced));
         assert_eq!(
             modifier_amount(&cured, Attr::MovementSpeed, "minecraft:effect.speed"),
             Some(0.400_000_005_960_464_5)
@@ -749,14 +711,14 @@ mod tests {
         let mut cured = mob(Species::Villager, "minecraft:villager");
         let mut cured_synced = synced_of(&cured);
         let mut cured_base = base_of(&cured);
-        convert_to_villager(
+        conversion::single(
             &zombie,
             &zombie_base,
             zombie_synced.read(),
             &mut cured,
             &mut cured_base,
             &mut cured_synced,
-            true,
+            conversion::Params::NONE,
         );
         assert!(cured_synced.silent());
         assert!(cured_synced.no_ai());
@@ -779,7 +741,7 @@ mod tests {
         let gear_synced = synced_of(&gear);
         let mut bare = mob(Species::Villager, "minecraft:villager");
         let mut bare_synced = synced_of(&bare);
-        let drops = to_villager((&gear, &gear_synced), (&mut bare, &mut bare_synced), true);
+        let drops = to_villager((&gear, &gear_synced), (&mut bare, &mut bare_synced));
         assert_eq!(drops.len(), 1);
         assert_eq!(drops[0].item.as_ref(), "minecraft:iron_sword");
         for slot in 0..=5 {
@@ -827,7 +789,13 @@ mod tests {
                         time: 0,
                         starter: None,
                     });
-                game.cure_zombie_villager(lp, zombie);
+                let gone = lp
+                    .common
+                    .lv
+                    .store
+                    .by_id(mod_api::EntityId::new(zombie).unwrap());
+                let gone: ServerOccupant = gone.unwrap();
+                game.cure_zombie_villager(lp, zombie, None);
                 let store = &lp.common.lv.store;
                 let occupant = |id: u32| -> ServerOccupant {
                     store.by_id(mod_api::EntityId::new(id).unwrap()).unwrap()
@@ -842,8 +810,66 @@ mod tests {
                     Species::Villager
                 );
                 assert_eq!(riding.first_passenger(cured), Some(occupant(chicken)));
-                assert!(!riding.is_passenger(occupant(zombie)));
-                assert!(!riding.has_passengers(occupant(zombie)));
+                assert!(!riding.is_passenger(gone));
+                assert!(!riding.has_passengers(gone));
+            });
+        });
+    }
+
+    /// `ConversionType.convertCommon`: the cured villager has the zombie villager's tags, its team and its portal cooldown, and keeps the type of its saved villager data.
+    #[test]
+    #[ignore = "daily"]
+    fn the_cure_hands_over_what_lives_outside_the_mob() {
+        use crate::game::native_entity_refs::tests::with_resident_game;
+        use sunrise_gameplay_common::game::creatures::SpawnSite;
+        use sunrise_sim::{nether_portal::PortalState, save::uuid_text};
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                let zombie = game
+                    .spawn_mob(
+                        lp,
+                        "minecraft:zombie_villager",
+                        [0.5, 64.0, 0.5],
+                        true,
+                        SpawnSite::Raw,
+                    )
+                    .unwrap();
+                let tags = ["kept".to_owned(), "too".to_owned()];
+                game.set_entity_tags(lp, Target::Mob(zombie), &tags);
+                game.load_scoreboard();
+                let name = uuid_text(game.uuid_for(lp, zombie));
+                game.common.score.board.add_team("red");
+                game.common.score.board.add_to_team(&name, "red");
+                let portal = PortalState {
+                    cooldown: 200,
+                    process: None,
+                };
+                lp.lv.portal_states.entities.insert(zombie, portal);
+                let key = game.mob_key_by_id(lp, zombie).unwrap();
+                let old = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
+                old.extra.variant = 5;
+                let ext = villager::ext_mut(old);
+                ext.data_finalized = true;
+                ext.cure = Some(zombie_villager::Cure {
+                    time: 0,
+                    starter: None,
+                });
+                game.cure_zombie_villager(lp, zombie, None);
+                let mut mobs = lp.common.lv.bodies.mobs.iter();
+                let (key, cured) = mobs
+                    .find(|(_, m)| m.species() == Species::Villager)
+                    .unwrap();
+                assert_eq!(cured.extra.variant, 5);
+                let id = lp.common.lv.store.base(key).unwrap().id.get();
+                let mut kept = game.tags_of(lp, Target::Mob(id));
+                kept.sort();
+                assert_eq!(kept, tags);
+                let cured_name = uuid_text(game.uuid_for(lp, id));
+                let board = &game.common.score.board;
+                let team = |name: &str| board.players_team(name).map(|t| t.name.clone());
+                assert_eq!(team(&cured_name).as_deref(), Some("red"));
+                assert_eq!(team(&name), None);
+                assert_eq!(lp.lv.portal_states.entities[&id].cooldown, 200);
             });
         });
     }
@@ -871,12 +897,12 @@ mod tests {
                         time: 0,
                         starter: None,
                     });
-                game.cure_zombie_villager(lp, zombie);
+                game.cure_zombie_villager(lp, zombie, None);
                 assert!(game.mob_key_by_id(lp, zombie).is_none());
                 assert!(!lp.common.lv.store.is_live(key));
                 assert_eq!(count_of(lp, Species::ZombieVillager), 0);
                 assert_eq!(count_of(lp, Species::Villager), 1);
-                game.cure_zombie_villager(lp, zombie);
+                game.cure_zombie_villager(lp, zombie, None);
                 assert_eq!(count_of(lp, Species::Villager), 1, "no second villager");
             });
         });

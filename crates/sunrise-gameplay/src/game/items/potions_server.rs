@@ -254,20 +254,7 @@ impl crate::game::ServerGame<'_> {
     /// `LivingEntity.canBeAffected` with the `mob_effect_applicable` hook:
     /// the event fires first, for every effect, and `Allow` or `Deny`
     /// decides; unanswered, the vanilla tag check runs. `entity` is a mob's
-    /// `Entity.getId`, None for the player.
-    pub(in crate::game) fn can_be_affected(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        entity: Option<i32>,
-        kind: &str,
-        effect: &str,
-    ) -> bool {
-        let key = brewing::effect(effect)
-            .and_then(|def| mod_api::__private::effect_key_by_index(def.index));
-        self.can_be_affected_resolved(lp, entity, kind, effect, key)
-    }
-
-    /// The validated registry path, also used by native operations without parsing a name again.
+    /// `Entity.getId`, None for the player; `key` is `effect`'s in the registry.
     pub(in crate::game) fn can_be_affected_resolved(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

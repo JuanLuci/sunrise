@@ -2750,9 +2750,14 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
             + self.random.next_double() * 0.2
             + self.random.next_double() * 0.2
     }
+    /// `VillagerDataHolder.finalizeVillagerType`: a villager whose data is final keeps its type.
     fn villager_type(&mut self, m: &mut Mob, base: &EntityBase) {
+        if super::villager::ext(m).is_some_and(|e| e.data_finalized) {
+            return;
+        }
         let at = block(base);
         m.extra.variant = self.level.mob_maps().villager_type(&self.level.biome(at));
+        super::villager::ext_mut(m).data_finalized = true;
     }
 
     /// `finalizeSpawn` of the mob's class.

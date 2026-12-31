@@ -77,11 +77,15 @@ fn converted_mobs_keep_command_tags_at_the_new_id_and_on_save() {
                 ),
                 ("NoAI", Tag::Byte(1)),
                 ("NoGravity", Tag::Byte(1)),
-                ("Tags", tags.clone()),
+                ("Tags", tags),
+                ("data", Tag::compound([("kept", Tag::Int(7))])),
                 ("sunrise:old_entity_only", Tag::Byte(1)),
             ]);
             let old_id = game.load_mob(lp, raw, None).unwrap();
-            assert_eq!(game.tags_of(lp, Target::Mob(old_id)), ["subject", from]);
+            // The set's order, as vanilla writes it, not the order they were loaded in.
+            let live = game.tags_of(lp, Target::Mob(old_id));
+            assert_eq!(live.len(), 2);
+            assert!(live.iter().any(|t| t == "subject") && live.iter().any(|t| t == from));
             let source_key = entity_key(lp, old_id).unwrap();
             let source = lp.common.lv.bodies.mobs.get(source_key).unwrap().clone();
             let new_id = game
@@ -98,21 +102,33 @@ fn converted_mobs_keep_command_tags_at_the_new_id_and_on_save() {
             assert_ne!(old_id, new_id);
             assert_eq!(
                 game.tags_of(lp, Target::Mob(new_id)),
-                ["subject", from],
+                live,
                 "converted ID must keep tags"
             );
             let new_key = entity_key(lp, new_id).unwrap();
             let saved = game.mob_tree_nbt(lp, new_key);
-            assert_eq!(saved.get("Tags"), Some(&tags));
+            let tags = live.iter().map(|t| Tag::String(t.as_str().into()));
+            assert_eq!(saved.get("Tags"), Some(&Tag::List(tags.collect())));
+            assert_eq!(
+                saved.get("data").and_then(|d| d.get("kept")),
+                Some(&Tag::Int(7))
+            );
             assert_eq!(
                 sunrise_sim::entity_nbt::kind(&saved).as_deref(),
                 Some(format!("minecraft:{to}").as_str())
             );
             assert_ne!(sunrise_sim::entity_nbt::uuid(&saved), Some(uuid));
             assert!(saved.get("sunrise:old_entity_only").is_none());
+            // Its compound has the tags it has now, not the ones it was loaded with.
+            assert!(game.set_entity_tags(lp, Target::Mob(new_id), &[from.to_owned()]));
+            let tree = game.mob_tree_nbt(lp, new_key);
+            assert_eq!(
+                tree.get("Tags"),
+                Some(&Tag::List(vec![Tag::String(from.into())]))
+            );
             game.remove_mob_now(lp, new_id, false);
             let reloaded = game.load_mob(lp, saved, None).unwrap();
-            assert_eq!(game.tags_of(lp, Target::Mob(reloaded)), ["subject", from]);
+            assert_eq!(game.tags_of(lp, Target::Mob(reloaded)), live);
         }
     })
 }
