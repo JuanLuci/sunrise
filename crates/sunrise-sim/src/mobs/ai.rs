@@ -1284,6 +1284,19 @@ fn tick_until_pause(
             },
         );
     }
+    if m.species() == Species::Skeleton {
+        // `Skeleton.tick` counts its freezing before super.tick too.
+        super::undead::skeleton_freezing(
+            m,
+            &mut Cx {
+                base: &mut *base,
+                synced: &mut *synced,
+                w,
+                level,
+                events,
+            },
+        );
+    }
     super::warden::pre_tick(m, base, synced.read(), w, events);
     if m.species() == Species::Strider {
         super::strider::pre_tick(m, base, synced.read(), w, events);
