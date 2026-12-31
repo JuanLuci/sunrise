@@ -132,6 +132,17 @@ impl crate::game::ServerGame<'_> {
     pub fn load_server_loot(&mut self) {
         if let Some(tables) = &self.server.world_tables.0 {
             self.common.server_items = Some(tables.items.clone());
+            // Without a tag file of their own the packs leave the prepared tags in place.
+            let files = sunrise_world::loot::PackOverlay::new(&tables.files);
+            let tagged = files.tag_kind("block").next().is_some()
+                || files.hidden_tags("block").next().is_some();
+            if tagged {
+                sunrise_level::spans::startup::time("world.block_tags", || {
+                    self.common.bind_block_tags();
+                });
+            } else {
+                self.common.unbind_block_tags();
+            }
             self.copy_loot_enchantment_answers(&tables.loot);
             self.server.server_loot.0.set(Some(tables.loot.clone()));
             global_loot_modifiers::bind_retained(
@@ -141,6 +152,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         self.common.server_items = None;
+        self.common.unbind_block_tags();
         let overlay = pack_files(&self.server.world_tables.0);
         let native = if mod_api::__private::mods().is_empty() {
             None

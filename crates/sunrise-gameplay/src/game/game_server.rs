@@ -573,6 +573,7 @@ impl crate::game::ServerGame<'_> {
         self.retire_worldgen_parts();
         self.server.server_loot.0.set(None);
         self.common.server_items = None;
+        self.common.unbind_block_tags();
         self.server.world_tables.0 = None;
         sunrise_sim::data_map_net::serve(None);
         let released = self.server.session.0.release();

@@ -201,8 +201,49 @@ pub struct FluidTags {
     pub bubble_column_can_occupy: u8,
 }
 
+/// One binding of the block tags and what follows from them.
+#[derive(Clone)]
+pub struct BlockTags {
+    named: Tags,
+    pub(super) all: FxHashMap<String, Arc<BlockSet>>, // LOOKUP
+    pub(super) leaf_distances: Box<[i32]>,
+}
+impl std::ops::Deref for BlockTags {
+    type Target = Tags;
+    fn deref(&self) -> &Tags {
+        &self.named
+    }
+}
+impl BlockTags {
+    pub(super) fn new(
+        all: FxHashMap<String, Arc<BlockSet>>, // LOOKUP
+        table: &StateTable,
+        props: &Props,
+    ) -> Self {
+        let named = Tags::resolve(&all);
+        let leaf_distances =
+            resolve_leaf_distances(table, props, &named.prevents_nearby_leaf_decay);
+        Self {
+            named,
+            all,
+            leaf_distances,
+        }
+    }
+    /// Whether every tag has the members it has in `all`; an absent tag is an empty one.
+    // LOOKUP
+    pub(super) fn has_members_of(&self, all: &FxHashMap<String, Arc<BlockSet>>) -> bool {
+        // LOOKUP
+        let within = |a: &FxHashMap<String, Arc<BlockSet>>, b: &FxHashMap<_, _>| {
+            // ORDER-FREE: every tag is compared
+            a.iter()
+                .all(|(tag, set)| set.0.iter().all(|word| *word == 0) || b.get(tag) == Some(set))
+        };
+        within(&self.all, all) && within(all, &self.all)
+    }
+}
+
 /// A set of blocks (a resolved block tag).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BlockSet(Vec<u64>);
 impl BlockSet {
     pub fn with_capacity(blocks: usize) -> Self {
@@ -250,13 +291,13 @@ pub struct BlockData {
     pub link: Option<BlockId>,
     /// Second block link: attached stem (stems) or stem (attached stems).
     pub link2: Option<BlockId>,
-    /// Support blocks (stems, plants); a content mod's connecting block's
+    /// The tag of support blocks (stems, plants); a content mod's connecting block's
     /// `connects_to` (a `PipeBlock` alone in its chain).
-    pub support_tag: Option<Arc<BlockSet>>,
-    pub support_tag2: Option<Arc<BlockSet>>,
+    pub support_tag: Option<Arc<str>>,
+    pub support_tag2: Option<Arc<str>>,
     /// Declared block tag of prior blocks whose block entity survives when
     /// replaced by this block (`BlockBehaviour.shouldChangedStateKeepBlockEntity`).
-    pub keep_block_entity_from: Option<Arc<BlockSet>>,
+    pub keep_block_entity_from: Option<Arc<str>>,
     pub feature: Option<Arc<str>>,
     pub grow_probability: f64,
     pub growth_direction: Direction,
@@ -823,12 +864,7 @@ fn build_with_gameplay<G: GameplayStateSource>(
         }
         all_tags.insert(name.clone(), Arc::new(set));
     }
-    let tags = Tags::resolve(&all_tags);
-    let tag = |name: &str| -> Option<Arc<BlockSet>> {
-        all_tags
-            .get(name.strip_prefix('#').unwrap_or(name))
-            .cloned()
-    };
+    let tag = |name: &str| Arc::<str>::from(name.strip_prefix('#').unwrap_or(name));
 
     // Collision shapes.
     let collision_file = BlockTableFile::open(&root.join("cached-collision.nbt"), registry)?;
@@ -1031,13 +1067,11 @@ fn build_with_gameplay<G: GameplayStateSource>(
         let support_tag = ["stemSupportBlocks", "supportBlocks", "connectsTo"]
             .into_iter()
             .find_map(|k| field(k).and_then(Value::as_str))
-            .and_then(tag);
-        let support_tag2 = field("fruitSupportBlocks")
-            .and_then(Value::as_str)
-            .and_then(tag);
+            .map(tag);
+        let support_tag2 = field("fruitSupportBlocks").and_then(Value::as_str).map(tag);
         let keep_block_entity_from = field("keepBlockEntityFrom")
             .and_then(Value::as_str)
-            .and_then(tag);
+            .map(tag);
         let feature = field("feature")
             .and_then(Value::as_str)
             .or_else(|| {
@@ -1175,16 +1209,14 @@ fn build_with_gameplay<G: GameplayStateSource>(
             }
         }
     }
-    let leaf_distances = resolve_leaf_distances(&table, &props, &tags.prevents_nearby_leaf_decay);
+    let prepared_tags = Arc::new(BlockTags::new(all_tags, &table, &props));
     Ok(Behaviours::from(BlockTables {
         table,
         props,
         named,
-        tags,
+        prepared_tags,
         item_axes,
-        all_tags,
         facts,
-        leaf_distances,
         shapes,
         shape_info,
         fluid_tags,
@@ -1197,7 +1229,7 @@ fn build_with_gameplay<G: GameplayStateSource>(
     }))
 }
 
-pub(super) fn resolve_leaf_distances(
+fn resolve_leaf_distances(
     table: &StateTable,
     props: &Props,
     prevents_nearby_leaf_decay: &BlockSet,
@@ -1412,17 +1444,14 @@ pub(super) fn inert_support_fixture() -> Behaviours {
             collision_offset: None,
         })
         .collect();
-    let tags = Tags::default();
-    let leaf_distances = resolve_leaf_distances(&table, &props, &tags.prevents_nearby_leaf_decay);
+    let prepared_tags = Arc::new(BlockTags::new(FxHashMap::default(), &table, &props));
     Behaviours::from(BlockTables {
         table,
         props,
         named,
-        tags,
+        prepared_tags,
         item_axes: Arc::default(),
-        all_tags: FxHashMap::default(),
         facts,
-        leaf_distances,
         shapes: Vec::new(),
         shape_info: Vec::new(),
         fluid_tags: FluidTags::default(),
@@ -1577,17 +1606,14 @@ pub(super) fn can_place_fixture() -> (BlockRegistry, Behaviours) {
         })
         .collect();
     let liquid_blocks = FluidBlockBindings::new(&registry).unwrap();
-    let tags = Tags::default();
-    let leaf_distances = resolve_leaf_distances(&table, &props, &tags.prevents_nearby_leaf_decay);
+    let prepared_tags = Arc::new(BlockTags::new(FxHashMap::default(), &table, &props));
     let behaviours = Behaviours::from(BlockTables {
         table,
         props,
         named,
-        tags,
+        prepared_tags,
         item_axes: Arc::default(),
-        all_tags: FxHashMap::default(),
         facts,
-        leaf_distances,
         shapes: Vec::new(),
         shape_info: Vec::new(),
         fluid_tags: FluidTags::default(),
@@ -1738,17 +1764,14 @@ pub(super) fn scaffolding_fixture() -> (BlockRegistry, Behaviours) {
         },
     );
     let liquid_blocks = FluidBlockBindings::new(&registry).unwrap();
-    let tags = Tags::default();
-    let leaf_distances = resolve_leaf_distances(&table, &props, &tags.prevents_nearby_leaf_decay);
+    let prepared_tags = Arc::new(BlockTags::new(FxHashMap::default(), &table, &props));
     let behaviours = BlockTables {
         table,
         props,
         named,
-        tags,
+        prepared_tags,
         item_axes: Arc::default(),
-        all_tags: FxHashMap::default(),
         facts,
-        leaf_distances,
         shapes: Vec::new(),
         shape_info: Vec::new(),
         fluid_tags: FluidTags::default(),

@@ -1196,6 +1196,7 @@ type SoughtBlocks =
 struct AwaitingInside<'a, 'g, B> {
     game: &'a crate::game::ServerGame<'g>,
     lp: &'a crate::game::server_side::ServerTurn,
+    behaviours: &'a sunrise_world::level::Behaviours,
     bounds_at: B,
     sought: SoughtBlocks,
 }
@@ -1216,7 +1217,7 @@ impl<B: Fn(Vec3) -> Aabb> sunrise_sim::block_contact::InsideWalk for AwaitingIns
     }
     /// Every other block is passed over like air: it neither answers nor changes the step count.
     fn is_air(&self, state: sunrise_world::registry::BlockStateId) -> bool {
-        !(self.sought)(self.game.common.res.behaviours(), state)
+        !(self.sought)(self.behaviours, state)
     }
     /// `TripWireBlock` gives its outline; plates, buttons and detector rails keep the whole block.
     fn inside_shape(
@@ -1433,6 +1434,7 @@ impl crate::game::ServerGame<'_> {
             let mut walk = AwaitingInside {
                 game: self,
                 lp,
+                behaviours,
                 bounds_at,
                 sought,
             };

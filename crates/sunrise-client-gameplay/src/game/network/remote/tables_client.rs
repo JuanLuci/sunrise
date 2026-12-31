@@ -45,6 +45,7 @@ impl ClientGame<'_> {
             Arc::make_mut(enchantments).entity_tags = Arc::clone(items.entity_type_tags.members());
         }
         self.common.server_items = Some(Arc::new(items));
+        self.common.bind_block_tags();
         // A loaded shader pack's `%tag` ids follow these tags at once, not at the next frame.
         self.sync_pack_ids();
         self.install_remote_registry_snapshots();

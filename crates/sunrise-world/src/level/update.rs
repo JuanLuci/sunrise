@@ -29,6 +29,7 @@ impl Behaviours {
                 .block_data(new)
                 .keep_block_entity_from
                 .as_ref()
+                .and_then(|tag| self.tag(tag))
                 .is_some_and(|set| set.contains(old))
     }
 

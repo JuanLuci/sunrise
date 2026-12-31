@@ -1393,9 +1393,12 @@ pub fn falling_block_visible(state: BlockStateId, cell: BlockStateId) -> bool {
 /// The data loaded once at startup and never changed: blocks, items,
 /// recipes, biomes, mobs, collision and motion. Read-only and `Send + Sync`,
 /// so the client and an integrated server thread can share one copy.
+/// Only the open world's block tags are its own.
 pub struct Resources {
-    pub core: WorldCore,
-    pub rest: std::sync::OnceLock<WorldRest>,
+    pub core: Arc<WorldCore>,
+    pub rest: Arc<std::sync::OnceLock<WorldRest>>,
+    /// The block rules over the open world's tags, where those differ from the prepared ones.
+    world_behaviours: Option<Arc<Behaviours>>,
 }
 
 pub struct WorldCore {

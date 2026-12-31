@@ -13,8 +13,8 @@ fn tagged_fixture(stone: bool) -> Fixture {
     if stone {
         set.insert(behaviours.table.block_by_name("minecraft:stone").unwrap());
     }
-    behaviours
-        .all_tags
+    Arc::make_mut(&mut behaviours.tags)
+        .all
         .insert("mymod:eternal_flame".into(), Arc::new(set));
     Fixture {
         registry,

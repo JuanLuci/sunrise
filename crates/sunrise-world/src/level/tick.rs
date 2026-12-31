@@ -958,6 +958,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
             && data
                 .support_tag2
                 .as_ref()
+                .and_then(|tag| b.tag(tag))
                 .is_some_and(|tag| b.in_set(below_state, tag))
             && let (Some(fruit), Some(stem)) = (data.link, data.link2)
         {

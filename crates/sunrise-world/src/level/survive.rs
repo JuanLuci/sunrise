@@ -586,6 +586,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
                 Class::AttachedStem | Class::NetherFungus | Class::NetherRoots | Class::Stem => {
                     data.support_tag
                         .as_ref()
+                        .and_then(|tag| b.tag(tag))
                         .is_some_and(|tag| b.in_set(ground, tag))
                 }
                 Class::Azalea => b.in_set(ground, &t.supports_azalea),

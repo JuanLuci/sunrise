@@ -22,7 +22,8 @@ impl crate::game::ServerGame<'_> {
             self.common.transactions.is_empty(),
             "refresh_infiniburn must run at a settled boundary",
         );
-        let block_count = self.res.behaviours().table.block_count();
+        let behaviours = self.res.shared_behaviours().clone();
+        let block_count = behaviours.table.block_count();
         let golem_heads = self.resolve_golem_heads();
         let active_infiniburn = self.resolve_level_infiniburn(self.dimension_type(lp));
         let active_changed = !block_set_eq(
@@ -34,6 +35,10 @@ impl crate::game::ServerGame<'_> {
             &active_infiniburn,
             block_count,
         );
+        lp.common
+            .lv
+            .world
+            .authoritative_group_lifetime(behaviours.clone());
         lp.common.lv.world.golem_heads = Some(golem_heads.clone());
         lp.common.lv.world.item_catalog = self.res.shared_items();
         lp.common.lv.world.infiniburn = Some(active_infiniburn);
@@ -64,6 +69,9 @@ impl crate::game::ServerGame<'_> {
                     &golem_heads,
                     block_count,
                 );
+            common
+                .world
+                .authoritative_group_lifetime(behaviours.clone());
             common.world.infiniburn = Some(set);
             common.world.golem_heads = Some(golem_heads.clone());
             common.world.item_catalog = self.common.res.shared_items();

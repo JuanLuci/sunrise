@@ -311,6 +311,48 @@ fn client_placement_prediction_reads_the_synced_block_tags() {
     });
 }
 
+/// The server's own block tags decide where a guest's plant stands; its next world starts over.
+#[cfg(feature = "client")]
+#[test]
+#[ignore = "daily"]
+fn a_guest_predicts_a_plant_on_the_ground_the_servers_tags_give_it() {
+    use crate::game::client_side::remote_tags::tests::{sync_damage_types, update};
+    on_a_client(Vec::new().into(), |game| {
+        game.with_here(|game, lp| {
+            let registry = game.pack.assets.registry;
+            let state = |name: &str| registry.default_state(name).unwrap();
+            let world = &mut lp.common.lv.world;
+            world.set(0, 64, 0, state("minecraft:gold_block")).unwrap();
+            world.set(1, 64, 0, state("minecraft:water")).unwrap();
+            sync_damage_types(game);
+            let builtin = game.client.remote.as_ref().unwrap().builtin.clone();
+            let cane = ItemStack::new("minecraft:sugar_cane", 1);
+            for (ground, placed) in [
+                ("minecraft:sand", false),
+                ("minecraft:gold_block", true),
+                ("minecraft:sand", false),
+                ("minecraft:gold_block", true),
+            ] {
+                let tags = [(
+                    "minecraft:block",
+                    "minecraft:supports_sugar_cane",
+                    &[ground][..],
+                )];
+                game.handle_packet(lp, C::UpdateTags(update(&builtin, &tags)))
+                    .unwrap();
+                let place = game.remote_can_place(lp, &top_of(0, 0), &cane);
+                assert_eq!(place.is_some(), placed, "{ground}");
+            }
+            let own = |res: &sunrise_gameplay_common::game::Resources| {
+                !std::ptr::eq(res.behaviours(), res.prepared().behaviours())
+            };
+            assert!(own(&game.common.res));
+            game.leave_server(lp, None).unwrap();
+            assert!(!own(&game.common.res), "the next world starts over");
+        });
+    });
+}
+
 #[cfg(feature = "client")]
 pub(crate) struct StorageFacing;
 #[cfg(feature = "client")]

@@ -5,7 +5,7 @@
 //! level's from the references it takes when it is built ([`BlockTables::with_side_tables`]).
 //! The motion views (`GameSide`) keep the game's own (#6626).
 use super::{
-    CommonGame, PackResources, Resources, WorldRest,
+    CommonGame, PackResources, Resources,
     api_values::TryIntoEngine,
     native_world_read_common::{api_fluid_state, engine_fluid_kind},
 };
@@ -18,7 +18,9 @@ use sunrise_core::geometry::VoxelShape;
 use sunrise_items::items::ItemStack;
 use sunrise_mod_package::content::FluidMeasures;
 use sunrise_world::fluid::FluidKind;
-use sunrise_world::level::{fluid_drip_particle, fluid_explosion_resistance, fluid_randomly_ticks};
+use sunrise_world::level::{
+    Behaviours, fluid_drip_particle, fluid_explosion_resistance, fluid_randomly_ticks,
+};
 use sunrise_world::registry::BlockStateId;
 
 /// Borrowed views of the game's block registry, facts and behaviour tables.
@@ -317,25 +319,26 @@ impl<'a> BlockTables<'a> {
         state: BlockState,
     ) -> Result<Option<mod_api::PushReaction>, mod_api::LevelReadError> {
         use mod_api::{BlockStateError, LevelReadError};
-        let rest = self.res.rest.get().ok_or(LevelReadError::Unavailable)?;
+        self.res.rest.get().ok_or(LevelReadError::Unavailable)?;
         let state = match state.try_into_engine(&()) {
             Ok(state) => state,
             Err(BlockStateError::UnknownBlock | BlockStateError::UnknownState) => return Ok(None),
             Err(_) => return Err(LevelReadError::Unavailable),
         };
         Ok(Some(super::api_values::api_push_reaction(
-            rest.behaviours.piston_reaction(state),
+            self.res.behaviours().piston_reaction(state),
         )))
     }
 
     /// Require published weathering tables before resolving the API state to its engine ID.
-    fn weathering_state(&self, state: BlockState) -> Option<(&WorldRest, BlockStateId)> {
-        Some((self.res.rest.get()?, state.try_into_engine(&()).ok()?))
+    fn weathering_state(&self, state: BlockState) -> Option<(&Behaviours, BlockStateId)> {
+        self.res.rest.get()?;
+        Some((self.res.behaviours(), state.try_into_engine(&()).ok()?))
     }
 
     pub fn block_weathering_age(&self, state: BlockState) -> Option<WeatheringAge> {
-        let (rest, state) = self.weathering_state(state)?;
-        Some(match rest.behaviours.weathering_age(state)? {
+        let (behaviours, state) = self.weathering_state(state)?;
+        Some(match behaviours.weathering_age(state)? {
             0 => WeatheringAge::Unaffected,
             1 => WeatheringAge::Exposed,
             2 => WeatheringAge::Weathered,
@@ -345,13 +348,13 @@ impl<'a> BlockTables<'a> {
     }
 
     pub fn block_next_weathering_stage(&self, state: BlockState) -> Option<BlockStateId> {
-        let (rest, state) = self.weathering_state(state)?;
-        rest.behaviours.weathering_next(state)
+        let (behaviours, state) = self.weathering_state(state)?;
+        behaviours.weathering_next(state)
     }
 
     pub fn block_previous_weathering_stage(&self, state: BlockState) -> Option<BlockStateId> {
-        let (rest, state) = self.weathering_state(state)?;
-        rest.behaviours.weathering_previous(state)
+        let (behaviours, state) = self.weathering_state(state)?;
+        behaviours.weathering_previous(state)
     }
 
     pub fn block_state_waxed(&self, state: BlockState) -> Option<BlockStateId> {
@@ -360,8 +363,8 @@ impl<'a> BlockTables<'a> {
     }
 
     pub fn block_state_unwaxed(&self, state: BlockState) -> Option<BlockStateId> {
-        let (rest, state) = self.weathering_state(state)?;
-        if let Some(unwaxed) = rest.behaviours.mapped_unwaxed(state) {
+        let (behaviours, state) = self.weathering_state(state)?;
+        if let Some(unwaxed) = behaviours.mapped_unwaxed(state) {
             return Some(unwaxed);
         }
         let registry = self.pack.assets.registry;
