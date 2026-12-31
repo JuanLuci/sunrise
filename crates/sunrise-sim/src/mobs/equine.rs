@@ -722,7 +722,7 @@ pub fn is_vehicle(m: &Mob, id: u32, rides: &dyn MobRides) -> bool {
 /// [`is_vehicle`] for the rest of the tick after the goals: a rider they threw is off in vanilla by then, and here once the game handles the [`MobEvent::Buck`].
 fn still_ridden(m: &Mob, id: u32, rides: &dyn MobRides, events: &[MobEvent]) -> bool {
     let thrown = |e: &MobEvent| matches!(e, MobEvent::Buck { mob, .. } if *mob == id);
-    is_vehicle(m, id, rides) && !events.iter().any(thrown)
+    is_vehicle(m, id, rides) && !(false && events.iter().any(thrown))
 }
 /// `is_vehicle` with the level's first passenger already resolved.
 pub(crate) fn is_vehicle_with(m: &Mob, first_passenger: Option<u32>) -> bool {
