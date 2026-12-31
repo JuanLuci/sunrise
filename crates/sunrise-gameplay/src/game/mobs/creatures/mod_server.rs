@@ -1408,6 +1408,9 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         let from_id = lp.common.lv.store.base(from_key)?.id.get();
+        // These two convert before `super.tick()`, so the old mob's own tick still runs after it: here that tick has already run.
+        let before_its_tick = at_conversion.is_some()
+            && matches!(from.species(), Species::ZombieVillager | Species::Skeleton);
         self.edit_server(lp)
             .clear_life_bits(from_key, RuntimeBits::REMOVAL_PENDING);
         let t = self.common.res.mob_types().get(kind).cloned()?;
@@ -1452,7 +1455,6 @@ impl crate::game::ServerGame<'_> {
             &mut new.synced,
             params,
         );
-        self.transfer_conversion_identity(lp, from_id, id, new.base.uuid);
         if matches!(from.species(), Species::Zombie | Species::Husk) {
             let at = from_base.position().components();
             let special = self.common.local_difficulty(&lp.common, at).special();
@@ -1464,6 +1466,7 @@ impl crate::game::ServerGame<'_> {
             );
         }
         let mut nauseous = false;
+        let mut dropped = Vec::new();
         match (from.species(), kind) {
             (Species::Tadpole, "minecraft:frog") | (Species::Villager, "minecraft:witch") => {
                 if !self.finalize_with(lp, &mut new, SpawnReason::Conversion, None) {
@@ -1480,6 +1483,13 @@ impl crate::game::ServerGame<'_> {
             | (Species::Piglin | Species::PiglinBrute, "minecraft:zombified_piglin") => {
                 nauseous = true;
             }
+            (Species::ZombieVillager, "minecraft:villager") => {
+                dropped = crate::game::server_side::zombie_villagers::hand_over(&from, &mut new.mob);
+                if !self.finalize_with(lp, &mut new, SpawnReason::Conversion, None) {
+                    self.forget_entity(lp, id);
+                    return None;
+                }
+            }
             _ => {}
         }
         after(self, lp, &mut new.mob);
@@ -1491,7 +1501,13 @@ impl crate::game::ServerGame<'_> {
             rides,
             mut created,
         } = new;
+        let uuid = base.uuid;
         let key = self.admit_new_mob_with_synced(lp, base, cold, mob, &synced);
+        self.transfer_conversion_identity(lp, from_id, id, uuid);
+        if before_its_tick && let Some(portal) = lp.lv.portal_states.entities.get_mut(&id) {
+            // The old mob's tick took one off after the conversion.
+            portal.cooldown += 1;
+        }
         self.seat_pending_rides(lp, &rides);
         self.copy_conversion_attachments(lp, from_id, id, kind);
         if !self.announce_fresh_join(lp, key, id) {
@@ -1516,7 +1532,16 @@ impl crate::game::ServerGame<'_> {
         }
         created.insert(0, key);
         self.lan_add_joined_batch(lp, &created);
+        if before_its_tick {
+            // `Leashable.tickLeash` in the old mob's tick: it is gone, so its lead falls, and the new mob keeps its own.
+            let rules = &self.common.ui.rules;
+            let drop = rules.bool_at(sunrise_game_data::gamerules::vanilla::ENTITY_DROPS);
+            self.break_leash(lp, from_id, drop, false);
+        }
         self.discard_converted_mob(lp, from_key);
+        for stack in dropped {
+            self.spawn_item_own(lp, stack, from_base.position().components(), 10);
+        }
         Some(id)
     }
     /// A server-built mob not yet admitted: wire id `id` and `uuid`, at `at` facing `mob.previous_yaw`.
@@ -3689,7 +3714,15 @@ impl crate::game::ServerGame<'_> {
                 MobEvent::CreakingTearDown { center, spread } => {
                     self.creaking_tear_down(lp, center, spread)
                 }
-                MobEvent::CureZombieVillager { mob } => self.cure_zombie_villager(lp, mob),
+                MobEvent::CureZombieVillager {
+                    mob,
+                    from,
+                    from_base,
+                    from_synced,
+                } => {
+                    let at_conversion = (&*from, &*from_base, from_synced.read());
+                    self.cure_zombie_villager(lp, mob, Some(at_conversion));
+                }
                 MobEvent::Reinforcements { mob, target } => {
                     self.call_reinforcements(lp, mob, target)
                 }

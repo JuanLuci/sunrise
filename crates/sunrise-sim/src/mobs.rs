@@ -2142,9 +2142,12 @@ pub enum MobEvent {
     NotifyLeashHolder {
         holder: u32,
     },
-    /// A zombie villager's cure is complete: the game turns it back into a villager.
+    /// A zombie villager's cure is complete: the game turns it back into a villager, as it was before the rest of its tick ran.
     CureZombieVillager {
         mob: u32,
+        from: Box<Mob>,
+        from_base: Box<EntityBase>,
+        from_synced: Box<MobSyncedWork>,
     },
     /// A vibration travelling to a listener (`VibrationParticleOption`).
     Vibration {

@@ -5,10 +5,10 @@ pub trait Hooks {
     /// `LivingConversionEvent.Pre`, vanilla's `Mob.convertTo`): a zombie
     /// drowning, a piglin or hoglin in the Overworld, a tadpole growing, a
     /// mooshroom sheared by a dispenser, a pig or villager struck by
-    /// lightning. `outcome` is the new type. Set `cancel` to keep the mob as
-    /// it is; a drowning zombie starts its timers again. Not told: a
-    /// mooshroom a player shears, a zombie villager's cure, a villager turned
-    /// by a zombie.
+    /// lightning, a zombie villager cured. `outcome` is the new type. Set
+    /// `cancel` to keep the mob as it is; a drowning zombie starts its timers
+    /// again, and a cure tries again in the next tick. Not told: a mooshroom a
+    /// player shears, a villager turned by a zombie.
     #[hook(
         dispatch = "flat",
         side = "server",
