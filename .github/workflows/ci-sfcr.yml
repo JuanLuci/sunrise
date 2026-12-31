@@ -1,0 +1,13 @@
+name: ci-sfcr
+on: { push: { branches: [ci-sfcr] } }
+jobs:
+  all:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 6 }
+      - run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
+          rustup toolchain install 1.99.1 --profile minimal
+      - run: python3 tools/ci/surface_report.py --base fdbfa75cddf27a38b2f110a26a14c0374e6225f5
