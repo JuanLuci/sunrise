@@ -2366,10 +2366,11 @@ pub(super) fn resume_movement(
 }
 
 /// The constructors that set `setCanFloat` on a navigation (a floater rises 0.04 a tick, the others 0.3).
-const FLOATERS: [Species; 6] = [
+const FLOATERS: [Species; 7] = [
     Species::Allay,
     Species::Armadillo,
     Species::Camel,
+    Species::CamelHusk,
     Species::Goat,
     Species::Parrot,
     Species::Wither,
@@ -3261,6 +3262,7 @@ fn finish_server_ai_step_from(
         || m.species() == Species::HappyGhast && m.is_baby()
         || m.species() == Species::CopperGolem
         || m.species() == Species::Axolotl
+        || super::camel::is_camel(m.species())
         || m.species() == Species::Tadpole;
     if stage.is_none() {
         // The bee's navigation waits while it pollinates.
@@ -3385,8 +3387,17 @@ fn tick_ai_controls(
     }
     if !super::axolotl::is_playing_dead(m) {
         m.move_control_tick(base, synced, w, events);
-        // BeeLookControl: still while angry.
-        if !(m.species() == Species::Bee && super::bee::angry(m, w)) {
+        let still = match m.species() {
+            // BeeLookControl: still while angry.
+            Species::Bee => super::bee::angry(m, w),
+            // CamelLookControl: still with a controlling passenger.
+            Species::Camel | Species::CamelHusk => {
+                super::equine::controlled(m)
+                    || super::riders::mob_controlled(base.id.get(), synced.read(), w)
+            }
+            _ => false,
+        };
+        if !still {
             m.look_control_tick(base);
         }
     }

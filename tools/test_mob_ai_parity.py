@@ -555,6 +555,29 @@ def scenarios():
     add('zombie_spear_strength_villager', 200, [
         'mob minecraft:zombie 0.5 -60 0.5 0 365 persistent hand=iron_spear*1 effect=strength:1',
         'mob minecraft:villager 6.5 -60 0.5 90 366 persistent noai'], 'difficulty=1 time=18000')
+    # CamelAi: standing and sitting (RandomSitting after 400 ticks in a pose), looks, food, breeding, a calf
+    # behind an adult, panic, a camel husk, and a herd.
+    CORRAL = ['fill -11 -60 -11 11 -60 11 minecraft:oak_fence', 'fill -10 -60 -10 10 -60 10 minecraft:air']
+    add('camel_idle', 800, ['player 4.5 -60 0.5'] + CORRAL + [
+        'mob minecraft:camel 0.5 -60 0.5 0 701 persistent pose=60', 'mob minecraft:camel -5.5 -60 3.5 90 702 persistent pose=390',
+        'mob minecraft:camel 5.5 -60 -5.5 0 703 persistent posesit=390', 'mob minecraft:camel -4.5 -60 -6.5 0 704 persistent posesit=10'])
+    add('camel_tempted', 400, ['player 9.5 -60 0.5 hand=minecraft:cactus',
+                               'mob minecraft:camel 0.5 -60 0.5 0 711 persistent pose=100',
+                               'mob minecraft:camel 2.5 -60 6.5 0 712 persistent posesit=100',
+                               'mob minecraft:camel 2.5 -60 -5.5 0 713 persistent pose=100 baby'])
+    add('camel_breed', 143, CORRAL + ['mob minecraft:camel 0.5 -60 0.5 0 721 persistent pose=100 inlove',
+                                      'mob minecraft:camel 6.5 -60 2.5 90 722 persistent pose=100 inlove',
+                                      'mob minecraft:camel -5.5 -60 -3.5 90 723 persistent pose=100'])
+    add('camel_calf', 600, CORRAL + ['mob minecraft:camel 0.5 -60 0.5 0 731 persistent pose=100',
+                                     'mob minecraft:camel 8.5 -60 6.5 90 732 persistent pose=100 baby',
+                                     'mob minecraft:camel -7.5 -60 -6.5 90 733 persistent posesit=100 baby'])
+    add('camel_panic', 300, ['player 3.5 -60 0.5', 'mob minecraft:camel 0.5 -60 0.5 0 741 persistent pose=100',
+                             'mob minecraft:camel -3.5 -60 4.5 0 742 persistent pose=100', 'hurt 20 0', 'hurt 60 1', 'hurt 155 0'])
+    add('camel_husk', 800, ['player 6.5 -60 0.5', 'mob minecraft:camel_husk 0.5 -60 0.5 0 751 persistent pose=380',
+                            'mob minecraft:camel_husk -5.5 -60 4.5 0 752 persistent posesit=380'], 'time=18000')
+    add('camel_herd', 800, ['player 14.5 -60 0.5'] + [
+        f'mob minecraft:camel {(k % 4) * 5 - 9.5 + k * 0.07:.2f} -60 {(k // 4) * 5 - 7.5 - k * k * 0.01:.2f} {k * 40} {760 + k} persistent '
+        + ('posesit' if k % 3 == 0 else 'pose') + f'={60 + 45 * k}' + (' baby' if k % 5 == 4 else '') for k in range(16)])
     # WitherBoss.checkDespawn: clears noActionTime without drawing nextInt(800) even when non-persistent and far from a player.
     add('wither_far_no_despawn', 650, [
         'player 40.5 -60 0.5',
