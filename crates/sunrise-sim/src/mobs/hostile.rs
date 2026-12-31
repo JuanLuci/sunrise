@@ -162,7 +162,6 @@ impl Goal for SilverfishWakeUpFriends {
                         cx.events.push(MobEvent::Infest {
                             pos,
                             infested: false,
-                            poof: None,
                         });
                     }
                     if m.random.next_boolean() {
@@ -246,7 +245,12 @@ impl Goal for SilverfishMergeWithStone {
             cx.events.push(MobEvent::Infest {
                 pos,
                 infested: true,
-                poof: Some(cx.base.id.get()),
+            });
+            // `Mob.spawnAnim` broadcasts event 20, before `discard` takes it from its trackers.
+            cx.events.push(MobEvent::EntityEvent {
+                mob: cx.base.id.get(),
+                event: 20,
+                at: cx.base.position().components(),
             });
             cx.synced.mark_removed(RemovalReason::Discarded);
         }
