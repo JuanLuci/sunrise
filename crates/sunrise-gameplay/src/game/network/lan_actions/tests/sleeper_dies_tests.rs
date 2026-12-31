@@ -3,6 +3,7 @@ use crate::game::ServerGame;
 use crate::game::native_guest_turn_tests::with_resident_guests;
 use crate::game::server_side::ServerTurn;
 use sunrise_core::geometry::Vec3;
+use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_items::items::ItemStack;
 
@@ -224,4 +225,120 @@ fn the_bed_rule_gets_a_sleeping_spectator_up_before_their_mode_does() {
             assert_eq!(now, Some((None, counter)), "{time}");
         });
     }
+}
+
+/// The keys of the death messages sent while `act` runs.
+fn death_messages(
+    game: &mut ServerGame<'_>,
+    lp: &mut ServerTurn,
+    act: impl FnOnce(&mut ServerGame<'_>, &mut ServerTurn),
+) -> Vec<String> {
+    game.server.chat_capture = Some(Vec::new());
+    game.server.cmds.0.capture_public_chat = true;
+    act(game, lp);
+    game.server.cmds.0.capture_public_chat = false;
+    let said = game.server.chat_capture.take().unwrap();
+    let keys = said.iter().filter_map(|text| text.translation_key());
+    let deaths = keys.filter(|key| key.starts_with("death."));
+    deaths.map(str::to_owned).collect()
+}
+
+#[test]
+#[ignore = "daily"]
+fn a_player_killed_by_a_command_is_told_who_they_were_fighting() {
+    use crate::game::commands::Target;
+    let (alone, fighting) = (
+        "death.attack.genericKill",
+        "death.attack.genericKill.player",
+    );
+    for (attacker, ticks_ago, asleep, told) in [
+        (None, 0, true, alone),
+        (None, 0, false, alone),
+        (Some("zombie"), 15, false, fighting),
+        (Some("zombie"), 15, true, fighting),
+        (Some("player"), 15, false, fighting),
+        (Some("zombie"), 101, false, alone),
+    ] {
+        with_sleeper(|game, lp| {
+            let by = attacker.map(|kind| {
+                if kind == "player" {
+                    return Target::Guest(13);
+                }
+                let summon = "summon zombie 9.5 64 2.5 {NoAI:1b,UUID:[I;1,2,3,4]}";
+                assert!(game.as_console(lp, |game, lp| game.run_command(lp, summon)));
+                let uuid = sunrise_sim::lan::playerdata::ints_uuid([1, 2, 3, 4]);
+                game.target_by_uuid(lp, uuid).unwrap()
+            });
+            if by.is_some() || !asleep {
+                let gi = game.guest_index(12).unwrap();
+                game.wake_guest(lp, gi, false, true);
+            }
+            if by.is_some() {
+                let kind = "minecraft:mob_attack";
+                assert!(game.hurt_target(lp, Target::Guest(12), 1.0, kind, by, by, None));
+            }
+            game.level_data.game_time += ticks_ago;
+            if by.is_some() && asleep {
+                game.as_player(lp, 12, |_, lp| lp.common.pl.sleeping = Some(HEAD))
+                    .unwrap();
+            }
+            let messages = death_messages(game, lp, |game, lp| {
+                assert!(game.kill_target(lp, Target::Guest(12)));
+            });
+            assert_eq!(messages, [told], "{attacker:?} {ticks_ago} {asleep}");
+        });
+    }
+}
+
+/// A mod makes `/kill` a scratch: the death that comes later is told as what it is.
+#[test]
+#[ignore = "daily"]
+fn a_survived_kill_command_does_not_name_the_next_death() {
+    use crate::game::commands::Target;
+    struct Scratch;
+    #[mod_api::__subscriptions]
+    impl mod_api::Hooks for Scratch {
+        fn living_damage_pre(
+            &self,
+            _: &mut dyn mod_api::HitHost,
+            event: &mut mod_api::LivingDamagePreEvent<'_>,
+        ) {
+            if event.source.damage_type == "minecraft:generic_kill" {
+                event.container.set_new_damage(1.0).unwrap();
+            }
+        }
+    }
+    sunrise_gameplay_common::game::in_own_process(
+        "game::server_side::lan_actions_server::guest_body::sleeper_dies_tests::a_survived_kill_command_does_not_name_the_next_death",
+        || {
+            let mods = vec![mod_api::ModEntry::new("scratch", Box::new(Scratch))];
+            mod_platform::testing::with_mods(mods.into(), || {
+                with_sleeper(|game, lp| {
+                    let messages = death_messages(game, lp, |game, lp| {
+                        game.kill_target(lp, Target::Guest(12));
+                    });
+                    assert!(messages.is_empty(), "{messages:?}");
+                    let health = game.as_player(lp, 12, |_, lp| {
+                        let player = lp.common.pl.player.as_mut().unwrap();
+                        player.health.invulnerable_time = 0;
+                        player.health.health()
+                    });
+                    assert_eq!(health, Some(19.0));
+                    let messages = death_messages(game, lp, |game, lp| {
+                        let kind = "minecraft:generic";
+                        assert!(game.hurt_target(
+                            lp,
+                            Target::Guest(12),
+                            100.0,
+                            kind,
+                            None,
+                            None,
+                            None
+                        ));
+                    });
+                    assert_eq!(messages, ["death.attack.generic"]);
+                });
+            });
+        },
+    );
 }
