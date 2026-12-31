@@ -23,8 +23,8 @@ use std::{
 
 // Bump a version and its file name for format changes or resolution changes not reflected by the fingerprint.
 const MAGIC: &[u8; 8] = b"HZBEHAV\0";
-const VERSION: u32 = 11;
-const FILE_NAME: &str = "behaviours-v11.bin";
+const VERSION: u32 = 12;
+const FILE_NAME: &str = "behaviours-v12.bin";
 const REGISTRY_MAGIC: &[u8; 8] = b"HZREGIS\0";
 const REGISTRY_VERSION: u32 = 1;
 const REGISTRY_FILE_NAME: &str = "registry-v1.bin";
@@ -138,9 +138,9 @@ struct Block {
     max_weight: i32,
     link: Option<u16>,
     link2: Option<u16>,
-    support_tag: Option<Vec<u64>>,
-    support_tag2: Option<Vec<u64>>,
-    keep_block_entity_from: Option<Vec<u64>>,
+    support_tag: Option<String>,
+    support_tag2: Option<String>,
+    keep_block_entity_from: Option<String>,
     feature: Option<String>,
     grow_probability: f64,
     growth_direction: u8,
@@ -434,7 +434,8 @@ impl From<SetTypeSnapshot> for SetType {
 impl Snapshot {
     fn capture(behaviours: &Behaviours) -> Self {
         let tags = behaviours
-            .all_tags
+            .prepared_tags
+            .all
             .iter()
             .map(|(key, value)| (key.clone(), value.0.clone()))
             .collect();
@@ -550,9 +551,12 @@ impl Snapshot {
                 max_weight: block.max_weight,
                 link: block.link.map(|v| v.0),
                 link2: block.link2.map(|v| v.0),
-                support_tag: block.support_tag.as_ref().map(|v| v.0.clone()),
-                support_tag2: block.support_tag2.as_ref().map(|v| v.0.clone()),
-                keep_block_entity_from: block.keep_block_entity_from.as_ref().map(|v| v.0.clone()),
+                support_tag: block.support_tag.as_ref().map(|v| v.to_string()),
+                support_tag2: block.support_tag2.as_ref().map(|v| v.to_string()),
+                keep_block_entity_from: block
+                    .keep_block_entity_from
+                    .as_ref()
+                    .map(|v| v.to_string()),
                 feature: block.feature.as_ref().map(|v| v.to_string()),
                 grow_probability: block.grow_probability,
                 growth_direction: direction_index(block.growth_direction),
@@ -613,7 +617,6 @@ impl Snapshot {
             .into_iter()
             .map(|(key, value)| (key, Arc::new(BlockSet(value))))
             .collect();
-        let tags = Tags::resolve(&all_tags);
         let shapes = self
             .shapes
             .into_iter()
@@ -755,11 +758,9 @@ impl Snapshot {
                     max_weight: wire.max_weight,
                     link: wire.link.map(BlockId),
                     link2: wire.link2.map(BlockId),
-                    support_tag: wire.support_tag.map(|v| Arc::new(BlockSet(v))),
-                    support_tag2: wire.support_tag2.map(|v| Arc::new(BlockSet(v))),
-                    keep_block_entity_from: wire
-                        .keep_block_entity_from
-                        .map(|v| Arc::new(BlockSet(v))),
+                    support_tag: wire.support_tag.map(Arc::from),
+                    support_tag2: wire.support_tag2.map(Arc::from),
+                    keep_block_entity_from: wire.keep_block_entity_from.map(Arc::from),
                     feature: wire.feature.map(Arc::from),
                     grow_probability: wire.grow_probability,
                     growth_direction: direction(wire.growth_direction)?,
@@ -812,17 +813,14 @@ impl Snapshot {
             }
         }
         let potted_by_content = super::potted_by_content(&blocks, &table);
-        let leaf_distances =
-            super::resolve_leaf_distances(&table, &props, &tags.prevents_nearby_leaf_decay);
+        let prepared_tags = Arc::new(super::BlockTags::new(all_tags, &table, &props));
         Ok(Behaviours::from(BlockTables {
             table,
             props,
             named,
-            tags,
+            prepared_tags,
             item_axes: Arc::new(self.item_axes.into_iter().collect()),
-            all_tags,
             facts,
-            leaf_distances,
             shapes,
             shape_info,
             fluid_tags,

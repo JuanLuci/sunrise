@@ -1925,6 +1925,9 @@ fn data_maps_updated_fires_for_each_registry_on_first_open_and_every_reload() {
     });
 }
 
+#[path = "block_tag_reload_tests.rs"]
+mod block_tag_reload_tests;
+
 #[path = "villager_secondary_reload_tests.rs"]
 mod villager_secondary_reload_tests;
 

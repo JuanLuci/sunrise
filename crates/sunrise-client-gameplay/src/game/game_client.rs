@@ -1877,6 +1877,7 @@ impl crate::game::ClientGame<'_> {
         self.common.ui.dispatcher = Default::default();
         self.reset_creative_contents();
         self.common.server_items = None;
+        self.common.unbind_block_tags();
         self.common.recipe_tables.clear_session();
         self.reset_client_recipe_book(lp);
         self.refresh_recipe_property_context();

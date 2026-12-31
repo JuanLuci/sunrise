@@ -336,7 +336,7 @@ impl crate::game::ClientGame<'_> {
         resume_retained_integrated_servers();
         self.common.join_world_rest()?;
         let (res, pack, settings) = (
-            self.common.res.clone(),
+            self.common.res.prepared(),
             self.common.pack.clone(),
             self.client.settings.sim_settings(),
         );

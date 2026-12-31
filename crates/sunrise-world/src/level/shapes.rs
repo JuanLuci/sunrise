@@ -1174,7 +1174,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
     }
     /// `LeavesBlock.getDistanceAt`.
     pub(crate) fn leaf_distance_at(&self, state: BlockStateId) -> i32 {
-        self.b.leaf_distances[state.0 as usize]
+        self.b.tags.leaf_distances[state.0 as usize]
     }
     /// `ConcretePowderBlock.touchesLiquid`.
     pub(crate) fn concrete_touches_liquid(&self, pos: BlockPos) -> bool {

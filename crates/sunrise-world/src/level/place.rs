@@ -1555,6 +1555,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
             || b.data(state)
                 .support_tag
                 .as_ref()
+                .and_then(|tag| b.tag(tag))
                 .is_some_and(|t| b.in_set(neighbour, t))
     }
     /// `ChorusPlantBlock.getStateWithConnections`.

@@ -3,6 +3,26 @@
 use super::*;
 use sunrise_level::chunk_streamer::ChunkWorkerContext;
 
+impl CommonGame<'_> {
+    /// `PendingTags.apply`: the block rules read the block tags of `server_items`, or the
+    /// prepared ones where it holds none of its own.
+    pub fn bind_block_tags(&mut self) {
+        let behaviours = self.server_items.as_ref().and_then(|items| {
+            let rest = self.res.rest();
+            rest.behaviours.with_block_tags(&items.block_tags)
+        });
+        if behaviours.is_some() || self.res.world_behaviours.is_some() {
+            self.res = self.res.with_world_behaviours(behaviours.map(Arc::new));
+        }
+    }
+    /// Leaving a world: the block rules read the prepared tags again.
+    pub fn unbind_block_tags(&mut self) {
+        if self.res.world_behaviours.is_some() {
+            self.res = self.res.prepared();
+        }
+    }
+}
+
 impl Resources {
     pub fn rest(&self) -> &WorldRest {
         self.rest
@@ -83,7 +103,24 @@ impl Resources {
         &self.rest().end_environment
     }
     pub fn behaviours(&self) -> &Behaviours {
-        &self.rest().behaviours
+        self.shared_behaviours()
+    }
+    pub fn shared_behaviours(&self) -> &Arc<Behaviours> {
+        match &self.world_behaviours {
+            Some(behaviours) => behaviours,
+            None => &self.rest().behaviours,
+        }
+    }
+    /// The same resources before any world's block tags.
+    pub fn prepared(&self) -> Arc<Self> {
+        self.with_world_behaviours(None)
+    }
+    fn with_world_behaviours(&self, world_behaviours: Option<Arc<Behaviours>>) -> Arc<Self> {
+        Arc::new(Self {
+            core: self.core.clone(),
+            rest: self.rest.clone(),
+            world_behaviours,
+        })
     }
     pub fn collision(&self) -> &BlockCollisionRegistry<'static> {
         &self.core.collision

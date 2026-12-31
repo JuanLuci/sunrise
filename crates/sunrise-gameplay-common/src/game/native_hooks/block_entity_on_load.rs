@@ -59,7 +59,7 @@ pub fn authoritative_world_for_mods(
             mod_api::__private::block_entity_key_listens(mod_api::HookId::SetRemoved, kind)
         }));
     }
-    world.authoritative_group_lifetime(resources.rest().behaviours.clone());
+    world.authoritative_group_lifetime(resources.shared_behaviours().clone());
     world
 }
 

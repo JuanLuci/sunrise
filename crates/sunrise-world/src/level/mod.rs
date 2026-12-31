@@ -148,6 +148,8 @@ pub use update::BlockWrite;
 pub mod weather;
 
 #[cfg(test)]
+mod block_tag_tests;
+#[cfg(test)]
 #[path = "tests/connections.rs"]
 mod connection_tests;
 #[cfg(test)]
@@ -1648,15 +1650,17 @@ pub trait GameplayStateSource {
     ) -> std::io::Result<data::BlockSound>;
 }
 
-/// Immutable vanilla block-behaviour tables. Build once with [`Behaviours::load`].
+/// Vanilla block-behaviour tables with one binding of the block tags. Load them once with
+/// [`Behaviours::load`]; [`Behaviours::with_block_tags`] shares everything but the tags.
 pub struct Behaviours {
     tables: Arc<BlockTables>,
-    occlusion_cache: RwLock<FxHashMap<(i32, i32, u8), bool>>, // LOOKUP
-    growth: growth::Growth,
+    pub tags: Arc<data::BlockTags>,
+    occlusion_cache: Arc<RwLock<FxHashMap<(i32, i32, u8), bool>>>, // LOOKUP
+    growth: Arc<growth::Growth>,
     /// The open world's NeoForge block data maps.
-    block_maps: block_maps::Slot,
+    block_maps: Arc<block_maps::Slot>,
     /// The open world's fluid interactions: vanilla's two lava rules and the mods' entries.
-    fluid_interactions: fluid_interactions::Slot,
+    fluid_interactions: Arc<fluid_interactions::Slot>,
 }
 
 /// What the prepared resources say about every block, the same for each world and
@@ -1665,11 +1669,10 @@ pub struct BlockTables {
     pub table: StateTable,
     pub props: Props,
     pub named: Named,
-    pub tags: Tags,
-    pub item_axes: Arc<FxHashSet<String>>,            // LOOKUP
-    all_tags: FxHashMap<String, Arc<data::BlockSet>>, // LOOKUP
+    /// The tags of the prepared resources, before any world's packs.
+    prepared_tags: Arc<data::BlockTags>,
+    pub item_axes: Arc<FxHashSet<String>>, // LOOKUP
     facts: Vec<StateFacts>,
-    leaf_distances: Box<[i32]>,
     shapes: Vec<VoxelShape>,
     shape_info: Vec<data::ShapeInfo>,
     pub fluid_tags: data::FluidTags,
@@ -1706,6 +1709,7 @@ impl From<BlockTables> for Behaviours {
 impl From<Arc<BlockTables>> for Behaviours {
     fn from(tables: Arc<BlockTables>) -> Self {
         let behaviours = Self {
+            tags: tables.prepared_tags.clone(),
             tables,
             occlusion_cache: Default::default(),
             growth: Default::default(),
@@ -1804,7 +1808,42 @@ impl Behaviours {
         self.potted_by_content.get(&plant).copied()
     }
     pub fn tag(&self, name: &str) -> Option<&data::BlockSet> {
-        self.all_tags.get(name).map(|s| &**s)
+        self.tags.all.get(name).map(|s| &**s)
+    }
+    /// These tables with the block tags `bound` in place of the prepared ones, or `None` when
+    /// both have the same members. The open world's slots stay shared.
+    pub fn with_block_tags<'t, M: 't>(
+        &self,
+        bound: impl IntoIterator<Item = (&'t String, &'t M)>,
+    ) -> Option<Self>
+    where
+        &'t M: IntoIterator<Item = &'t String>,
+    {
+        // LOOKUP
+        let all: FxHashMap<_, _> = bound
+            .into_iter()
+            .filter(|(tag, _)| !classes::is_generated_tag(tag))
+            .map(|(tag, members)| {
+                let mut set = data::BlockSet::with_capacity(self.table.block_count());
+                for block in members {
+                    if let Some(block) = self.table.block_by_name(block) {
+                        set.insert(block);
+                    }
+                }
+                (tag.clone(), Arc::new(set))
+            })
+            .collect();
+        if self.prepared_tags.has_members_of(&all) {
+            return None;
+        }
+        Some(Self {
+            tables: self.tables.clone(),
+            tags: Arc::new(data::BlockTags::new(all, &self.table, &self.props)),
+            occlusion_cache: self.occlusion_cache.clone(),
+            growth: self.growth.clone(),
+            block_maps: self.block_maps.clone(),
+            fluid_interactions: self.fluid_interactions.clone(),
+        })
     }
     pub fn fluid(&self, state: BlockStateId) -> FluidState {
         self.facts(state).fluid
