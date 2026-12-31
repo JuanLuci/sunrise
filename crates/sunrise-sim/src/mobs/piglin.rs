@@ -1619,7 +1619,10 @@ pub(crate) fn register_piglin(m: &mut Mob) {
     g.add(4, Celebrate);
     g.add(5, NotRiding(Stroll::avoiding_water(0.6)));
     g.add(5, LookAtLoved);
-    g.add(6, LookAtPlayer::new(8.0));
+    g.add(
+        6,
+        LookAtPlayer::new(8.0).in_place_of(super::goals::LookRule::SetEntityLookTarget),
+    );
     g.add(7, RandomLookAround::default());
     let mut hurt = HurtByTarget::new().alert();
     hurt.ignore = vec![Species::Piglin, Species::PiglinBrute];
@@ -1752,7 +1755,10 @@ pub(crate) fn register_brute(m: &mut Mob) {
     // the spot `PiglinBruteAi.initMemories` remembered for it.
     g.add(5, BruteStrollHome { next_ok: 0 });
     g.add(5, Stroll::avoiding_water(0.6));
-    g.add(6, LookAtPlayer::new(8.0));
+    g.add(
+        6,
+        LookAtPlayer::new(8.0).in_place_of(super::goals::LookRule::SetEntityLookTarget),
+    );
     let mut hurt = HurtByTarget::new().alert();
     hurt.ignore = vec![Species::Piglin, Species::PiglinBrute];
     m.ai.targets.add(1, hurt);
@@ -1843,7 +1849,10 @@ pub(crate) fn register_hoglin(m: &mut Mob) {
     g.add(3, WalkAway::adult_piglin(0.4, 8.0, false));
     g.add(4, NotRetreating(super::goals::FollowParent::new(1.1)));
     g.add(5, Stroll::avoiding_water(0.4));
-    g.add(6, LookAtPlayer::new(8.0));
+    g.add(
+        6,
+        LookAtPlayer::new(8.0).in_place_of(super::goals::LookRule::SetEntityLookTargetSometimes),
+    );
     // The retaliation's broadcast is `hoglin_hurt`'s (`HoglinAi.broadcastAttackTarget`), not an alert.
     m.ai.targets.add(1, HurtByTarget::new());
     // `HoglinAi.findNearestValidAttackTarget`: nothing while pacified, and
@@ -1862,7 +1871,10 @@ pub(crate) fn register_zoglin(m: &mut Mob) {
     // Zoglin.initMemories: MeleeAttack.create(40) for adults, 15 for babies.
     g.add(2, MeleeAttack::new(1.0, true).intervals(40, 15));
     g.add(5, Stroll::avoiding_water(0.4));
-    g.add(6, LookAtPlayer::new(8.0));
+    g.add(
+        6,
+        LookAtPlayer::new(8.0).in_place_of(super::goals::LookRule::SetEntityLookTargetSometimes),
+    );
     m.ai.targets.add(1, HurtByTarget::new());
     m.ai.targets.add(2, NearestTarget::player(true));
     // Zoglin.isTargetable: anything but creepers and other zoglins.
