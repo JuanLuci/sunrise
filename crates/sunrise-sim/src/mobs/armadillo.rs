@@ -504,8 +504,7 @@ pub fn entity_event(m: &mut Mob, event: u8) {
 pub fn tick(m: &mut Mob, base: &EntityBase) {
     animate(m, base);
     if scared(m) {
-        // clampHeadRotationToBody with getMaxHeadYRot 0.
-        m.head_yaw += super::living::wrap(m.body_yaw - m.head_yaw);
+        m.clamp_head_to_body(0.0);
     }
     m.extra.armadillo.in_state_ticks += 1;
 }

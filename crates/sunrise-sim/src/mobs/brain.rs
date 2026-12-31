@@ -5,6 +5,21 @@ use super::{Mob, MobWorld, Who, goals::Cx};
 use crate::store::base::EntityBase;
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 
+/// `Brain`'s constructor, which a mob's own runs for its first brain and a load for a saved one:
+/// `lists` builds the behaviours, taking a seed for each `ShufflingList` in the order they are
+/// made, then each of the `sensors` waits `nextInt(scanRate)` from
+/// the mob's random.
+pub fn born<S, L>(
+    random: &mut impl RandomSource,
+    sensors: impl Iterator<Item = (S, i32)>,
+    seeds: &mut dyn FnMut() -> i64,
+    lists: impl FnOnce(&mut dyn FnMut() -> i64) -> L,
+) -> (L, Vec<(S, i64)>) {
+    let lists = lists(seeds);
+    let delayed = |(sensor, rate)| (sensor, i64::from(random.next_int_bound(rate).unwrap_or(0)));
+    (lists, sensors.map(delayed).collect())
+}
+
 /// A memory with an expiry (`Brain.setMemoryWithExpiry`): present for the
 /// tick it was set and `ttl` more ticks. `Ttl::default()` is absent.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -258,5 +273,31 @@ mod tests {
             t.tick();
         }
         assert_eq!(ticks, 3);
+    }
+}
+
+#[cfg(test)]
+mod born_tests {
+    use super::*;
+    use sunrise_core::random::LegacyRandom;
+
+    /// Each list gets the next seed, and each sensor a wait below its own scan rate, in order.
+    #[test]
+    fn a_brain_draws_a_seed_for_each_list_and_a_wait_for_each_sensor() {
+        let rates = [("a", 20), ("b", 5), ("c", 40)];
+        let mut next = 0;
+        let mut seeds = || {
+            next += 1;
+            next
+        };
+        let mut random = LegacyRandom::new(7);
+        let (lists, sensors) = born(&mut random, rates.into_iter(), &mut seeds, |seeds| {
+            [seeds(), seeds()]
+        });
+        assert_eq!(lists, [1, 2]);
+        let mut want = LegacyRandom::new(7);
+        let waits = rates.map(|(s, rate)| (s, i64::from(want.next_int_bound(rate).unwrap())));
+        assert_eq!(sensors, waits);
+        assert_eq!(random.next_float(), want.next_float());
     }
 }

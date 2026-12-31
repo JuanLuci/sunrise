@@ -61,6 +61,7 @@ impl SeedReplay {
 enum SeedScope {
     Record(Vec<i64>),
     Replay(std::sync::Arc<SeedReplay>),
+    Discard,
 }
 
 struct RestoreSeeds(Option<SeedScope>);
@@ -138,6 +139,12 @@ pub fn replay_seeds<R>(seeds: std::sync::Arc<SeedReplay>, f: impl FnOnce() -> R)
     f()
 }
 
+/// Build something vanilla does not, whose randoms are thrown away, without stepping the uniquifier.
+pub fn discard_seeds<R>(f: impl FnOnce() -> R) -> R {
+    let _restore = RestoreSeeds(SEEDS.with(|s| s.replace(Some(SeedScope::Discard))));
+    f()
+}
+
 /// `RandomSupport.generateUniqueSeed`. Under `SUNRISE_STILL` (screenshots that
 /// come out the same every run) the clock is left out, so the seeds repeat run
 /// to run, in the order they are taken. Under `SUNRISE_TEST_SEEDS` the clock is
@@ -154,6 +161,7 @@ pub fn unique_seed() -> i64 {
             let at = replay.next.fetch_add(1, Ordering::Relaxed);
             replay.seeds.get(at).copied()
         }
+        Some(SeedScope::Discard) => Some(0),
         _ => None,
     });
     if let Some(seed) = replay {
