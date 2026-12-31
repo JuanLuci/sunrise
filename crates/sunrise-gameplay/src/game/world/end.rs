@@ -298,7 +298,6 @@ impl crate::game::ServerGame<'_> {
         self.common.end.gateway_cooldown = self.common.end.gateway_cooldown.saturating_sub(1);
         // The spikes' crystals join before they light a fire, so a mod that cancels one keeps its fire out.
         self.native_joins_flush(lp, false, 0);
-        self.clear_crystal_fire(lp);
         if self.dimension_type(lp).has_ender_dragon_fight {
             self.ensure_exit_portal(lp)?;
         }
