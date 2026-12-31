@@ -1248,3 +1248,7 @@ use sunrise_gameplay_common::game::entity_sections::EntitySectionsGameExt1 as _;
 use sunrise_gameplay_common::game::native_block_sounds::NativeBlockSoundsGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_hooks::can_start_swimming::GameHooks as _;
+
+#[cfg(test)]
+#[path = "tests/sleeper_dies_tests.rs"]
+mod sleeper_dies_tests;
