@@ -720,9 +720,9 @@ fn depart_mob(
         m.extra.leash_player = None;
         m.extra.leash_pending = carried_lead(holder, player, entity_uuid);
     }
-    if m.extra.leash_pending.is_some() {
-        *tick_count = 0;
-    }
+    // The arrival is a new entity: no goal is held, and its ticks count from zero.
+    m.ai.goals.disabled = 0;
+    *tick_count = 0;
     holder
 }
 
@@ -2745,13 +2745,7 @@ impl GameTransferSteps<'_, '_> {
                 ) {
                     unleashed.push((holder, old));
                 }
-                if family == Family::Mob
-                    && source
-                        .bodies
-                        .mobs
-                        .get(src)
-                        .is_some_and(|m| m.extra.leash_pending.is_some())
-                {
+                if family == Family::Mob {
                     reset_mob_ticks.push(dst);
                 }
                 lifted.push((
@@ -3387,6 +3381,7 @@ mod tests {
         m.extra.leash = Some(holder);
         m.extra.leash_knot_id = Some(9);
         m.rider = Some(Rider::default());
+        m.ai.goals.disabled = 7;
         (m, 250)
     }
 
@@ -3423,7 +3418,7 @@ mod tests {
             assert_eq!(m.extra.leash_player, None, "{holder:?}");
             assert_eq!(m.extra.leash_pending, pending, "{holder:?}");
             assert!(m.rider.is_none(), "{holder:?}");
-            assert_eq!(tick_count, if pending.is_some() { 0 } else { 250 });
+            assert_eq!((tick_count, m.ai.goals.disabled), (0, 0), "{holder:?}");
         }
     }
 

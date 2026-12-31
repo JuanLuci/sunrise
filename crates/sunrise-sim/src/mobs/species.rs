@@ -1339,6 +1339,36 @@ pub const ALL: &[Def] = &[
 pub fn def(s: Species) -> &'static Def {
     ALL.iter().find(|d| d.species == s).unwrap_or(&ALL[0])
 }
+/// Whether vanilla's mob registers no goals (`Mob.registerGoals`, `Camel.registerGoals` and
+/// `Tadpole.registerGoals` are empty) and thinks with a brain alone. Some of these brains
+/// are made of goals here; what vanilla asks of goals only must pass over them. A happy
+/// ghast has goals next to its brain.
+pub fn thinks_with_brain(s: Species) -> bool {
+    use Species as S;
+    matches!(
+        s,
+        S::Allay
+            | S::Armadillo
+            | S::Axolotl
+            | S::Breeze
+            | S::Camel
+            | S::CamelHusk
+            | S::CopperGolem
+            | S::Creaking
+            | S::Frog
+            | S::Goat
+            | S::Hoglin
+            | S::Nautilus
+            | S::Piglin
+            | S::PiglinBrute
+            | S::Sniffer
+            | S::Tadpole
+            | S::Villager
+            | S::Warden
+            | S::Zoglin
+            | S::ZombieNautilus
+    )
+}
 /// `AgeableMob.canBeABaby`: the species `Mob::is_baby` can ever answer `true`
 /// for, which is what lets `getAge() < 0` mean "a baby" rather than "an age".
 ///
