@@ -3956,7 +3956,7 @@ impl Mob {
     }
     /// Stage construction-time `register_behaviors`: `NoBrain` for species with no
     /// brain, or the already-built brain for species whose brain is constructed inside
-    /// `ai::register` (warden, axolotl, tadpole). Lazy-brain species stage when their
+    /// `ai::register` (warden, axolotl, tadpole, camel). Lazy-brain species stage when their
     /// brain is built.
     fn stage_initial_mod_behaviors(&mut self) {
         if !mod_api::__private::entity_part_hooked(
