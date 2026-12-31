@@ -782,6 +782,9 @@ impl crate::game::ServerGame<'_> {
             t.fire_ticks = t.fire_ticks.min(0);
         }
         let stuck_tick = t.in_ground && !t.no_physics;
+        if !stuck_tick {
+            t.in_ground_time = 0;
+        }
         // AbstractArrow.tick checks this before moving; only its flight branch reaches Projectile.tick.
         if !stuck_tick && !t.left_owner {
             let swept = t
