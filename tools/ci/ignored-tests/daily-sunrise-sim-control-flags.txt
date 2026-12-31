@@ -1,0 +1,2 @@
+# The goals a mob rider takes from the mob it rides.
+sunrise-sim mobs::control_flags_tests::a_mob_rider_takes_the_goals_of_every_kind_on_every_fifth_tick lib daily resources
