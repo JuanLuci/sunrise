@@ -1,18 +1,19 @@
-//! `/data` on a camel makes its brain again, and on a mob without one makes nothing.
+//! `/data` on a camel or a happy ghast makes its brain again, and on a mob without one makes nothing.
+//! A ghastling it makes grown is set up as a grown one.
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
 use sunrise_gameplay_common::game::commands_common::{CommandsCommonGameExt2 as _, Target};
 use sunrise_sim::random_source;
 
-/// Two gate seeds, and four sensor delays from the camel's own random, when the data has a `Brain`;
-/// nothing without, nor for a horse, which has no brain.
+/// A seed for each shuffled list, and a delay for each sensor from the mob's own random, when the
+/// data has a `Brain`; nothing without, nor for a horse, which has no brain.
 #[test]
 #[ignore = "daily"]
-fn data_makes_a_camels_brain_again_only_with_a_saved_one() {
+fn data_makes_a_brain_again_only_with_a_saved_one() {
     sunrise_gameplay_common::game::in_own_process(
         concat!(
             module_path!(),
-            "::data_makes_a_camels_brain_again_only_with_a_saved_one"
+            "::data_makes_a_brain_again_only_with_a_saved_one"
         )
         .split_once("::")
         .unwrap()
@@ -32,9 +33,14 @@ fn data_makes_a_camels_brain_again_only_with_a_saved_one() {
                 game.build_registries();
                 game.set_allow_commands(true);
                 assert!(game.run_command(lp, "forceload add 0 0"));
-                for (n, kind, lists, sensors) in [(1, "camel", 2, 4), (2, "horse", 0, 0)] {
+                for (n, kind, age, lists, sensors) in [
+                    (1, "camel", 0, 2, 4),
+                    (2, "horse", 0, 0, 0),
+                    (3, "happy_ghast", 0, 1, 5),
+                    (4, "happy_ghast", -24000, 1, 5),
+                ] {
                     let uuid = format!("0000d09d-0000-0000-0000-00000000000{n}");
-                    let data = format!("UUID:[I;53405,0,0,{n}],NoAI:1b,NoGravity:1b");
+                    let data = format!("UUID:[I;53405,0,0,{n}],Age:{age},NoAI:1b,NoGravity:1b");
                     let summon = format!("summon {kind} 4.5 200 4.5 {{{data}}}");
                     assert!(game.run_command(lp, &summon));
                     let random =
@@ -61,7 +67,7 @@ fn data_makes_a_camels_brain_again_only_with_a_saved_one() {
                         if kind == "horse" && !brain {
                             continue;
                         }
-                        let name = format!("{kind}: {change}");
+                        let name = format!("{kind} {age}: {change}");
                         let (seeds, draws) = if brain { (lists, sensors) } else { (0, 0) };
                         let mut want = random(game, lp);
                         let (ran, taken) = random_source::record_seeds(|| {
@@ -78,6 +84,27 @@ fn data_makes_a_camels_brain_again_only_with_a_saved_one() {
                             want.next_int_bound(20).unwrap();
                         }
                         assert_eq!(random(game, lp).next_float(), want.next_float(), "{name}");
+                    }
+                    if kind == "happy_ghast" {
+                        assert!(
+                            game.run_command(lp, &format!("data merge entity {uuid} {{Age:0}}"))
+                        );
+                        let id = sunrise_sim::save::uuid_from_text(&uuid)
+                            .and_then(|uuid| game.target_with_uuid(lp, uuid));
+                        let Some(Target::Mob(id)) = id else {
+                            panic!("no {kind}");
+                        };
+                        let entry = lp
+                            .common
+                            .lv
+                            .store
+                            .by_id(mod_api::EntityId::new(id).unwrap());
+                        let key = entry.and_then(|entry| entry.entity_key()).unwrap();
+                        let ghast = lp.common.lv.bodies.mobs.get(key).unwrap();
+                        assert!(
+                            ghast.ai.goals.has("RandomFloatAroundGoal"),
+                            "{age}: a grown one flies by its goals"
+                        );
                     }
                 }
             });

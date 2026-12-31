@@ -325,8 +325,8 @@ impl crate::game::ServerGame<'_> {
                     {
                         sunrise_sim::mobs::armadillo::delay_sensors(slot);
                     }
-                    // A camel's brain is made again from the resident random too.
-                    if sunrise_sim::mobs::camel::is_camel(slot.species()) {
+                    // A brain made with its mob is made again from the resident random too.
+                    if sunrise_sim::mobs::animal_brain::made_at_birth(slot.species()) {
                         slot.extra.animal_brain = old.extra.animal_brain;
                         sunrise_sim::mobs::animal_brain::read_common_memories(slot, &tag);
                     }
@@ -374,6 +374,13 @@ impl crate::game::ServerGame<'_> {
                         st.brain = was.brain;
                     }
                     slot.ai = old.ai;
+                    if slot.species() == sunrise_sim::mobs::Species::HappyGhast {
+                        sunrise_sim::mobs::happy_ghast::loaded_in_place(
+                            slot,
+                            old.extra.scratch,
+                            old.extra.counter2,
+                        );
+                    }
                     // Mob.readAdditionalSaveData updates persistent home fields,
                     // while retaining the rest of the live AI/runtime state.
                     entity_nbt::read_mob_home(slot, &tag);
