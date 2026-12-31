@@ -4148,7 +4148,7 @@ impl crate::game::ServerGame<'_> {
             self.server_play_sound(sound, center, 1.0, 1.0);
             self.trigger_item(lp, "minecraft:filled_bucket", &filled);
             // PlayerInteractTrigger: the water bucket as it was, and the mob picked up.
-            self.mob_interact_took(lp, key, held.as_ref());
+            self.trigger_interacted_with(lp, key, held.as_ref());
             let species = bucket.trim_end_matches("_bucket").to_owned();
             let id = base.id.get() as i32;
             // Leashable.dropLeash, then discard.
@@ -4197,7 +4197,7 @@ impl crate::game::ServerGame<'_> {
             ) {
                 self.native_player_toggle_entity_age_lock(lp, player, &name, entity_id, locked);
             }
-            self.mob_interact_took(lp, key, held.as_ref());
+            self.trigger_interacted_with(lp, key, held.as_ref());
             self.swing_arm(lp);
             return Ok(true);
         }
@@ -4231,7 +4231,7 @@ impl crate::game::ServerGame<'_> {
             && self.server_interact_sheep_dye(lp, key, self.common.hand)
         {
             // PlayerInteractTrigger: the dye as it was before it coloured the sheep.
-            self.mob_interact_took(lp, key, held.as_ref());
+            self.trigger_interacted_with(lp, key, held.as_ref());
             self.swing_arm(lp);
             return Ok(true);
         }
@@ -4240,7 +4240,7 @@ impl crate::game::ServerGame<'_> {
             return Ok(true);
         }
         if self.interact_sulfur_cube(lp, key, &item) || self.interact_armadillo(lp, key, &item) {
-            self.mob_interact_took(lp, key, held.as_ref());
+            self.trigger_interacted_with(lp, key, held.as_ref());
             self.swing_arm(lp);
             return Ok(true);
         }
@@ -4884,6 +4884,10 @@ impl crate::game::ServerGame<'_> {
                         base_dirty = true;
                         consume = true;
                         eat = sound;
+                        // Hoglin.mobInteract: one that took its food stays.
+                        if species == Species::Hoglin {
+                            m.persistent = true;
+                        }
                         // Axolotl.usePlayerItem: a tropical fish bucket is
                         // emptied into a water bucket in its place.
                         if species == Species::Axolotl && &*item == "minecraft:tropical_fish_bucket"
@@ -4959,7 +4963,7 @@ impl crate::game::ServerGame<'_> {
             );
         }
         // PlayerInteractTrigger: the item used on the mob, once the interaction took.
-        self.mob_interact_took(lp, key, held.as_ref());
+        self.trigger_interacted_with(lp, key, held.as_ref());
         // Turtle.ageBoundaryReached: food that finishes a baby's growth.
         if baby_turtle
             && lp
@@ -5120,22 +5124,6 @@ impl crate::game::ServerGame<'_> {
         let lv = &lp.common.lv;
         let r = mob_read(&lv.bodies.mobs, &lv.store, key)?;
         Some(self.mob_entity(lp, r.mob, r.base, r.synced))
-    }
-    /// What follows once the mob's own `mobInteract` took the click, unlike a name tag, a spawn egg or a lead, which answer before it.
-    fn mob_interact_took(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        key: EntityKey,
-        stack: Option<&ItemStack>,
-    ) {
-        // Hoglin.mobInteract: any answer that consumes keeps it.
-        if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
-            && m.species() == Species::Hoglin
-        {
-            m.persistent = true;
-            self.mark_mob_chunk(lp, key);
-        }
-        self.trigger_interacted_with(lp, key, stack);
     }
     /// `PlayerInteractTrigger`: `stack` as it was before it was used on mob `key`.
     fn trigger_interacted_with(
