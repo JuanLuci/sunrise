@@ -98,6 +98,73 @@ fn no_mob_looks_at_the_player_on_its_back() {
     });
 }
 
+/// A ridden strider looks at another strider, then a second player comes and its look at players takes over: that look goes on after the rider got off, as the tick keeps holding the second player for it.
+#[test]
+#[ignore = "daily"]
+fn a_look_past_the_rider_that_replaces_a_look_at_a_mob_outlives_the_ride() {
+    use crate::mobs::player_selection::{PlayerSelection, TickPlayer};
+    const OTHER: u32 = 20;
+    with_prepared_test_world(&[], |w, types| {
+        let kind = Arc::new(types.types["minecraft:strider"].clone());
+        let strider = |id, x| TestMob::new(id, kind.clone(), Vec3::new(x, 64.0, 0.5), 0.0);
+        let player = |entity_id: u32, x: f64| TickPlayer {
+            entity_id,
+            connection: Some(entity_id),
+            view: test_player(Vec3::new(x, 64.0, 0.5)),
+        };
+        let (ridden, free) = (WireRides(vec![(PLAYER, MOB)]), WireRides(vec![]));
+        let near = strider(2, 3.5);
+        let seen = [near.mob.seen(
+            &near.base,
+            near.synced.read(),
+            &free,
+            None,
+            &crate::items::Items::empty(),
+        )];
+        let alone = PlayerSelection::new(vec![player(PLAYER, 0.5)], Some(PLAYER)).unwrap();
+        let both = |sees| {
+            PlayerSelection::new(vec![player(PLAYER, 0.5), player(OTHER, 2.5)], Some(sees)).unwrap()
+        };
+        let (riding, off) = (both(PLAYER), both(OTHER));
+        let mut m = strider(MOB, 0.5);
+        m.mob.ai.goals.clear();
+        let mut goals = GoalSelector::default();
+        goals.add(8, LookAtPlayer::new(8.0).probability(1.0));
+        goals.add(9, LookAtPlayer::mobs(8.0).probability(1.0));
+        let mut damage = crate::health::TestLevel::new(0);
+        let mut events = Vec::new();
+        for (step, players, rides, running) in [
+            ("alone", &alone, &ridden, [false, true]),
+            ("a player comes", &both(PLAYER), &ridden, [true, false]),
+            ("the look goes on", &riding, &ridden, [true, false]),
+            ("the rider is off", &off, &free, [true, false]),
+        ] {
+            let mut w = w.clone();
+            w.others = &seen;
+            w.player_selection = Some(players);
+            w.rides = rides;
+            m.mob.ai.seen_cache.clear();
+            let mut cx = Cx {
+                base: &mut m.base,
+                synced: &mut m.synced,
+                w: &w,
+                level: &mut damage.level(),
+                events: &mut events,
+            };
+            goals.tick(&mut m.mob, &mut cx);
+            let runs: Vec<_> = goals.goals.iter().map(|g| g.running).collect();
+            assert_eq!(runs, running, "{step}");
+            assert_eq!(
+                crate::mobs::tame::reads_another_player(&m.mob, None, std::iter::empty(), |_| {
+                    false
+                }),
+                running[0],
+                "{step}: the tick needs the other player"
+            );
+        }
+    });
+}
+
 /// `ServerLevel.getNearestPlayer` with the goal's conditions: past its rider the mob looks at the nearest other player, and the tick still sees the rider.
 #[test]
 #[ignore = "daily"]
