@@ -1756,3 +1756,170 @@ fn a_bulk_edit_ends_a_block_entity_its_block_only_kept() {
         }
     });
 }
+
+/// The warnings logged in this process.
+struct Warnings(std::sync::Mutex<Vec<String>>);
+impl log::Log for Warnings {
+    fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+        true
+    }
+    fn log(&self, record: &log::Record<'_>) {
+        self.0.lock().unwrap().push(record.args().to_string());
+    }
+    fn flush(&self) {}
+}
+static WARNINGS: Warnings = Warnings(std::sync::Mutex::new(Vec::new()));
+
+/// `LevelChunk.setBlockState` names the block entity a new block kept but is not valid for, once,
+/// however the block was written; a transaction taken back names none.
+#[test]
+#[ignore = "daily"]
+fn the_log_names_a_kept_block_entity_not_valid_for_its_block() {
+    if run_fresh_cases(
+        "game::server_side::keep_block_entity_tests::the_log_names_a_kept_block_entity_not_valid_for_its_block",
+        "SUNRISE_KEEP_BE_LOG_CHILD",
+        &["log"],
+    ) {
+        return;
+    }
+    log::set_logger(&WARNINGS).unwrap();
+    log::set_max_level(log::LevelFilter::Warn);
+    with_keep_be_game("log", |game, lp| {
+        const VAULT: &str = "Block{keepbe:vault}";
+        const COPPER: &str = "Block{keepbe:copper_box}[facing=north,type=single,waterlogged=false]";
+        let told = || -> Vec<String> {
+            let lines = std::mem::take(&mut *WARNINGS.0.lock().unwrap());
+            (lines.into_iter())
+                .filter(|line| line.contains("mismatched block entity"))
+                .collect()
+        };
+        let line = |kind: &str, state: &str| {
+            format!(
+                "Found mismatched block entity @ BlockPos{{x=4, y=64, z=4}}: type = {kind}, state = {state}"
+            )
+        };
+        let edit = |game: &ServerGame<'_>, names: &[&str]| BlockEdit {
+            palette: (names.iter())
+                .map(|name| state(game, name).try_into_api().unwrap())
+                .collect(),
+            filters: vec![],
+            runs: (0..)
+                .zip(names)
+                .map(|(block, _)| BlockRun {
+                    x: KEY.0,
+                    y: KEY.1,
+                    z: KEY.2,
+                    block,
+                    height: 1,
+                    surface: None,
+                    only: None,
+                })
+                .collect(),
+        };
+        type Write<'a> = &'a dyn Fn(&mut ServerGame<'_>, &mut ServerTurn, &str);
+        let bulk = |game: &mut ServerGame<'_>, lp: &mut ServerTurn, names: &[&str]| {
+            let edit = edit(game, names);
+            let level = game.level(lp, "minecraft:overworld").unwrap();
+            let changed = level.edit_blocks(&mut game.at(lp), &edit);
+            assert_eq!(changed, Ok(names.len() as u64), "{names:?}");
+        };
+        let writes: [(&str, Write<'_>); 6] = [
+            ("level_set", &|game, lp, name| {
+                let state = state(game, name);
+                game.level_set(lp, AT, state).unwrap();
+            }),
+            ("Level::set_block", &mod_set_block),
+            ("/setblock", &|game, lp, name| {
+                assert!(game.run_command(lp, &format!("setblock 4 64 4 {name}")));
+            }),
+            ("/fill", &|game, lp, name| {
+                assert!(game.run_command(lp, &format!("fill 4 64 4 4 64 4 {name}")));
+            }),
+            ("/fill strict", &|game, lp, name| {
+                assert!(game.run_command(lp, &format!("fill 4 64 4 4 64 4 {name} strict")));
+            }),
+            ("Level::edit_blocks", &|game, lp, name| {
+                bulk(game, lp, &[name])
+            }),
+        ];
+        let cases = [
+            (
+                "keepbe:copper_box",
+                Some("keepbe:box_be"),
+                "keepbe:vault",
+                Some(VAULT),
+            ),
+            (
+                "minecraft:chest",
+                Some("minecraft:chest"),
+                "keepbe:vault",
+                Some(VAULT),
+            ),
+            (
+                "keepbe:exposed_box",
+                Some("keepbe:hopper_be"),
+                "keepbe:copper_box",
+                Some(COPPER),
+            ),
+            // Valid for the new block, not there, not kept, or for a block that has none.
+            (
+                "keepbe:copper_box",
+                Some("keepbe:box_be"),
+                "keepbe:exposed_box",
+                None,
+            ),
+            ("keepbe:bare", None, "keepbe:vault", None),
+            (
+                "minecraft:chest",
+                Some("minecraft:chest"),
+                "keepbe:copper_box",
+                None,
+            ),
+            (
+                "keepbe:copper_box",
+                Some("keepbe:hopper_be"),
+                "keepbe:husk",
+                None,
+            ),
+        ];
+        for (path, write) in writes {
+            for (old, kind, new, shown) in cases {
+                let expected: Vec<String> = (kind.zip(shown).into_iter())
+                    .map(|(kind, shown)| line(kind, shown))
+                    .collect();
+                seed(game, lp, old, kind);
+                told();
+                write(game, lp, new);
+                assert_eq!(told(), expected, "{path}, {old} to {new}");
+                if !matches!(path, "Level::set_block" | "Level::edit_blocks") {
+                    continue;
+                }
+                for commit in [false, true] {
+                    seed(game, lp, old, kind);
+                    told();
+                    let done = game.storage_transaction(lp, |game, lp, _| {
+                        write(game, lp, new);
+                        if commit { Ok(()) } else { Err(()) }
+                    });
+                    assert_eq!(done.is_ok(), commit);
+                    let expected = if commit { &expected[..] } else { &[] };
+                    assert_eq!(told(), expected, "{path}, {old} to {new}, commit {commit}");
+                }
+            }
+        }
+
+        // Two writes of one bulk edit: the second meets what the first left.
+        for (names, expected) in [
+            (
+                ["keepbe:copper_box", "keepbe:vault"],
+                vec![line("keepbe:box_be", VAULT)],
+            ),
+            (["keepbe:bare", "keepbe:vault"], vec![]),
+        ] {
+            seed(game, lp, "minecraft:chest", Some("minecraft:chest"));
+            told();
+            bulk(game, lp, &names);
+            assert_eq!(told(), expected, "{names:?}");
+        }
+    });
+}

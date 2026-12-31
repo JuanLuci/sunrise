@@ -9,7 +9,7 @@
 //! own random drives positions, sounds and jumps. `RunOne` shuffles with a
 //! random of its own, seeded when it is built.
 use super::{
-    Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld, Species, Who,
+    Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld, Species, Who, armadillo,
     brain::{Timed, living_near},
     camel, equine,
     path::{Path, PathNode},
@@ -19,7 +19,7 @@ use crate::health::DamageLevel;
 use crate::store::base::{BaseFlags, EntityBase};
 use sunrise_core::{
     geometry::Vec3,
-    nbt::{Compound, Tag},
+    nbt::Tag,
     random::{LegacyRandom, RandomSource},
 };
 
@@ -106,7 +106,7 @@ pub enum Tracker {
     },
     Block([i32; 3]),
     /// A `BlockPosTracker` of a point, not of a block's middle.
-    Point([f64; 3]),
+    Point(Vec3),
 }
 impl Tracker {
     fn entity(who: Who, eye: bool) -> Self {
@@ -131,7 +131,7 @@ impl Tracker {
                 f64::from(p[1]) + 0.5,
                 f64::from(p[2]) + 0.5,
             ]),
-            Tracker::Point(p) => Some(p),
+            Tracker::Point(p) => Some(p.components()),
         }
     }
     /// `currentBlockPosition`.
@@ -145,7 +145,7 @@ impl Tracker {
                 }
             }),
             Tracker::Block(p) => Some(p),
-            Tracker::Point([x, y, z]) => Some(block_of(Vec3::new(x, y, z))),
+            Tracker::Point(p) => Some(block_of(p)),
         }
     }
 }
@@ -204,6 +204,7 @@ pub struct Memories {
     pub tempting_player: Slot<Who>,
     pub temptation_cooldown_ticks: Slot<i32>,
     pub is_panicking: Slot<bool>,
+    pub danger_detected_recently: Slot<bool>,
     pub sniffer_digging: Slot<bool>,
     pub sniffer_sniffing_target: Slot<[i32; 3]>,
     pub sniffer_happy: Slot<bool>,
@@ -244,6 +245,7 @@ impl Memories {
         self.tempting_player.tick();
         self.temptation_cooldown_ticks.tick();
         self.is_panicking.tick();
+        self.danger_detected_recently.tick();
         self.sniffer_digging.tick();
         self.sniffer_sniffing_target.tick();
         self.sniffer_happy.tick();
@@ -284,6 +286,7 @@ impl Act {
 /// Which brain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
+    Armadillo,
     Axolotl,
     Sniffer,
     /// A happy ghast (the brain ticks while it is a ghastling).
@@ -316,6 +319,12 @@ impl Kind {
     /// `BRAIN_PROVIDER`'s sensors, in order.
     fn sensors(self) -> &'static [Sensor] {
         match self {
+            Kind::Armadillo => &[
+                Sensor::Living,
+                Sensor::HurtBy,
+                Sensor::Tempting,
+                Sensor::AdultSameType,
+            ],
             Kind::Axolotl => &[
                 Sensor::Living,
                 Sensor::AdultSameType,
@@ -396,6 +405,7 @@ pub fn kind_of(m: &Mob) -> Option<Kind> {
 /// The brain kind of a species, if it has one.
 pub(super) fn kind_for_species(species: Species) -> Option<Kind> {
     match species {
+        Species::Armadillo => Some(Kind::Armadillo),
         Species::Axolotl => Some(Kind::Axolotl),
         Species::Sniffer => Some(Kind::Sniffer),
         Species::Camel | Species::CamelHusk => Some(Kind::Camel),
@@ -423,6 +433,7 @@ fn build(m: &mut Mob, seeds: &mut dyn FnMut() -> i64) {
         (kind == Kind::CopperGolem).then(|| 60 + m.random.next_int_bound(40).unwrap_or(0));
     let rates = kind.sensors().iter().map(|s| (*s, s.scan_rate()));
     let (list, sensors) = super::brain::born(&mut m.random, rates, seeds, |seeds| match kind {
+        Kind::Armadillo => armadillo_package(seeds),
         Kind::Axolotl => axolotl_package(seeds()),
         Kind::Sniffer => sniffer_package(seeds()),
         Kind::Camel => camel_package(seeds),
@@ -430,6 +441,9 @@ fn build(m: &mut Mob, seeds: &mut dyn FnMut() -> i64) {
         Kind::CopperGolem => copper_golem_package(seeds()),
         Kind::Tadpole => tadpole_package(seeds()),
     });
+    if kind == Kind::Armadillo {
+        armadillo::delay_scare_sensor(m);
+    }
     let generation = m.next_brain_generation();
     let mut b = Brain {
         generation,
@@ -512,7 +526,7 @@ pub fn set_breed_partner(m: &mut Mob, partner: u32) {
         } else {
             1.0
         },
-        2,
+        breed_close(m),
     );
 }
 
@@ -535,7 +549,7 @@ pub fn lock_gaze(m: &mut Mob, partner: u32) {
         } else {
             1.0
         },
-        2,
+        breed_close(m),
     );
 }
 
@@ -587,6 +601,9 @@ pub(super) fn tick_until_birth(
     // forgetOutdatedMemories
     mem(m).tick();
     tick_sensors(m, base, synced.read(), w, level.damage_tags());
+    if m.species() == Species::Armadillo {
+        armadillo::sense_danger(m, base, w);
+    }
     let mut list = std::mem::take(&mut brain_mut(m).list);
     let mut cx = Bx {
         w,
@@ -687,11 +704,12 @@ fn update_activity(m: &mut Mob, base: &mut EntityBase, synced: MobSyncedRef<'_>,
         }
         return;
     }
+    let armadillo_danger = armadillo::remembers_danger(m);
     let b = brain_mut(m);
     let mm = &b.mem;
     let order: &[Act] = match b.kind {
         Kind::Sniffer => &[Act::Dig, Act::Sniff, Act::Idle],
-        Kind::Ghastling => &[Act::Panic, Act::Idle],
+        Kind::Ghastling | Kind::Armadillo => &[Act::Panic, Act::Idle],
         // `TadpoleAi.updateActivity`: `setActiveActivityToFirstValid(IDLE)`.
         Kind::CopperGolem | Kind::Tadpole | Kind::Camel => &[Act::Idle],
         Kind::Axolotl => unreachable!(),
@@ -709,6 +727,9 @@ fn update_activity(m: &mut Mob, base: &mut EntityBase, synced: MobSyncedRef<'_>,
                     && mm.walk_target.present()
             }
             Act::Idle => b.kind != Kind::Sniffer || !mm.sniffer_digging.present(),
+            Act::Panic if b.kind == Kind::Armadillo => {
+                armadillo_danger && !mm.is_panicking.present()
+            }
             Act::Panic => mm.is_panicking.present(),
             Act::Core => true,
             Act::Fight | Act::PlayDead => false,
@@ -881,7 +902,11 @@ fn sense_hurt(
         let d = hit.damage;
         (
             d.attacker,
-            d.has(sunrise_game_data::tags::DamageTypeTag::PanicCauses, tags),
+            if m.species() == Species::Armadillo {
+                armadillo::environmental(&d, tags)
+            } else {
+                d.has(sunrise_game_data::tags::DamageTypeTag::PanicCauses, tags)
+            },
         )
     });
     let mm = mem(m);
@@ -1041,6 +1066,8 @@ impl Gate {
 
 #[derive(Clone, Debug)]
 enum B {
+    ArmadilloRollOut(bool),
+    ArmadilloBallUp(Timed),
     AxolotlAction {
         action: AxolotlAction,
         running: bool,
@@ -1130,7 +1157,8 @@ enum B {
 impl B {
     fn running(&self) -> bool {
         match self {
-            B::PlayDead(t)
+            B::ArmadilloBallUp(t)
+            | B::PlayDead(t)
             | B::Swim(t)
             | B::AnimalPanic { t, .. }
             | B::MoveToTargetSink { t, .. }
@@ -1152,7 +1180,8 @@ impl B {
             B::Transport(x) => x.running,
             B::LookAtPlayerSometimes(running, _) => *running,
             B::InteractWithDoor { running, .. } => *running,
-            B::AxolotlAction { running, .. }
+            B::ArmadilloRollOut(running)
+            | B::AxolotlAction { running, .. }
             | B::WalkToLookTarget { running, .. }
             | B::LookAtPlayer(running)
             | B::Stroll { running, .. }
@@ -1165,7 +1194,8 @@ impl B {
     /// cleared with the rest).
     fn reset(&mut self) {
         match self {
-            B::PlayDead(t)
+            B::ArmadilloBallUp(t)
+            | B::PlayDead(t)
             | B::Swim(t)
             | B::AnimalPanic { t, .. }
             | B::CountDownTemptation(t)
@@ -1202,7 +1232,8 @@ impl B {
     fn one_shot(&self) -> bool {
         matches!(
             self,
-            B::AxolotlAction { .. }
+            B::ArmadilloRollOut(_)
+                | B::AxolotlAction { .. }
                 | B::WalkToLookTarget { .. }
                 | B::LookAtPlayer(_)
                 | B::LookAtPlayerSometimes(..)
@@ -1213,7 +1244,8 @@ impl B {
     }
     fn set_one_shot(&mut self, on: bool) {
         match self {
-            B::AxolotlAction { running, .. }
+            B::ArmadilloRollOut(running)
+            | B::AxolotlAction { running, .. }
             | B::WalkToLookTarget { running, .. }
             | B::LookAtPlayer(running)
             | B::LookAtPlayerSometimes(running, _)
@@ -1235,6 +1267,13 @@ impl B {
         }
         let now = cx.now;
         match self {
+            B::ArmadilloBallUp(t) => {
+                if !armadillo::can_start_ball_up(cx.base) || !cx.begin(t) {
+                    return false;
+                }
+                armadillo::roll_up(m, cx.base, cx.synced.read(), cx.events);
+                true
+            }
             B::Gate(g) => g.try_start(m, cx),
             B::Mod(e) => {
                 let Ok(random) = cx.level.random() else {
@@ -1282,6 +1321,9 @@ impl B {
                 if brain_mut(m).kind == Kind::Camel {
                     camel::stand_up_to_flee(m, cx.base, cx.events);
                 }
+                if m.species() == Species::Armadillo {
+                    armadillo::roll_out(m, cx.base, cx.synced.read(), cx.events);
+                }
                 let mm = mem(m);
                 mm.is_panicking.set(true);
                 mm.walk_target.clear();
@@ -1295,6 +1337,9 @@ impl B {
                 last_target,
                 speed,
             } => {
+                if m.species() == Species::Armadillo && armadillo::scared(m) {
+                    return false;
+                }
                 let mm = mem(m);
                 if mm.path.present() || !mm.walk_target.present() {
                     return false;
@@ -1397,7 +1442,7 @@ impl B {
                 } else {
                     1.0
                 };
-                lock_gaze_and_walk(m, partner, speed, 2);
+                lock_gaze_and_walk(m, partner, speed, breed_close(m));
                 *spawn_at = now + 60 + i64::from(m.random.next_int_bound(50).unwrap_or(0));
                 true
             }
@@ -1529,7 +1574,8 @@ impl B {
                 }
                 true
             }
-            B::AxolotlAction { .. }
+            B::ArmadilloRollOut(_)
+            | B::AxolotlAction { .. }
             | B::WalkToLookTarget { .. }
             | B::LookAtPlayer(_)
             | B::LookAtPlayerSometimes(..)
@@ -1552,6 +1598,13 @@ impl B {
             return false;
         }
         match *self {
+            B::ArmadilloRollOut(_) => {
+                if armadillo::remembers_danger(m) {
+                    return false;
+                }
+                armadillo::roll_out(m, cx.base, cx.synced.read(), cx.events);
+                true
+            }
             B::AxolotlAction {
                 action,
                 ref mut until,
@@ -1636,7 +1689,10 @@ impl B {
                         return false;
                     };
                     let kind = brain_mut(m).kind;
-                    *ticks = if matches!(kind, Kind::Axolotl | Kind::Tadpole | Kind::Camel) {
+                    *ticks = if matches!(
+                        kind,
+                        Kind::Axolotl | Kind::Tadpole | Kind::Camel | Kind::Armadillo
+                    ) {
                         30 + random.next_int_bound(31).unwrap_or(0) - 1
                     } else {
                         40 + random.next_int_bound(41).unwrap_or(0) - 1
@@ -1688,7 +1744,7 @@ impl B {
                 let d = m.distance_sqr(cx.base, at.position);
                 // The two argument `create` starts at 5 blocks and follows the feet.
                 let camel = camel::is_camel(m.species());
-                let eyes = m.species() != Species::Axolotl && !camel;
+                let eyes = !camel && !matches!(m.species(), Species::Axolotl | Species::Armadillo);
                 let min = if eyes { 3.0 } else { 5.0 };
                 if !(min * min..17.0 * 17.0).contains(&d) {
                     return false;
@@ -1697,6 +1753,8 @@ impl B {
                     axolotl_speed(m, cx.base, true)
                 } else if camel {
                     2.5
+                } else if m.species() == Species::Armadillo {
+                    1.25
                 } else {
                     1.1
                 };
@@ -1730,6 +1788,13 @@ impl B {
         }
         let now = cx.now;
         match self {
+            B::ArmadilloBallUp(t) => {
+                if t.timed_out(now) || !armadillo::scared(m) {
+                    self.do_stop(m, cx);
+                } else {
+                    armadillo::ball_up_tick(m, cx.base, cx.synced.read(), cx.events);
+                }
+            }
             B::AxolotlAction { .. } => {}
             B::PlayDead(t) => {
                 if t.timed_out(now)
@@ -1826,8 +1891,7 @@ impl B {
                     && may_breed(m, cx.base, cx.synced.read(), cx.w, partner)
                     && visible_contains(m, cx.base, cx.w, partner)
                     && now <= *spawn_at
-                    && !is_panicking(m)
-                    && !partner_panicking(cx.w, partner);
+                    && !is_panicking(m);
                 if !ok {
                     self.do_stop(m, cx);
                     return;
@@ -1840,7 +1904,7 @@ impl B {
                     } else {
                         1.0
                     },
-                    2,
+                    breed_close(m),
                 );
                 if let Who::Mob(id) = partner {
                     cx.events.push(MobEvent::LockGaze {
@@ -1986,7 +2050,8 @@ impl B {
                     self.do_stop(m, cx);
                 }
             }
-            B::WalkToLookTarget { .. }
+            B::ArmadilloRollOut(_)
+            | B::WalkToLookTarget { .. }
             | B::LookAtPlayer(_)
             | B::LookAtPlayerSometimes(..)
             | B::InteractWithDoor { .. }
@@ -2003,6 +2068,12 @@ impl B {
         }
         let now = cx.now;
         match self {
+            B::ArmadilloBallUp(t) => {
+                t.running = false;
+                if !armadillo::can_stay_rolled_up(m, cx.base, cx.w.rides) {
+                    armadillo::roll_out(m, cx.base, cx.synced.read(), cx.events);
+                }
+            }
             B::AxolotlAction { .. } => {}
             B::PlayDead(t) => t.running = false,
             B::Gate(g) => g.do_stop(m, cx),
@@ -2117,7 +2188,8 @@ impl B {
                     });
                 }
             }
-            B::WalkToLookTarget { .. }
+            B::ArmadilloRollOut(_)
+            | B::WalkToLookTarget { .. }
             | B::LookAtPlayer(_)
             | B::LookAtPlayerSometimes(..)
             | B::InteractWithDoor { .. }
@@ -2210,13 +2282,18 @@ fn compute_path(
     }
     false
 }
-/// `AnimalPanic.getPanicPos`: water when it burns, else on land 5 blocks out
-/// and 4 up or down, or for a flyer the air and water around it ahead.
+/// `AnimalPanic.getPanicPos`: nearby water while burning, then a random
+/// position on land or in the air or water according to the mob's behavior.
 fn panic_pos(m: &mut Mob, base: &EntityBase, w: &MobWorld, fly: bool) -> Option<[f64; 3]> {
     if m.is_on_fire(base)
-        && let Some(p) = look_for_water(m, base, w)
+        && let Some([x, y, z]) = super::goals::look_for_panic_water(
+            w,
+            block_of(base.position()),
+            5,
+            sunrise_core::mth::ceil_f32(m.dims().0 as f32) == 2,
+        )
     {
-        return Some(p.map(f64::from));
+        return Some([f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5]);
     }
     if fly {
         let view = m.view_vector(m.server_old());
@@ -2224,20 +2301,6 @@ fn panic_pos(m: &mut Mob, base: &EntityBase, w: &MobWorld, fly: bool) -> Option<
     } else {
         m.land_random_pos(base, w, 5, 4)
     }
-}
-/// `AnimalPanic.lookForWater`: the nearest within 5 blocks, 1 up or down; a mob
-/// two blocks wide wants a two by two pool.
-fn look_for_water(m: &Mob, base: &EntityBase, w: &MobWorld) -> Option<[i32; 3]> {
-    let at = block_of(base.position());
-    if !super::goals::no_collision_at(w, at) {
-        return None;
-    }
-    let water = |x, y, z| w.fluid(x, y, z) == crate::blocks::Fluid::Water;
-    let wide = m.dims().0.ceil() == 2.0;
-    w.nearest_block(at, 5, 1, |[x, y, z], _| {
-        water(x, y, z)
-            && (!wide || water(x, y, z + 1) && water(x + 1, y, z) && water(x + 1, y, z + 1))
-    })
 }
 /// `BehaviorUtils.lockGazeAndWalkToEachOther` (this mob's half; the
 /// partner's comes with the breed-target event).
@@ -2252,7 +2315,7 @@ fn lock_gaze_and_walk(m: &mut Mob, partner: Who, speed: f32, close: i32) {
     });
 }
 /// `FollowTemptation`'s close-enough distance.
-fn follow_temptation_close(m: &mut Mob) -> f64 {
+pub(super) fn follow_temptation_close(m: &mut Mob) -> f64 {
     match brain_mut(m).kind {
         Kind::Sniffer | Kind::Camel => {
             if m.is_baby() {
@@ -2263,7 +2326,21 @@ fn follow_temptation_close(m: &mut Mob) -> f64 {
         }
         // `new FollowTemptation(speed)`: the default close-enough distance, 2.5.
         Kind::Axolotl | Kind::Tadpole => 2.5,
+        Kind::Armadillo => {
+            if m.is_baby() {
+                1.0
+            } else {
+                2.0
+            }
+        }
         Kind::Ghastling | Kind::CopperGolem => 3.0,
+    }
+}
+fn breed_close(m: &Mob) -> i32 {
+    if m.species() == Species::Armadillo {
+        1
+    } else {
+        2
     }
 }
 fn can_mate_with(m: &Mob, w: &MobWorld, partner: Who) -> bool {
@@ -2273,6 +2350,7 @@ fn can_mate_with(m: &Mob, w: &MobWorld, partner: Who) -> bool {
         // `CamelHusk.canMate` is always false.
         && m.species() != Species::CamelHusk
         && s.in_love
+        && !s.panicking
         && m.extra.in_love > 0
         && (m.species() != Species::Sniffer
             || sniffer::can_mate_state(sniffer::state(m)) && sniffer::can_mate_state(s.variant))
@@ -2291,10 +2369,6 @@ pub(super) fn may_breed(
                 && matches!(partner, Who::Mob(id)
                     if w.seen(id).is_some_and(equine::partner_can_parent)))
 }
-/// `PathfinderMob.isPanicking` of the partner.
-fn partner_panicking(w: &MobWorld, partner: Who) -> bool {
-    matches!(partner, Who::Mob(id) if w.seen(id).is_some_and(|s| s.panicking))
-}
 /// `AnimalMakeLove.findValidBreedPartner`.
 fn breed_partner(
     m: &mut Mob,
@@ -2302,9 +2376,7 @@ fn breed_partner(
     synced: MobSyncedRef<'_>,
     w: &MobWorld,
 ) -> Option<Who> {
-    find_closest(m, base, w, |m, who| {
-        may_breed(m, base, synced, w, who) && !partner_panicking(w, who)
-    })
+    find_closest(m, base, w, |m, who| may_breed(m, base, synced, w, who))
 }
 
 // ---- The sniffer --------------------------------------------------------
@@ -2403,6 +2475,91 @@ fn dig_position(
 /// behaviours 0, 1, 2...), then by the activity's bucket in the 16-bucket
 /// `HashMap<Activity, ...>` (core 1, dig 3, idle 5, sniff 6, panic 15),
 /// then in insertion order.
+fn armadillo_package(seeds: &mut dyn FnMut() -> i64) -> Vec<Entry> {
+    let e = |prio, act, b| Entry { prio, act, b };
+    vec![
+        e(0, Act::Core, B::Swim(Timed::new(60, 60))),
+        e(0, Act::Idle, B::LookAtPlayerSometimes(false, 0)),
+        e(0, Act::Panic, B::ArmadilloBallUp(Timed::new(6000, 6000))),
+        e(
+            1,
+            Act::Core,
+            B::AnimalPanic {
+                t: Timed::new(100, 120),
+                fly: false,
+                speed: 2.0,
+            },
+        ),
+        e(
+            1,
+            Act::Idle,
+            B::MakeLove {
+                t: Timed::new(110, 110),
+                spawn_at: 0,
+            },
+        ),
+        e(2, Act::Core, B::LookAtTargetSink(Timed::new(45, 90))),
+        e(
+            2,
+            Act::Idle,
+            B::Gate(Box::new(Gate::run_one(
+                seeds(),
+                vec![
+                    (
+                        B::FollowTemptation {
+                            t: Timed::new(60, 60),
+                            look_in_the_eyes: false,
+                        },
+                        1,
+                    ),
+                    (
+                        B::FollowAdult {
+                            running: false,
+                            player: false,
+                        },
+                        1,
+                    ),
+                ],
+            ))),
+        ),
+        e(3, Act::Core, move_to_target_sink(150, 250)),
+        e(3, Act::Idle, B::LookAround(Timed::new(60, 60))),
+        e(4, Act::Core, B::CountDownTemptation(Timed::new(60, 60))),
+        e(
+            4,
+            Act::Idle,
+            B::Gate(Box::new(Gate {
+                when: Some(|mm| !mm.walk_target.present()),
+                ..Gate::run_one(
+                    seeds(),
+                    vec![
+                        (
+                            B::Stroll {
+                                running: false,
+                                fly: false,
+                                speed: 1.0,
+                                range: (10, 7),
+                            },
+                            1,
+                        ),
+                        (
+                            B::WalkToLookTarget {
+                                running: false,
+                                speed: 1.0,
+                                close: 3,
+                            },
+                            1,
+                        ),
+                        (B::DoNothing(Timed::new(30, 60)), 1),
+                    ],
+                )
+            })),
+        ),
+        e(5, Act::Core, B::CountDownGaze(Timed::new(60, 60))),
+        e(6, Act::Core, B::ArmadilloRollOut(false)),
+    ]
+}
+
 fn sniffer_package(seed: i64) -> Vec<Entry> {
     let e = |prio: i32, act: Act, b: B| Entry { prio, act, b };
     let mut l = vec![
@@ -2551,7 +2708,7 @@ fn look_around(m: &mut Mob, base: &EntityBase) {
     let at = eyes.add_vector(Vec3::direction_from_rotation(0.0, yaw));
     let wait = m.random.next_int_between_inclusive(150, 250).unwrap_or(150);
     let mm = mem(m);
-    mm.look_target.set(Tracker::Point(at.components()));
+    mm.look_target.set(Tracker::Point(at));
     mm.gaze_cooldown_ticks.set(wait);
 }
 /// `CamelAi.getActivities`, in `availableBehaviorsByPriority` order.
@@ -3354,66 +3511,31 @@ fn tracker(t: Tracker) -> String {
     match t {
         Tracker::Entity { who: e, .. } => who(e),
         Tracker::Block(p) => pos(p),
-        Tracker::Point([x, y, z]) => pos(block_of(Vec3::new(x, y, z))),
+        Tracker::Point(p) => pos(block_of(p)),
     }
 }
 
-/// The memories compound of a save, made when it has none.
-pub fn saved_memories(map: &mut crate::entity_nbt::EntityTagWriter) -> Option<&mut Compound> {
-    fn compound(tag: &mut Tag) -> Option<&mut Compound> {
-        if !matches!(tag, Tag::Compound(_)) {
-            *tag = Tag::Compound(Compound::new());
-        }
-        match tag {
-            Tag::Compound(c) => Some(c),
-            _ => None,
-        }
+/// `LivingEntity.readAdditionalSaveData`'s brain: a saved one that can be read is made anew over the
+/// one the mob has, and says so; without it the mob keeps that.
+pub fn read_saved(m: &mut Mob, tag: &Tag) -> bool {
+    let memories = tag.get("Brain").and_then(|brain| brain.get("memories"));
+    if !matches!(memories, Some(Tag::Compound(_))) {
+        return false;
     }
-    let new = || Tag::Compound(Compound::new());
-    let brain = compound(map.entry("Brain".into()).or_insert_with(new))?;
-    compound(brain.entry("memories".into()).or_insert_with(new))
-}
-/// A memory without a time to live, as `Brain.Packed` writes it; none, no key.
-pub fn save_memory(memories: &mut Compound, key: &str, value: Option<Tag>) {
-    match value {
-        Some(value) => {
-            memories.insert(key.into(), Tag::compound([("value", value)]));
-        }
-        None => {
-            memories.remove_str(key);
-        }
-    }
-}
-const SAVED_TEMPTATION: &str = "minecraft:temptation_cooldown_ticks";
-const SAVED_GAZE: &str = "minecraft:gaze_cooldown_ticks";
-const SAVED_PANIC: &str = "minecraft:is_panicking";
-/// The memories with a codec that any of these brains may hold: the
-/// temptation's and the gaze's cooldown, and the panic.
-pub fn write_common_memories(m: &Mob, memories: &mut Compound) {
-    let mm = mem_ref(m);
-    let temptation = mm.and_then(|mm| mm.temptation_cooldown_ticks.value());
-    let gaze = mm.and_then(|mm| mm.gaze_cooldown_ticks.value());
-    let panicking = mm.and_then(|mm| mm.is_panicking.value());
-    save_memory(memories, SAVED_TEMPTATION, temptation.map(Tag::Int));
-    save_memory(memories, SAVED_GAZE, gaze.map(Tag::Int));
-    let panicking = panicking.map(|on| Tag::Byte(i8::from(on)));
-    save_memory(memories, SAVED_PANIC, panicking);
-}
-/// What [`write_common_memories`] saved: a saved brain is made anew over the one
-/// the mob was built with. A mob saved without one keeps that.
-pub fn read_common_memories(m: &mut Mob, tag: &Tag) {
-    let Some(memories @ Tag::Compound(_)) = tag.get("Brain").and_then(|b| b.get("memories")) else {
-        return;
-    };
     make(m);
-    let number = |key: &str| crate::save::number(memories.get(key)?.get("value"));
-    let temptation = number(SAVED_TEMPTATION).map(|t| t as i32);
-    let gaze = number(SAVED_GAZE).map(|t| t as i32);
-    let panicking = number(SAVED_PANIC).map(|on| on != 0);
-    let mm = mem(m);
-    mm.temptation_cooldown_ticks.set_opt(temptation);
-    mm.gaze_cooldown_ticks.set_opt(gaze);
-    mm.is_panicking.set_opt(panicking);
+    crate::entity_nbt::restore_animal_memories(m, tag);
+    true
+}
+/// [`read_saved`] when `/data` loads a living mob: `m` replaces `old`, so it takes over the brain
+/// `old` has and what mods still have to add to it, and makes it anew from its own random.
+pub fn load_live(m: &mut Mob, old: &mut Mob, tag: &Tag) {
+    m.staged_parts = std::mem::take(&mut old.staged_parts);
+    m.extra.animal_brain = old.extra.animal_brain.take();
+    armadillo::keep_scare_sensor(m, old);
+    if read_saved(m, tag) {
+        // The rest of the living AI state is moved over later.
+        old.ai.panicking = m.ai.panicking;
+    }
 }
 
 /// The active activities and the memories, as the mob AI oracle prints
@@ -3534,6 +3656,13 @@ pub fn describe(m: &Mob) -> Option<(String, String)> {
             "sniffer_explored_positions",
             format!("n{}", m.extra.positions.len()),
             NEVER,
+        );
+    }
+    if b.kind == Kind::Armadillo && armadillo::remembers_danger(m) {
+        put(
+            "danger_detected_recently",
+            "true".into(),
+            armadillo::danger_ttl(m),
         );
     }
     out.sort();

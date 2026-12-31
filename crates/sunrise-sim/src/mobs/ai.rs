@@ -2812,7 +2812,7 @@ fn hurt_teleports(
     }
 }
 impl Mob {
-    /// LivingEntity.isPushable (and the push it takes from `Entity.push(Entity)`): bats and shulkers are never moved by others, nor is a mob on a climbable block (`onClimbable`, cached by the last tick), nor a ridden horse (`AbstractHorse.isPushable` is `!isVehicle`).
+    /// LivingEntity.isPushable (and the push it takes from `Entity.push(Entity)`): bats and shulkers are never moved by others, nor is a dead mob or one on a climbable block (`onClimbable`, cached by the last tick). The horse family asks only that nobody rides it and a parrot asks nothing, so both still push and are pushed while they die.
     pub fn pushable(&self, synced: MobSyncedRef<'_>, id: u32, rides: &dyn super::MobRides) -> bool {
         self.pushable_on(synced, self.on_climbable, id, rides)
     }
@@ -2837,13 +2837,17 @@ impl Mob {
         climbable: bool,
         first_passenger: Option<u32>,
     ) -> bool {
+        if super::equine::is_equine(self.species()) {
+            return !super::equine::is_vehicle_with(self, first_passenger);
+        }
+        if self.species() == Species::Parrot {
+            return true;
+        }
         synced.alive()
             && !matches!(self.species(), Species::Bat | Species::Shulker)
             && !climbable
             && (self.species() != Species::Creaking || super::creaking::can_move(self))
             && (self.species() != Species::Warden || !super::warden::digging_or_emerging(self))
-            && !(super::equine::is_equine(self.species())
-                && super::equine::is_vehicle_with(self, first_passenger))
     }
 }
 /// LivingEntity.onClimbable for the pusher (Spider.onClimbable: climbing a wall).
@@ -2862,6 +2866,7 @@ pub(crate) fn peer_pushable(o: &super::Seen, w: &MobWorld) -> bool {
                     w.rides,
                 )
         }),
+        None if o.species == Species::Parrot => o.pushable,
         None => (o.pushable || o.climbable_suppressed_push) && !Mob::seen_on_climbable(o, w),
     }
 }
@@ -2913,7 +2918,8 @@ fn push_entities_until_hurt(
         targets.push((Who::Player, p.passenger, None));
     }
     for o in w.others_near(bounds) {
-        if o.id != base.id.get() && o.alive && o.bounds.intersects(bounds) && peer_pushable(o, w) {
+        if o.id != base.id.get() && !o.removed && o.bounds.intersects(bounds) && peer_pushable(o, w)
+        {
             targets.push((Who::Mob(o.id), o.passenger, None));
         }
     }
@@ -3263,7 +3269,8 @@ fn finish_server_ai_step_from(
         || m.species() == Species::CopperGolem
         || m.species() == Species::Axolotl
         || super::camel::is_camel(m.species())
-        || m.species() == Species::Tadpole;
+        || m.species() == Species::Tadpole
+        || m.species() == Species::Armadillo;
     if stage.is_none() {
         // The bee's navigation waits while it pollinates.
         if !frozen && !super::bee::pollinating(m) {
@@ -3438,7 +3445,6 @@ fn custom_server_ai_step(m: &mut Mob, cx: &mut Cx) {
         Species::Cat | Species::Ocelot => super::tame::feline_server_ai_step(m, cx.synced),
         // Armadillo.customServerAiStep: the brain and its activity, then the scute.
         Species::Armadillo => {
-            super::armadillo::server_ai_step(m, cx);
             armadillo_server_ai_step(m, cx.base, cx.synced.read(), cx.w.mob_drops, cx.events);
         }
         Species::Sheep => {}

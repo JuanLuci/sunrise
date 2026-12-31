@@ -3096,9 +3096,15 @@ impl crate::game::ServerGame<'_> {
                     } else {
                         SpawnSite::Finalizing(sunrise_sim::mobs::spawn_rules::Reason::MobSummoned)
                     };
-                    if let Some(mob) =
-                        self.create_mob_reason(lp, &kind, at, setup.persistent, site, None)
-                        && let Some(joined) = self.insert_spawned_mob(lp, mob)
+                    // `snapTo(pos, 0, 0)`: the yaw is given, not drawn from the level's random.
+                    if let Some(mob) = self.create_mob_reason(
+                        lp,
+                        &kind,
+                        at,
+                        setup.persistent,
+                        site,
+                        Some(setup.yaw),
+                    ) && let Some(joined) = self.insert_spawned_mob(lp, mob)
                     {
                         self.with_mob_turn(lp, joined.keys[0], |t| {
                             sunrise_gameplay_common::game::creatures::apply_setup(t, &setup);
@@ -3458,26 +3464,8 @@ impl crate::game::ServerGame<'_> {
                                 .get(old)
                                 .name
                                 .starts_with("minecraft:infested_")
-                            && self
-                                .common
-                                .ui
-                                .rules
-                                .bool_at(sunrise_game_data::gamerules::vanilla::BLOCK_DROPS)
                         {
-                            let at = [
-                                f64::from(pos[0]) + 0.5,
-                                f64::from(pos[1]),
-                                f64::from(pos[2]) + 0.5,
-                            ];
-                            if let Some(id) = self.spawn_mob(
-                                lp,
-                                "minecraft:silverfish",
-                                at,
-                                false,
-                                SpawnSite::Plain,
-                            ) {
-                                self.mob_poof(lp, id);
-                            }
+                            self.spawn_infestation(lp, pos);
                         }
                     }
                     // Level.destroyBlock: setBlock(fluidState.createLegacyBlock(), 3),
@@ -3707,9 +3695,23 @@ impl crate::game::ServerGame<'_> {
                 }
                 MobEvent::VillagerMeet { mob, other } => self.villager_meet(lp, mob, other),
                 MobEvent::VillagerTrade { mob, player } => self.villager_traded_by(lp, mob, player),
-                MobEvent::VillagerOffers { mob } => {
+                MobEvent::VillagerOffers {
+                    mob,
+                    missed_restocks,
+                } => {
                     if let Some(key) = self.mob_key_by_id(lp, mob) {
                         self.ensure_offers(lp, key);
+                        if let Some(trade) = lp
+                            .common
+                            .lv
+                            .bodies
+                            .mobs
+                            .get_mut(key)
+                            .and_then(|m| m.extra.trade.as_mut())
+                        {
+                            sunrise_sim::merchant::RestockStep::CatchUp(missed_restocks)
+                                .apply(&mut trade.offers);
+                        }
                     }
                 }
 
@@ -5326,6 +5328,11 @@ impl crate::game::ServerGame<'_> {
             );
         }
         self.finish_mob_death(lp, m, base, &mut dying, source, player);
+        if m.species() == Species::Piglin
+            && let Some(Who::Mob(attacker)) = m.last_damage.and_then(|hit| hit.damage.attacker)
+        {
+            self.piglin_killed_by_mob(lp, id, attacker);
+        }
     }
 
     /// `AbstractCubeMob.remove` and `LivingEntity.remove`: split, run removal effects,
@@ -5917,6 +5924,7 @@ impl crate::game::ServerGame<'_> {
             && face != [0; 3]
         {
             self.projectile_block_impact(lp, &ProjectileHitter::of(p, pos), block, at, face)?;
+            self.burning_projectile_hit(lp, p, block);
             self.projectile_breaks_block(lp, shot, p, block);
         }
         lp.pl.combat.0.projectile_owner = match p.owner {
@@ -6504,11 +6512,7 @@ impl crate::game::ServerGame<'_> {
                     Hit::Block { pos, face, .. } => {
                         // SmallFireball.onHitBlock: ignite the empty adjacent block.
                         let fire = [pos[0] + face[0], pos[1] + face[1], pos[2] + face[2]];
-                        let may = match p.owner {
-                            Some(Who::Mob(owner)) => self.can_entity_grief(lp, Some(owner)),
-                            _ => true,
-                        };
-                        if may
+                        if self.fireball_may_light(lp, p)
                             && self
                                 .common
                                 .res
@@ -7489,6 +7493,12 @@ impl crate::game::ServerGame<'_> {
                     let _ = self.level_set(lp, [pos.x, pos.y, pos.z], lit);
                 }
             },
+            ArrowEvent::Douse {
+                pos,
+                state,
+                owner,
+                guest,
+            } => self.projectile_doused_at(lp, (owner, guest), pos, state),
             ArrowEvent::SplashEvent => {
                 self.projectile_event(lp, "minecraft:splash", None, [at.x, at.y, at.z]);
             }
@@ -9309,6 +9319,14 @@ impl crate::game::ServerGame<'_> {
         }
         for event in pending_arrow_events {
             self.server_arrow_event(lp, pos, event);
+            // The block changed before the arrow hit it: it sticks in what is left.
+            if let sunrise_sim::entities::arrows::ArrowEvent::Douse { pos, state, .. } = event
+                && let Some(arrow) = p.arrow.as_mut()
+                && arrow.in_ground
+                && arrow.last_state == Some(state)
+            {
+                arrow.last_state = Some(lp.common.lv.world.block(pos.x, pos.y, pos.z));
+            }
         }
         let wind = matches!(
             p.kind,
@@ -9718,20 +9736,24 @@ impl crate::game::ServerGame<'_> {
         });
         if rang {
             let _ = self.server_process_level_events(lp);
-            if p.owner == Some(Who::Player) {
-                self.award_custom_stat(lp, "bell_ring", 1);
-            }
+            self.as_projectile_owner(lp, p, |g, lp| g.award_custom_stat(lp, "bell_ring", 1));
         }
     }
     /// `AmethystBlock.onProjectileHit`: a projectile that strikes an amethyst
-    /// block rings `block.amethyst_block.chime` there, pitched by the level random.
+    /// block, budding or not, a bud or a cluster rings
+    /// `block.amethyst_block.chime` there, pitched by the level random.
     pub(in crate::game) fn amethyst_projectile_hit(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
     ) {
+        use sunrise_world::level::classes::Class as BlockClass;
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
-        if &*self.common.res.facts().get(state).name != "minecraft:amethyst_block" {
+        let data = self.common.res.behaviours().data(state);
+        if !data.is(BlockClass::AmethystCluster)
+            && !data.is(BlockClass::BuddingAmethyst)
+            && &*self.common.res.facts().get(state).name != "minecraft:amethyst_block"
+        {
             return;
         }
         let pitch = 0.5 + lp.common.lv.world.random.get_mut().next_float() * 1.2;
@@ -10408,6 +10430,47 @@ impl crate::game::ServerGame<'_> {
             .bool_at(sunrise_game_data::gamerules::vanilla::MOB_GRIEFING);
         entity.map_or(rule, |entity| self.entity_grief(lp, entity, rule))
     }
+    /// Whether a small fireball lights a fire beside the block it hit: a mob
+    /// that owns it, in any loaded level, needs `mob_griefing`; one that is
+    /// gone owns nothing.
+    fn fireball_may_light(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        p: &Projectile,
+    ) -> bool {
+        use sunrise_sim::entities::arrows::OwnerLookup as _;
+        let at = crate::game::server_side::ServerAtRef { g: self, lp };
+        match p.owner {
+            Some(Who::Player) => return true,
+            Some(Who::Mob(owner)) if at.owner_present(owner) => {
+                return self.can_entity_grief(lp, Some(owner));
+            }
+            _ => {}
+        }
+        let by_mob = p
+            .owner_ref
+            .and_then(|owner| self.loaded_non_player(lp, owner.uuid()));
+        by_mob != Some(true) || self.can_entity_grief(lp, None)
+    }
+    /// Whether the entity with `uuid`, in any loaded level, is a mob. None for a
+    /// player and for nobody.
+    fn loaded_non_player(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        uuid: u128,
+    ) -> Option<bool> {
+        use crate::game::commands::Target;
+        if let Some(found) = self.target_by_uuid(lp, uuid) {
+            return (!found.is_player())
+                .then_some(matches!(found, Target::Mob(_) | Target::Dragon(_)));
+        }
+        self.server.levels.0.iter_home().find_map(|(_, level)| {
+            let level = &level.common;
+            let key = level.store.by_uuid(uuid)?.entity_key()?;
+            let gone = level.store.base(key)?.is_removed();
+            (!gone).then_some(level.bodies.mobs.contains(key))
+        })
+    }
     /// Whether a large fireball's blast lights fire (`LargeFireball.onHit`):
     /// [`Self::can_entity_grief`] for its owner, as `getOwner()` gives it. That
     /// is the mob that shot it, or the player who owns it (the guest on `guest`,
@@ -10477,15 +10540,17 @@ impl<'a> crate::game::server_side::ServerAtRef<'a, '_> {
 
 impl sunrise_sim::entities::arrows::OwnerLookup for crate::game::server_side::ServerAtRef<'_, '_> {
     fn non_player_entity(&self, uuid: [i32; 4]) -> bool {
-        let found = self
-            .g
-            .target_by_uuid(self.lp, sunrise_sim::lan::playerdata::ints_uuid(uuid));
-        !matches!(
-            found,
-            None | Some(
-                crate::game::commands::Target::Player | crate::game::commands::Target::Guest(_)
-            )
-        )
+        let uuid = sunrise_sim::lan::playerdata::ints_uuid(uuid);
+        self.g.loaded_non_player(self.lp, uuid).is_some()
+    }
+    fn owner_present(&self, id: u32) -> bool {
+        let store = &self.lp.common.lv.store;
+        // The ender dragon is in the store, but not among the mobs.
+        mod_api::EntityId::new(id)
+            .and_then(|id| store.base(store.by_id(id)?.entity_key()?))
+            .is_some_and(|base| !base.is_removed())
+            || self.g.lan_guest_conn_by_id(id).is_some()
+            || self.g.mob_in_other_level(self.lp, id).is_some()
     }
 }
 
@@ -10531,7 +10596,9 @@ use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 
 use sunrise_gameplay_common::game::item_use_stacks::ItemUseStacksGameExt1 as _;
 
-use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
+use sunrise_gameplay_common::game::native_entity_refs_common::{
+    NativeEntityRefsCommonGameExt1 as _, NativeEntityRefsCommonGameExt5 as _,
+};
 
 use sunrise_gameplay_common::game::native_hooks::ModGameExt1 as _;
 

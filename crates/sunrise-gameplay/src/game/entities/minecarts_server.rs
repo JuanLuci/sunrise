@@ -7,7 +7,7 @@ use sunrise_core::{
     geometry::{Aabb, Vec3, trig},
     mth,
     position::BlockPos,
-    random::{EntityRandom, RandomSource},
+    random::RandomSource,
 };
 use sunrise_game_data::scoreboard::pushable_by;
 use sunrise_gameplay_common::game::commands_common::Target;
@@ -2636,7 +2636,9 @@ impl crate::game::ServerGame<'_> {
         }
         let position = self.ticked_position(lp, key, id);
         let bounds = c.bounds_at(position);
-        let mut velocity = cart_velocity(lp, key);
+        // The splash uses motion before the current pushes the cart.
+        let splash_velocity = cart_velocity(lp, key);
+        let mut velocity = splash_velocity;
         let (water, lava, _) = sunrise_sim::entities::update_entity_fluids(
             bounds,
             position,
@@ -2647,7 +2649,38 @@ impl crate::game::ServerGame<'_> {
             &self.common.loop_context,
         );
         self.put_body_velocity(lp, key, velocity);
-        c.in_water = water > 0.0;
+        if c.update_water_contact(water, first_tick) {
+            let silent = self.entity_silent(lp, id);
+            let mut sound = None;
+            if let Some(random) = lp.common.lv.store.random_mut(key) {
+                sunrise_sim::entities::water_splash_effect(
+                    position,
+                    splash_velocity,
+                    sunrise_gameplay_common::game::minecarts::WIDTH as f32,
+                    random,
+                    &mut |effect| {
+                        if let sunrise_sim::entities::ItemSplash::Sound { at, volume, pitch } =
+                            effect
+                        {
+                            sound = Some((at, volume, pitch));
+                        }
+                    },
+                );
+            }
+            if !silent && let Some((at, volume, pitch)) = sound {
+                self.server_apply_item_splash(sunrise_sim::entities::ItemSplash::Sound {
+                    at,
+                    volume,
+                    pitch,
+                });
+            }
+            self.entity_event_by(
+                lp,
+                "minecraft:splash",
+                position.components(),
+                Some(Target::Cart(id)),
+            );
+        }
         if c.in_water {
             c.fall_distance = 0.0;
         }

@@ -1052,6 +1052,490 @@ fn nether_and_end_chunks_save_with_their_own_height() {
     assert_eq!(number(overworld.tag.get("yPos")), Some(-4));
 }
 
+/// Minimal block registry + SaveTables for block entity save-order tests (air, chest, comparator, decorated_pot).
+fn save_order_fixture() -> (BlockRegistry, Biomes, SaveTables) {
+    let (_, biomes) = loot_tests::fixture();
+    let registry = BlockRegistry::from_nbt(&Tag::compound([
+        ("DataVersion", Tag::Int(DATA_VERSION)),
+        (
+            "states",
+            Tag::List(vec![
+                Tag::compound([("id", string("minecraft:air"))]),
+                Tag::compound([("id", string("minecraft:chest"))]),
+                Tag::compound([("id", string("minecraft:comparator"))]),
+                Tag::compound([("id", string("minecraft:decorated_pot"))]),
+            ]),
+        ),
+        (
+            "defaults",
+            Tag::compound([
+                ("minecraft:air", Tag::Int(0)),
+                ("minecraft:chest", Tag::Int(1)),
+                ("minecraft:comparator", Tag::Int(2)),
+                ("minecraft:decorated_pot", Tag::Int(3)),
+            ]),
+        ),
+    ]))
+    .unwrap();
+    let mut tables = SaveTables::for_heightmaps(crate::assets::Properties::for_tests(&[
+        (true, false, false, false),
+        (false, false, true, true),
+        (false, false, true, true),
+        (false, false, true, true),
+    ]));
+    tables.block_entity = vec![false, true, true, true];
+    (registry, biomes, tables)
+}
+
+fn saved_be_positions_and_ids(tag: &Tag) -> Vec<((i32, i32, i32), String)> {
+    let Some(Tag::List(list)) = tag.get("block_entities") else {
+        return Vec::new();
+    };
+    list.iter()
+        .map(|entry| {
+            let pos = (
+                number(entry.get("x")).unwrap() as i32,
+                number(entry.get("y")).unwrap() as i32,
+                number(entry.get("z")).unwrap() as i32,
+            );
+            let id = text(entry.get("id")).unwrap_or_default().to_owned();
+            (pos, id)
+        })
+        .collect()
+}
+
+fn raw_be_tag((x, y, z): (i32, i32, i32), id: &str) -> Tag {
+    Tag::compound([
+        ("id", string(id)),
+        ("x", Tag::Int(x)),
+        ("y", Tag::Int(y)),
+        ("z", Tag::Int(z)),
+    ])
+}
+
+/// The expected orders of `ChunkAccess.getBlockEntitiesPos` are a JVM's, and both
+/// `chunks_with_block_entities` and direct `encode_with` use the same ordering function.
+#[test]
+fn a_saved_chunks_block_entities_are_written_in_java_order() {
+    use crate::containers::BlockEntity;
+    let (registry, biomes, tables) = save_order_fixture();
+    let orders: [((i32, i32), &[(i32, i32, i32)]); 3] = [
+        ((0, 0), &[(1, 65, 0), (0, 65, 0)]),
+        ((1, 0), &[(20, 64, 4), (20, 80, 4), (20, 96, 4)]),
+        (
+            (-1, -1),
+            &[(-7, 3, -9), (-1, -60, -1), (-16, 70, -16), (-2, 319, -3)],
+        ),
+    ];
+    let entities: HashMap<_, _> = orders
+        .iter()
+        .flat_map(|(_, order)| {
+            order
+                .iter()
+                .map(|p| (*p, BlockEntity::Chest(vec![].into())))
+        })
+        .collect();
+    let chunks = orders.map(|((x, z), _)| Arc::new(Chunk::empty(x, z)));
+    let written = |chunks: &[Arc<Chunk>]| -> Vec<Vec<_>> {
+        chunks_with_block_entities(chunks, &entities, &HashMap::<_, Tag>::new())
+            .iter()
+            .map(|chunk| {
+                let nbt = encode_with(
+                    chunk,
+                    &registry,
+                    &biomes,
+                    Some(&tables),
+                    LevelShape::OVERWORLD,
+                    &Default::default(),
+                );
+                saved_be_positions_and_ids(&nbt.tag)
+                    .into_iter()
+                    .map(|(p, _)| p)
+                    .collect()
+            })
+            .collect()
+    };
+    let together = written(&chunks);
+    for (i, (_, expected)) in orders.iter().enumerate() {
+        assert_eq!(together[i], *expected);
+        assert_eq!(written(&chunks[i..=i]), [expected.to_vec()], "alone");
+        // Direct encode_with (without chunks_with_block_entities) yields the exact same order.
+        let mut direct = Chunk::empty(orders[i].0.0, orders[i].0.1);
+        for &p in expected.iter().rev() {
+            direct
+                .block_entities
+                .push((p, BlockEntity::Chest(vec![].into())));
+        }
+        let nbt = encode_with(
+            &direct,
+            &registry,
+            &biomes,
+            Some(&tables),
+            LevelShape::OVERWORLD,
+            &Default::default(),
+        );
+        let direct_pos: Vec<_> = saved_be_positions_and_ids(&nbt.tag)
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
+        assert_eq!(direct_pos, *expected, "direct");
+    }
+}
+
+/// Real Java 26.3 26-entry chunk (24 modelled + 2 raw: comparator and decorated_pot).
+/// The raw entries participate in the single Java order (pushing the Fastutil table from
+/// 32 to 64 slots) and keep their exact places across reload and a second save.
+#[test]
+fn raw_and_modelled_block_entities_share_one_java_save_order_across_reload() {
+    use crate::containers::BlockEntity;
+    let (registry, biomes, tables) = save_order_fixture();
+    // Exact Java 26.3 `block_entities` order of a 26-entry chunk (0, 0).
+    let java_order: [((i32, i32, i32), &str); 26] = [
+        ((5, 200, 3), "minecraft:chest"),
+        ((7, 200, 1), "minecraft:chest"),
+        ((8, 200, 1), "minecraft:chest"),
+        ((6, 200, 3), "minecraft:chest"),
+        ((7, 200, 3), "minecraft:chest"),
+        ((9, 200, 1), "minecraft:chest"),
+        ((8, 200, 3), "minecraft:chest"),
+        ((10, 200, 1), "minecraft:chest"),
+        ((9, 200, 3), "minecraft:chest"),
+        ((11, 200, 1), "minecraft:chest"),
+        ((12, 200, 1), "minecraft:chest"),
+        ((10, 200, 3), "minecraft:chest"),
+        ((11, 200, 3), "minecraft:comparator"),
+        ((13, 200, 1), "minecraft:chest"),
+        ((12, 200, 3), "minecraft:chest"),
+        ((14, 200, 1), "minecraft:chest"),
+        ((1, 200, 1), "minecraft:chest"),
+        ((2, 200, 1), "minecraft:chest"),
+        ((3, 200, 1), "minecraft:chest"),
+        ((1, 200, 3), "minecraft:decorated_pot"),
+        ((4, 200, 1), "minecraft:chest"),
+        ((2, 200, 3), "minecraft:chest"),
+        ((3, 200, 3), "minecraft:chest"),
+        ((5, 200, 1), "minecraft:chest"),
+        ((4, 200, 3), "minecraft:chest"),
+        ((6, 200, 1), "minecraft:chest"),
+    ];
+    let mut chunk = Chunk::empty(0, 0);
+    let mut extras = ChunkExtras::default();
+    for &(pos, id) in &java_order {
+        extras.block_entity_order.push(pos);
+        match id {
+            "minecraft:comparator" => {
+                chunk.set(pos.0, pos.1, pos.2, 2);
+                extras.block_entities.push(raw_be_tag(pos, id));
+            }
+            "minecraft:decorated_pot" => {
+                chunk.set(pos.0, pos.1, pos.2, 3);
+                extras.block_entities.push(raw_be_tag(pos, id));
+            }
+            _ => {
+                chunk.set(pos.0, pos.1, pos.2, 1);
+                chunk
+                    .block_entities
+                    .push((pos, BlockEntity::Chest(vec![].into())));
+            }
+        }
+    }
+    chunk.saved = Some(Arc::new(extras));
+
+    let expected: Vec<_> = java_order
+        .iter()
+        .map(|&(p, id)| (p, id.to_owned()))
+        .collect();
+    let save1 = encode_with(
+        &chunk,
+        &registry,
+        &biomes,
+        Some(&tables),
+        LevelShape::OVERWORLD,
+        &Default::default(),
+    );
+    assert_eq!(saved_be_positions_and_ids(&save1.tag), expected, "save 1");
+
+    // Reload: raw entries keep their exact places in `block_entity_order` among the modelled ones.
+    let reloaded = decode(&save1, &registry, &biomes).expect("reloaded chunk");
+    let reloaded_order = &reloaded.saved.as_ref().expect("extras").block_entity_order;
+    assert_eq!(
+        reloaded_order,
+        &java_order.map(|(p, _)| p),
+        "reloaded block_entity_order preserves raw slots"
+    );
+    assert_eq!(reloaded.block_entities.len(), 24);
+    assert_eq!(reloaded.saved.as_ref().unwrap().block_entities.len(), 2);
+
+    // Second save produces the exact same 26-entry order again.
+    let save2 = encode_with(
+        &reloaded,
+        &registry,
+        &biomes,
+        Some(&tables),
+        LevelShape::OVERWORLD,
+        &Default::default(),
+    );
+    assert_eq!(saved_be_positions_and_ids(&save2.tag), expected, "save 2");
+}
+
+/// Exact Fastutil growth border (24 vs 25 entries, counted with the raw entries):
+/// 24 entries stay at 32 slots (`(7,200,1)` before `(5,200,3)`), while adding a 25th raw entry
+/// crosses `maxFill(32) = 24`, rehashing to 64 slots and flipping `(5,200,3)` before `(7,200,1)`.
+#[test]
+fn raw_block_entities_count_toward_the_table_growth_border() {
+    use crate::containers::BlockEntity;
+    let (registry, biomes, tables) = save_order_fixture();
+    let modelled_24: [(i32, i32, i32); 24] = [
+        (5, 200, 3),
+        (7, 200, 1),
+        (8, 200, 1),
+        (6, 200, 3),
+        (7, 200, 3),
+        (9, 200, 1),
+        (8, 200, 3),
+        (10, 200, 1),
+        (9, 200, 3),
+        (11, 200, 1),
+        (12, 200, 1),
+        (10, 200, 3),
+        (13, 200, 1),
+        (12, 200, 3),
+        (14, 200, 1),
+        (1, 200, 1),
+        (2, 200, 1),
+        (3, 200, 1),
+        (4, 200, 1),
+        (2, 200, 3),
+        (3, 200, 3),
+        (5, 200, 1),
+        (4, 200, 3),
+        (6, 200, 1),
+    ];
+    let raw_25th = (11, 200, 3);
+
+    let run = |with_raw: bool| -> Vec<(i32, i32, i32)> {
+        let mut chunk = Chunk::empty(0, 0);
+        let mut extras = ChunkExtras::default();
+        for &p in &modelled_24 {
+            chunk.set(p.0, p.1, p.2, 1);
+            chunk
+                .block_entities
+                .push((p, BlockEntity::Chest(vec![].into())));
+            extras.block_entity_order.push(p);
+        }
+        if with_raw {
+            chunk.set(raw_25th.0, raw_25th.1, raw_25th.2, 2);
+            extras
+                .block_entities
+                .push(raw_be_tag(raw_25th, "minecraft:comparator"));
+            extras.block_entity_order.push(raw_25th);
+        }
+        chunk.saved = Some(Arc::new(extras));
+        let nbt = encode_with(
+            &chunk,
+            &registry,
+            &biomes,
+            Some(&tables),
+            LevelShape::OVERWORLD,
+            &Default::default(),
+        );
+        saved_be_positions_and_ids(&nbt.tag)
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect()
+    };
+
+    let order_24 = run(false);
+    let order_25 = run(true);
+    let expected_24 = sunrise_level::block_entities::chunk_save_order(modelled_24);
+    let expected_25 = sunrise_level::block_entities::chunk_save_order(
+        modelled_24.into_iter().chain(std::iter::once(raw_25th)),
+    );
+    assert_eq!(order_24, expected_24, "24 entries (capacity 32)");
+    assert_eq!(order_25, expected_25, "25 entries with 1 raw (capacity 64)");
+    let idx = |v: &[(i32, i32, i32)], p| v.iter().position(|&q| q == p).unwrap();
+    assert!(
+        idx(&order_24, (7, 200, 1)) < idx(&order_24, (5, 200, 3)),
+        "at 24 entries (no rehash), (7,200,1) precedes (5,200,3)"
+    );
+    assert!(
+        idx(&order_25, (5, 200, 3)) < idx(&order_25, (7, 200, 1)),
+        "at 25 entries (raw entry forces rehash to 64), (5,200,3) precedes (7,200,1)"
+    );
+    assert_ne!(
+        order_25.last().copied(),
+        Some(raw_25th),
+        "raw entry is placed in its Java slot, not appended at the end"
+    );
+}
+
+/// A chunk with only raw block entities (zero modelled) still saves in Java's order and
+/// keeps that order across reload and a second save.
+#[test]
+fn a_chunk_with_only_raw_block_entities_saves_in_java_order() {
+    let (registry, biomes, tables) = save_order_fixture();
+    let input = [
+        ((0, 65, 0), "minecraft:comparator", 2u32),
+        ((1, 65, 0), "minecraft:decorated_pot", 3u32),
+        ((4, 65, 2), "minecraft:comparator", 2u32),
+        ((9, 65, 7), "minecraft:decorated_pot", 3u32),
+    ];
+    let mut chunk = Chunk::empty(0, 0);
+    let mut extras = ChunkExtras::default();
+    for &(pos, id, state) in &input {
+        chunk.set(pos.0, pos.1, pos.2, state);
+        extras.block_entities.push(raw_be_tag(pos, id));
+        extras.block_entity_order.push(pos);
+    }
+    chunk.saved = Some(Arc::new(extras));
+
+    let expected_pos =
+        sunrise_level::block_entities::chunk_save_order(input.iter().map(|&(p, _, _)| p));
+    let id_of = |p| {
+        input
+            .iter()
+            .find(|&&(q, _, _)| q == p)
+            .unwrap()
+            .1
+            .to_owned()
+    };
+    let expected: Vec<_> = expected_pos.iter().map(|&p| (p, id_of(p))).collect();
+    assert_ne!(
+        expected_pos,
+        input.map(|(p, _, _)| p),
+        "control: Java order differs from input order"
+    );
+
+    let save1 = encode_with(
+        &chunk,
+        &registry,
+        &biomes,
+        Some(&tables),
+        LevelShape::OVERWORLD,
+        &Default::default(),
+    );
+    assert_eq!(saved_be_positions_and_ids(&save1.tag), expected, "save 1");
+
+    let reloaded = decode(&save1, &registry, &biomes).expect("reloaded");
+    assert!(reloaded.block_entities.is_empty());
+    assert_eq!(
+        reloaded.saved.as_ref().unwrap().block_entity_order,
+        expected_pos
+    );
+    let save2 = encode_with(
+        &reloaded,
+        &registry,
+        &biomes,
+        Some(&tables),
+        LevelShape::OVERWORLD,
+        &Default::default(),
+    );
+    assert_eq!(saved_be_positions_and_ids(&save2.tag), expected, "save 2");
+}
+
+/// Placing or removing modelled or raw block entities between load and save updates the
+/// unified save order cleanly and survives a second load+save cycle.
+#[test]
+fn placed_and_removed_block_entities_update_the_unified_save_order() {
+    use crate::containers::BlockEntity;
+    let (registry, biomes, tables) = save_order_fixture();
+    let kept_chest = (1, 65, 0);
+    let removed_chest = (0, 65, 0);
+    let kept_raw = (2, 65, 0);
+    let removed_raw = (3, 65, 0);
+    let replaced_raw = (4, 65, 0);
+    let placed_chest = (5, 65, 0);
+
+    // Build and save an initial chunk with 2 chests and 3 raw block entities.
+    let mut initial = Chunk::empty(0, 0);
+    let mut extras = ChunkExtras::default();
+    for p in [kept_chest, removed_chest] {
+        initial.set(p.0, p.1, p.2, 1);
+        initial
+            .block_entities
+            .push((p, BlockEntity::Chest(vec![].into())));
+        extras.block_entity_order.push(p);
+    }
+    for (p, id, state) in [
+        (kept_raw, "minecraft:comparator", 2u32),
+        (removed_raw, "minecraft:decorated_pot", 3u32),
+        (replaced_raw, "minecraft:comparator", 2u32),
+    ] {
+        initial.set(p.0, p.1, p.2, state);
+        extras.block_entities.push(raw_be_tag(p, id));
+        extras.block_entity_order.push(p);
+    }
+    initial.saved = Some(Arc::new(extras));
+    let saved0 = encode_with(
+        &initial,
+        &registry,
+        &biomes,
+        Some(&tables),
+        LevelShape::OVERWORLD,
+        &Default::default(),
+    );
+    let mut loaded = decode(&saved0, &registry, &biomes).expect("loaded");
+    let loaded_order = loaded.saved.as_ref().unwrap().block_entity_order.clone();
+
+    // Mutate between load and save:
+    // 1. Remove a modelled chest.
+    loaded.set(removed_chest.0, removed_chest.1, removed_chest.2, 0);
+    loaded.block_entities.retain(|(p, _)| *p != removed_chest);
+    // 2. Remove a raw decorated_pot by clearing its block to air.
+    loaded.set(removed_raw.0, removed_raw.1, removed_raw.2, 0);
+    // 3. Replace a raw comparator with a modelled chest at the same position.
+    loaded.set(replaced_raw.0, replaced_raw.1, replaced_raw.2, 1);
+    loaded
+        .block_entities
+        .push((replaced_raw, BlockEntity::Chest(vec![].into())));
+    // 4. Place a brand-new modelled chest.
+    loaded.set(placed_chest.0, placed_chest.1, placed_chest.2, 1);
+    loaded
+        .block_entities
+        .push((placed_chest, BlockEntity::Chest(vec![].into())));
+
+    let surviving = [kept_chest, kept_raw, replaced_raw, placed_chest];
+    let mut expected_put: Vec<_> = loaded_order
+        .into_iter()
+        .filter(|p| surviving.contains(p))
+        .collect();
+    expected_put.push(placed_chest);
+    let expected_pos = sunrise_level::block_entities::chunk_save_order(expected_put);
+    let expected: Vec<_> = expected_pos
+        .iter()
+        .map(|&p| {
+            let id = if p == kept_raw {
+                "minecraft:comparator"
+            } else {
+                "minecraft:chest"
+            };
+            (p, id.to_owned())
+        })
+        .collect();
+
+    let save1 = encode_with(
+        &loaded,
+        &registry,
+        &biomes,
+        Some(&tables),
+        LevelShape::OVERWORLD,
+        &Default::default(),
+    );
+    assert_eq!(saved_be_positions_and_ids(&save1.tag), expected, "save 1");
+
+    // Reload and save again: same order and contents.
+    let reloaded = decode(&save1, &registry, &biomes).expect("reloaded");
+    let save2 = encode_with(
+        &reloaded,
+        &registry,
+        &biomes,
+        Some(&tables),
+        LevelShape::OVERWORLD,
+        &Default::default(),
+    );
+    assert_eq!(saved_be_positions_and_ids(&save2.tag), expected, "save 2");
+}
+
 #[test]
 fn save_batch_preserves_order_coordinates_and_ownership() {
     use crate::containers::BlockEntity;
@@ -1094,18 +1578,22 @@ fn save_batch_preserves_order_coordinates_and_ownership() {
         let actual = chunks_with_block_entities(input, &entities, &names);
         assert_eq!(actual.len(), input.len());
         for (c, original) in actual.iter().zip(input) {
-            let expected: Vec<_> = entities
+            let mut expected: Vec<_> = entities
                 .iter()
                 .filter(|(p, _)| (p.0 >> 4, p.2 >> 4) == (c.x, c.z))
                 .map(|(p, e)| (*p, e.clone()))
                 .collect();
+            let mut saved = c.block_entities.clone();
+            for entries in [&mut expected, &mut saved] {
+                entries.sort_by_key(|(p, _)| *p);
+            }
             let expected_names: Vec<_> = names
                 .iter()
                 .filter(|(p, _)| (p.0 >> 4, p.2 >> 4) == (c.x, c.z))
                 .map(|(p, n)| (*p, n.clone()))
                 .collect();
             assert_eq!((c.x, c.z), (original.x, original.z));
-            assert_eq!(encode(&c.block_entities), encode(&expected));
+            assert_eq!(encode(&saved), encode(&expected));
             assert_eq!(c.block_names, expected_names);
             assert!(Arc::ptr_eq(&c.sections[0], &original.sections[0]));
             if let Some(saved) = &original.saved {

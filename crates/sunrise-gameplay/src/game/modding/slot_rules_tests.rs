@@ -764,7 +764,7 @@ impl mod_api::ItemPart for GuestFeetOnly {
 }
 
 /// An admitted block-backed menu, with registration and storage scoped to this game.
-fn open_live_rules_fixture(
+pub(in crate::game) fn open_live_rules_fixture(
     game: &mut crate::game::ServerGame<'_>,
     lp: &mut crate::game::server_side::ServerTurn,
     menu_type: &'static sunrise_level::containers::ModMenuType,

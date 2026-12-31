@@ -1221,6 +1221,9 @@ impl crate::game::ClientGame<'_> {
         for key in keys {
             let driven = self.controls_vehicle(key);
             if !driven {
+                if let Some(base) = self.client.replica_store.view().base(key) {
+                    self.tick_passive_boat_water(lp, key, base.position(), base.velocity);
+                }
                 // The non-authoritative copy keeps no motion for the next time this player steers it.
                 self.write_boat_velocity(key, Vec3::ZERO);
                 if let Some(b) = lp.common.lv.bodies.boats.get_mut(key) {
@@ -1261,6 +1264,48 @@ impl crate::game::ClientGame<'_> {
                     .random_mut(key)
                     .expect("boat key is a live replica");
                 Self::tick_boat_paddles(b, pos, yaw, random, &mut self.client.audio.0);
+            }
+        }
+    }
+
+    /// The client particles for `Entity.doWaterSplashEffect` at the boat.
+    pub(in crate::game) fn client_boat_water_splash(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: EntityKey,
+        pos: Vec3,
+        velocity: Vec3,
+    ) {
+        let view = self.client.replica_store.view();
+        let rider = view
+            .riding()
+            .first_passenger(ClientOccupant(key))
+            .and_then(|rider| {
+                let base = view.base(rider.key())?;
+                (base.kind == vt::PLAYER).then_some(base.velocity)
+            });
+        let rider = if self.controls_boat(key) {
+            lp.common
+                .pl
+                .player
+                .as_ref()
+                .map(|motion| motion.velocity)
+                .or(rider)
+        } else {
+            rider
+        };
+        if let Some(random) = self.client.replica_store.random_mut(key) {
+            let mut effects = Vec::new();
+            sunrise_sim::entities::water_splash_effect_with_rider(
+                pos,
+                velocity,
+                sunrise_gameplay_common::game::boats_common::WIDTH as f32,
+                rider,
+                random,
+                &mut |effect| effects.push(effect),
+            );
+            for effect in effects {
+                self.client_apply_item_splash(effect);
             }
         }
     }

@@ -1,4 +1,6 @@
 #[cfg(test)]
+mod exp_bottle_tests;
+#[cfg(test)]
 mod exp_drop_tests;
 #[cfg(test)]
 pub(in crate::game) mod item_picked_up_tests;

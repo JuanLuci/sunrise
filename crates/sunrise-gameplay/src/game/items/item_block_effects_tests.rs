@@ -659,3 +659,54 @@ fn an_item_in_a_pulled_block_rises_out_of_the_sticky_piston() {
         assert!(left <= 1, "{left} of 32 items are still inside: {ends:.3?}");
     });
 }
+
+/// `BigDripleafBlock.entityInside` asks for no player: whatever lands on a leaf tilts it in its own tick. A powered leaf holds.
+#[test]
+#[ignore = "daily"]
+fn whatever_lands_on_a_big_dripleaf_tilts_it() {
+    let leaf = [
+        "gamerule spawn_mobs false",
+        "setblock 4 199 4 clay",
+        "setblock 4 200 4 big_dripleaf",
+    ];
+    for (kind, nbt) in [
+        ("cow", ""),
+        ("item", r#" {Item:{id:"minecraft:coal"},Motion:[0d,0d,0d]}"#),
+        ("experience_orb", ""),
+        ("oak_boat", ""),
+        ("minecart", ""),
+        ("armor_stand", ""),
+        ("tnt", " {Motion:[0d,0d,0d],fuse:200}"),
+        (
+            "falling_block",
+            r#" {BlockState:{Name:"minecraft:sand"},Time:1}"#,
+        ),
+    ] {
+        let summon = format!("summon {kind} 4.5 201 4.5{nbt}");
+        with_level(Dim::Overworld, &leaf, |game, lp| {
+            run(game, lp, &summon);
+            let landed = (1..=12).any(|_| {
+                tick(game, lp);
+                property(game, lp, "tilt") != "none"
+            });
+            assert!(landed, "{kind} never tilts the leaf");
+            assert_eq!(property(game, lp, "tilt"), "unstable", "{kind}");
+            for (ticks, before, after) in [(10, "unstable", "partial"), (10, "partial", "full")] {
+                for _ in 1..ticks {
+                    tick(game, lp);
+                    assert_eq!(property(game, lp, "tilt"), before, "{kind}");
+                }
+                tick(game, lp);
+                assert_eq!(property(game, lp, "tilt"), after, "{kind}");
+            }
+        });
+        with_level(Dim::Overworld, &leaf, |game, lp| {
+            run(game, lp, "setblock 3 200 4 redstone_block");
+            run(game, lp, &summon);
+            for n in 0..20 {
+                tick(game, lp);
+                assert_eq!(property(game, lp, "tilt"), "none", "{kind}, tick {n}");
+            }
+        });
+    }
+}

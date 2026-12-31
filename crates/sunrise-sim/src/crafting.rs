@@ -1641,17 +1641,16 @@ impl ResolvedRecipe {
                 notify: self.file["show_notification"].as_bool().unwrap_or(true),
                 result: None,
             }),
-            DecodedRecipe::Mod(slot) => {
+            DecodedRecipe::Mod(_) => {
                 let kind = self.file["type"].as_str().unwrap_or_default();
-                let crafting = self.recipe_type.as_deref() == Some("minecraft:crafting");
-                let special = slot
-                    .get()
-                    .and_then(Option::as_ref)
+                let recipe_type = self.recipe_type.as_deref().unwrap_or_default();
+                let special = self
+                    .mod_recipe()
                     .is_some_and(mod_kinds::ModRecipe::is_special);
                 Some(KnownEntry {
                     special,
-                    displays: usize::from(!crafting),
-                    station: crafting_station(kind),
+                    displays: mod_kinds::displays(recipe_type),
+                    station: mod_kinds::station(recipe_type, kind),
                     notify: self.file["show_notification"].as_bool().unwrap_or(true),
                     result: sunrise_world::loot::recipe_result_id(&self.file["result"])
                         .map(str::to_owned),
@@ -1713,11 +1712,18 @@ impl ResolvedRecipe {
                 }) => [template, base, addition].into_iter().all(nonempty),
             },
             DecodedRecipe::Brewing { .. } => true,
-            DecodedRecipe::Mod(slot) => slot
-                .get_or_init(|| mod_kinds::decode(&self.name, &self.file))
-                .is_some(),
+            DecodedRecipe::Mod(_) => self.mod_recipe().is_some(),
             DecodedRecipe::Ignored => false,
         }
+    }
+
+    /// A mod kind's recipe, decoded at its first use; `None` when the kind refused it.
+    pub(crate) fn mod_recipe(&self) -> Option<&mod_kinds::ModRecipe> {
+        let DecodedRecipe::Mod(slot) = &self.decoded else {
+            return None;
+        };
+        slot.get_or_init(|| mod_kinds::decode(&self.name, &self.file))
+            .as_ref()
     }
 }
 
@@ -1816,6 +1822,29 @@ impl ResolvedSources {
             .iter()
             .filter_map(|recipe| match &recipe.decoded {
                 DecodedRecipe::Station { recipe, .. } => Some(recipe),
+                _ => None,
+            })
+    }
+    /// The recipes of the type `minecraft:smithing`, vanilla's and mods' in one order.
+    pub(crate) fn smithing_recipes(
+        &self,
+    ) -> impl Iterator<Item = crate::stations::SmithingRecipe> + '_ {
+        use crate::stations::SmithingRecipe;
+        self.recipes
+            .iter()
+            .filter_map(|recipe| match &recipe.decoded {
+                DecodedRecipe::Station {
+                    recipe: ParsedStationRecipe::Smithing(smithing),
+                    ..
+                } => Some(SmithingRecipe::Vanilla(smithing.clone())),
+                DecodedRecipe::Mod(_)
+                    if recipe.recipe_type.as_deref() == Some("minecraft:smithing") =>
+                {
+                    Some(SmithingRecipe::Mod {
+                        id: qualified(&recipe.name),
+                        recipe: recipe.mod_recipe()?.clone(),
+                    })
+                }
                 _ => None,
             })
     }

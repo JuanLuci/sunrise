@@ -54,7 +54,8 @@ fn a_burning_mob_panics_toward_water() {
             if species == "minecraft:happy_ghast" {
                 m.extra.age = -24000;
             }
-            let water = Some(POOL.map(f64::from));
+            let [x, y, z] = POOL.map(f64::from);
+            let water = Some([x + 0.5, y, z + 0.5]);
             assert_ne!(panic_pos(&mut m.mob, &m.base, w, fly), water, "{species}");
             m.base.fire_ticks = 100;
             assert_eq!(panic_pos(&mut m.mob, &m.base, w, fly), water, "{species}");
@@ -71,11 +72,10 @@ fn a_mob_two_blocks_wide_wants_a_pool_it_fits() {
         ("minecraft:tadpole", true),
     ] {
         beside_a_pool(species, 1, |m, w| {
-            assert_eq!(
-                look_for_water(&m.mob, &m.base, w),
-                takes.then_some(POOL),
-                "{species}"
-            );
+            m.base.fire_ticks = 100;
+            let [x, y, z] = POOL.map(f64::from);
+            let pos = panic_pos(&mut m.mob, &m.base, w, false);
+            assert_eq!(pos == Some([x + 0.5, y, z + 0.5]), takes, "{species}");
         });
     }
 }

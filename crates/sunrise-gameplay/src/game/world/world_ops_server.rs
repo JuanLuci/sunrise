@@ -374,33 +374,30 @@ impl crate::game::ServerGame<'_> {
         .map(|mut c| {
             self.attach_save_data(lp, &mut c);
             if mod_api::__private::has_part_hook(mod_api::HookId::BlockEntitySaveAdditional) {
-                let edits: std::collections::BTreeMap<_, _> = c // LOOKUP: keyed by block pos, field type is BTreeMap in sunrise-sim
-                    .block_entities
-                    .iter()
-                    .filter_map(|(pos, entity)| {
-                        let BlockEntity::Mod(entity) = entity else {
-                            return None;
-                        };
-                        if !matches!(
-                            lp.common.lv.world.block_entities.get(pos),
-                            Some(BlockEntity::Mod(_))
-                        ) {
-                            return None;
-                        }
-                        let registry = self.common.pack.assets.registry;
-                        let block = registry
-                            .state(c.block(pos.0 & 15, pos.1, pos.2 & 15))
-                            .map_or("", |state| state.name.as_str());
-                        self.capture_block_entity_payload(
-                            lp,
-                            *pos,
-                            block,
-                            entity,
-                            self.common.res.items(),
-                        )
-                        .map(|edited| (*pos, edited))
-                    })
-                    .collect();
+                let tables = lp.lv.save.0.tables.get().map(|t| &**t);
+                let registry = self.common.pack.assets.registry;
+                let edits: std::collections::BTreeMap<_, _> =
+                    sunrise_sim::save::block_entity_save_order(&c, tables) // LOOKUP: keyed by block pos, field type is BTreeMap in sunrise-sim
+                        .into_iter()
+                        .filter_map(|pos| {
+                            let Some(BlockEntity::Mod(entity)) =
+                                lp.common.lv.world.block_entities.get(&pos)
+                            else {
+                                return None;
+                            };
+                            let block = registry
+                                .state(c.block(pos.0 & 15, pos.1, pos.2 & 15))
+                                .map_or("", |state| state.name.as_str());
+                            self.capture_block_entity_payload(
+                                lp,
+                                pos,
+                                block,
+                                entity,
+                                self.common.res.items(),
+                            )
+                            .map(|edited| (pos, edited))
+                        })
+                        .collect();
                 if !edits.is_empty() {
                     Arc::make_mut(c.saved.get_or_insert_with(Default::default))
                         .block_entity_save_edits = Some(Arc::new(edits));

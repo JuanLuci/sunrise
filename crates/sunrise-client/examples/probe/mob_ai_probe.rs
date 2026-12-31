@@ -525,7 +525,7 @@ fn summon_golem(
 
 /// Villager events that act at once in vanilla (`TradeWithVillager` and
 /// `VillagerMakeLove` write the other villager directly).
-fn villager_events(
+fn spawn_and_villager_events(
     mobs: &mut Rows,
     events: &mut Vec<MobEvent>,
     from: usize,
@@ -545,6 +545,34 @@ fn villager_events(
     let mut i = from;
     while i < events.len() {
         match events[i] {
+            MobEvent::Breed {
+                parent, experience, ..
+            } => {
+                let Some(parent_idx) = mobs.0.iter().position(|(mob, base, _)| {
+                    base.id.get() == parent && mob.species() == Species::Armadillo
+                }) else {
+                    i += 1;
+                    continue;
+                };
+                events.remove(i);
+                let child_idx = mobs.0.len() + born.len();
+                let (parent, base, _) = &mut mobs.0[parent_idx];
+                if experience == sunrise_client::mobs::BreedExperience::Deferred {
+                    sunrise_client::mobs::breeding_experience(parent, w.mob_drops);
+                }
+                let (mut child, child_base, child_synced) = spawn(
+                    parent.kind.clone(),
+                    100_000 + child_idx as u32,
+                    base.position(),
+                    0.0,
+                    w.variant_tables,
+                );
+                child.extra.age = -24_000;
+                let seed = spawn_seed(child_idx);
+                child.random.set_seed(seed);
+                sunrise_client::mobs::animal_brain::init(&mut child, seed);
+                born.push((child, child_base, child_synced));
+            }
             MobEvent::VillagerMeet { mob, other } => {
                 events.remove(i);
                 if let (Some(a), Some(b)) = (index(mobs, mob), index(mobs, other)) {
@@ -1096,6 +1124,10 @@ fn print(out: &mut String, t: i32, i: usize, (m, base, synced): &Row, player_dow
     if sunrise_client::mobs::finalize::ageable(m.species()) {
         let _ = write!(out, "\tage {}", m.extra.age);
     }
+    if m.species() == Species::Armadillo {
+        let state = sunrise_client::mobs::armadillo::state_name(m.extra.armadillo.state);
+        let _ = write!(out, "\tarmadillo {state}");
+    }
     if m.species() == Species::Villager {
         let _ = write!(out, "\tvx {}", villager(m));
     }
@@ -1249,6 +1281,7 @@ pub fn main() -> sunrise_client::Result<()> {
     ))?;
     let defaults = sunrise_world::item_defaults::read(root)?;
     let items = Items::load(root, registry, &facts, &PackOverlay::NONE, &defaults)?;
+    let tags = super::entity_death_loot_fixture::bind_tags(&items)?;
     let tables = LightTables::load(root, registry, &facts)?;
     let collision = std::sync::Arc::new(collisions::load(root, registry)?);
     let suffocation =
@@ -1550,7 +1583,7 @@ pub fn main() -> sunrise_client::Result<()> {
                     mob_maps: sunrise_client::neoforge_mob_maps::NeoForgeMobMaps::vanilla(),
                     goal_host: None,
                     teams: TeamsView::empty(),
-                    tags: None,
+                    tags: Some(&tags),
                     professions: sunrise_client::mobs::villager::profession_table(),
                     loop_context: crate::test_resources::server_loop_context(),
                     world: &world,
@@ -1865,7 +1898,7 @@ pub fn main() -> sunrise_client::Result<()> {
                     from,
                     w.teams,
                 );
-                villager_events(
+                spawn_and_villager_events(
                     &mut mobs,
                     &mut events,
                     from,

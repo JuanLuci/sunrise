@@ -246,10 +246,23 @@ pub fn water_splash_effect(
     random: &mut impl RandomSource,
     splash: &mut impl FnMut(ItemSplash),
 ) {
+    water_splash_effect_with_rider(position, velocity, width, None, random, splash);
+}
+
+/// `Entity.doWaterSplashEffect`, using the controlling rider's motion when present.
+pub fn water_splash_effect_with_rider(
+    position: Vec3,
+    velocity: Vec3,
+    width: f32,
+    rider_velocity: Option<Vec3>,
+    random: &mut impl RandomSource,
+    splash: &mut impl FnMut(ItemSplash),
+) {
     let mut water = ItemWater {
         position,
         velocity,
         width,
+        rider_velocity,
         random,
         splash,
     };
@@ -259,6 +272,7 @@ struct ItemWater<'a, R, F> {
     position: Vec3,
     velocity: Vec3,
     width: f32,
+    rider_velocity: Option<Vec3>,
     random: &'a mut R,
     splash: &'a mut F,
 }
@@ -266,14 +280,20 @@ impl<R: RandomSource, F: FnMut(ItemSplash)> sunrise_world::water_splash::WaterSp
     for ItemWater<'_, R, F>
 {
     type Error = std::convert::Infallible;
-    type Entity = ();
+    type Entity = bool;
     type Sound = ();
-    fn this_entity(&self) {}
-    fn controlling_passenger(&mut self) -> Result<Option<()>, Self::Error> {
-        Ok(None)
+    fn this_entity(&self) -> bool {
+        false
     }
-    fn velocity(&mut self, _: ()) -> Result<Vec3, Self::Error> {
-        Ok(self.velocity)
+    fn controlling_passenger(&mut self) -> Result<Option<bool>, Self::Error> {
+        Ok(self.rider_velocity.map(|_| true))
+    }
+    fn velocity(&mut self, rider: bool) -> Result<Vec3, Self::Error> {
+        Ok(if rider {
+            self.rider_velocity.expect("a controlling rider has motion")
+        } else {
+            self.velocity
+        })
     }
     fn splash_sound(&mut self, _: bool) -> Result<(), Self::Error> {
         Ok(())

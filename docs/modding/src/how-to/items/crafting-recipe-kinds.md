@@ -1,8 +1,9 @@
 # Recipe serializers and recipe types
 
 A recipe file's `type` is a **serializer ID**, not its recipe type. These are two
-independent registries. All crafting serializers produce `minecraft:crafting`,
-which the engine registers. A bare serializer or recipe type name uses the
+independent registries. All crafting serializers produce `minecraft:crafting` and
+all [smithing serializers](#smithing-recipes) `minecraft:smithing`, which the engine
+registers. A bare serializer or recipe type name uses the
 declaring mod's namespace, while an explicit valid `namespace:path` keeps its
 namespace. Duplicate or built-in serializer IDs and recipe type IDs refuse
 startup, naming the ID.
@@ -107,6 +108,35 @@ remainders through its result path. Clients predict default remainders for mod
 kinds and accept the server's correction. Mod crafting has no recipe-book display;
 `/recipe give` and `take` track hidden known IDs. Query crafting through
 `LevelRef::recipe_for` with `minecraft:crafting`, regardless of serializer ID.
+
+## Smithing recipes
+
+Register a kind for the smithing table the same way, with
+`r.register_smithing_recipe_serializer("my_mod:temper", Temper)`. Implement
+`SmithingRecipeKind`: `Value`, `decode`, `write` and `is_special` are those of a
+crafting kind, and `matches` and `assemble` take a `&SmithingInput`, the whole
+`template`, `base` and `addition` stacks with their counts and components (`None`
+for an empty slot).
+
+```rust,ignore
+fn matches(&self, _: &dyn LoopContext, value: &Temper, input: &SmithingInput) -> bool {
+    input.base.as_ref().is_some_and(|base| base.damage() >= value.worn)
+        && input.addition.is_some()
+}
+```
+
+The table tries vanilla and mod recipes in one order and takes the first match. The
+rest is vanilla's: taking the result uses one item of each filled slot, awards the
+recipe and fires `player_item_smithed`, and three filled slots without a result show
+the error arrow. `assemble` returning `None` leaves the result empty, and no later
+recipe is tried. A table with all three slots empty asks nothing. The callbacks run on
+the server only, and `LevelRef::recipe_for` with `minecraft:smithing` asks them too.
+
+A smithing slot refuses an item that no vanilla recipe names there. Add the items your
+recipes use to the `smithing_template`, `smithing_base` and `smithing_addition` sets in
+`recipe_property_sets`.
+
+## Recipes a mod reads itself
 
 For a machine whose recipes the mod reads itself, declare a recipe type and an
 independent serializer:

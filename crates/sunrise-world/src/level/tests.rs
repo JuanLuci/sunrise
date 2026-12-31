@@ -166,6 +166,14 @@ impl TestLevel {
 }
 impl crate::level::BlockEntityNeighbors for TestLevel {}
 impl LevelAccess for TestLevel {
+    /// The id counts the events so far, so a test sees when the entity was made.
+    fn construct_entity(&mut self) -> Option<NewEntity> {
+        Some(NewEntity {
+            id: self.events.len() as u32,
+            random: (0, None),
+            uuid: [0; 4],
+        })
+    }
     fn cake_can_eat(&self, vanilla: bool) -> bool {
         self.cake_asks.set(self.cake_asks.get() + 1);
         self.cake_answer.unwrap_or(vanilla)
@@ -1471,6 +1479,33 @@ fn snowy_grass_and_chests_pair() {
 
 #[test]
 #[ignore = "daily"]
+fn a_falling_block_is_made_before_its_write_drops_what_stood_on_it() {
+    for dependent in ["torch", "sea_pickle", "rail", "white_carpet"] {
+        let mut w = world!();
+        let at = BlockPos::new(0, 5, 0);
+        w.put(at, w.id("sand", &[]));
+        let carried = w.id(dependent, &[]);
+        w.put(BlockPos::new(0, 6, 0), carried);
+        let sand = w.get(at);
+        w.b().sim(&mut w.level, &mut w.ticks).tick_block(sand, at);
+        let events = &w.level.events;
+        let dropped = events
+            .iter()
+            .position(|e| matches!(e, LevelEvent::DropResources { state, .. } if *state == carried))
+            .unwrap_or_else(|| panic!("{dependent} drops: {events:?}"));
+        let made = events.iter().find_map(|e| match e {
+            LevelEvent::FallingBlock { entity, .. } => *entity,
+            _ => None,
+        });
+        assert!(
+            made.is_some_and(|entity| entity.id as usize <= dropped),
+            "{dependent} dropped before the sand was made: {events:?}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "daily"]
 fn sand_falls_and_concrete_solidifies() {
     let mut w = world!();
     let sand = w.id("sand", &[]);
@@ -1499,6 +1534,36 @@ fn sand_falls_and_concrete_solidifies() {
         landing,
         falling::Landing::Placed(w.id("white_concrete", &[]))
     );
+}
+
+#[test]
+#[ignore = "daily"]
+fn falling_waterloggable_blocks_only_accept_still_water() {
+    let mut w = world!();
+    w.floor(0, 4, "stone");
+    for (x, block, water_level, expected) in [
+        (0, "scaffolding", "0", "true"),
+        (1, "scaffolding", "1", "false"),
+        (2, "oak_slab", "0", "true"),
+        (3, "oak_slab", "1", "false"),
+    ] {
+        let pos = BlockPos::new(x, 1, 0);
+        let water = w.id("water", &[("level", water_level)]);
+        w.put(pos, water);
+        let carried = w.id(block, &[]);
+        let landing = w
+            .b()
+            .falling_block_landed(&mut w.level, &mut w.ticks, pos, carried, false);
+        assert!(
+            matches!(landing, falling::Landing::Placed(_)),
+            "{block}: {landing:?}"
+        );
+        assert_eq!(
+            w.prop(pos, "waterlogged"),
+            expected,
+            "{block}, water level {water_level}"
+        );
+    }
 }
 
 #[test]

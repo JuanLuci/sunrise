@@ -1,6 +1,6 @@
 //! Registered serializer resolution, fatal unknown IDs and shared grid dispatch.
 use super::*;
-use mod_api::{__private::LoadedCraftingRecipe, CraftingGrid};
+use mod_api::{__private::LoadedCraftingRecipe, CraftingGrid, SmithingInput};
 use std::result::Result;
 
 #[derive(Clone)]
@@ -24,6 +24,19 @@ impl ModRecipe {
 /// Whether the registered kind decodes `json` as special; None when it does not decode.
 pub(crate) fn special(json: &Value) -> Option<bool> {
     decode_reported("", json, &mut |_| {}).map(|recipe| recipe.is_special())
+}
+/// `Recipe.display` of a mod kind: none by default for a recipe the engine matches, one for a
+/// type the mod reads itself, which keeps its display number whether special or not.
+pub(crate) fn displays(recipe_type: &str) -> usize {
+    usize::from(!mod_api::__private::parts_installation::is_station_recipe_type(recipe_type))
+}
+/// The station of a mod kind's recipes.
+pub(crate) fn station(recipe_type: &str, serializer: &str) -> &'static str {
+    crafting_station(if recipe_type == "minecraft:smithing" {
+        recipe_type
+    } else {
+        serializer
+    })
 }
 use sunrise_items::items::StackDefaults;
 use sunrise_items::recipe_sources::source_path;
@@ -77,7 +90,7 @@ fn decode_reported(file: &str, json: &Value, report: &mut dyn FnMut(String)) -> 
             loaded,
         }),
         Err(error) => {
-            report(format!("recipe {file}, crafting kind {kind}: {error}"));
+            report(format!("recipe {file}, serializer {kind}: {error}"));
             None
         }
     }
@@ -107,6 +120,17 @@ fn snapshot_dimensions(
         })
         .collect::<Option<Vec<_>>>()?;
     CraftingGrid::new(width_u32, height_u32, cells).ok()
+}
+
+/// `SmithingMenu.createRecipeInput`: `None` when every slot is empty (`RecipeInput.isEmpty`),
+/// which matches nothing, or when a stack cannot be shown to a mod.
+pub(crate) fn smithing_input(slots: [Option<&ItemStack>; 3]) -> Option<SmithingInput> {
+    if slots.iter().all(Option::is_none) {
+        return None;
+    }
+    let [template, base, addition] =
+        slots.map(|slot| slot.map_or(Some(None), |s| to_api(s).map(Some)));
+    Some(SmithingInput::new(template?, base?, addition?))
 }
 
 fn to_api(stack: &ItemStack) -> Option<mod_api::ItemStack> {
@@ -226,6 +250,24 @@ impl ModRecipe {
                     .assemble(&context, input)
                     .and_then(|stack| from_api(stack, defaults))
             })
+        }))
+        .ok()
+        .flatten()
+    }
+    /// `SmithingRecipe.matches` then `assemble`: `None` when it does not match, `Some(None)`
+    /// when it matches with nothing to make.
+    pub fn smith(
+        &self,
+        context: &LoopContext,
+        input: &SmithingInput,
+        defaults: &StackDefaults,
+    ) -> Option<Option<ItemStack>> {
+        let reader = sunrise_level::api_context::LoopReader(context);
+        let context = reader.context();
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.loaded
+                .smith(&context, input)
+                .map(|output| output.and_then(|stack| from_api(stack, defaults)))
         }))
         .ok()
         .flatten()

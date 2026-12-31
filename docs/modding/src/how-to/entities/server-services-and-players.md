@@ -275,7 +275,8 @@ points. The signed amount after `player_xp_change` also changes the player's sco
 sound from a point or level grant plays in the receiving player's level. The write never repairs
 an item: Mending stays at orb pickup. `set_experience_points` sets the progress bar as
 `ServerPlayer.setExperiencePoints` does. `set_total_experience` writes the signed total without
-changing progress, level or score. `set_abilities` stores both speeds exactly as supplied,
+changing progress, level or score. `increase_score(host, points)` adds a signed amount to the score
+alone, as `Player.increaseScore` does; it wraps like Java's `int`. `set_abilities` stores both speeds exactly as supplied,
 independently of the game-mode flags.
 
 ## Server sound writes

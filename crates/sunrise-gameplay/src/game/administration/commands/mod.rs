@@ -315,6 +315,18 @@ impl crate::game::ServerGame<'_> {
         self.in_target_level(lp, t, |g, lp| g.target_name(lp, t))
             .unwrap_or_else(|| self.target_name(lp, t))
     }
+    /// `target_type` of an entity in any level.
+    pub(in crate::game) fn target_type_in_own_level(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        t: Target,
+    ) -> String {
+        if t.is_player() {
+            return self.target_type(lp, t);
+        }
+        self.in_target_level(lp, t, |g, lp| g.target_type(lp, t))
+            .unwrap_or_else(|| self.target_type(lp, t))
+    }
     /// Where an entity stands and looks, in any level.
     pub(in crate::game) fn target_pose(
         &mut self,

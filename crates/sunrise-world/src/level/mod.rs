@@ -361,6 +361,15 @@ pub enum LevelSoundSource {
     },
 }
 
+/// What `Entity.<init>` gave an entity that joins the level after a block write.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NewEntity {
+    pub id: u32,
+    /// `Entity.random` with the UUID drawn: its state and cached gaussian.
+    pub random: (u64, Option<f64>),
+    pub uuid: [i32; 4],
+}
+
 /// Side effects reported to the caller, in vanilla call order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum LevelEvent {
@@ -413,6 +422,8 @@ pub enum LevelEvent {
         state: BlockStateId,
         /// Tip damage configured by `SpeleothemBlock.spawnFallingStalactite`.
         hurt_per_distance: Option<f32>,
+        /// The entity made before the write; None where the level makes no entities.
+        entity: Option<NewEntity>,
     },
     /// A sapling reached stage 1 and tried to grow (`TreeGrower.growTree`).
     /// The caller runs the grower's configured feature and, on success,
@@ -520,6 +531,11 @@ pub struct SoilQuery {
 
 /// The world as seen by block behaviour. Implemented by the game and tests.
 pub trait LevelAccess: BlockEntityNeighbors {
+    /// `Entity.<init>` of an entity the level adds later. Defaults to a level without entities.
+    fn construct_entity(&mut self) -> Option<NewEntity> {
+        None
+    }
+
     /// `Player.canEat(false)` at the cake bite, after item-specific interactions
     /// have passed. Defaults to the interacting player's vanilla hunger answer.
     fn cake_can_eat(&self, vanilla: bool) -> bool {

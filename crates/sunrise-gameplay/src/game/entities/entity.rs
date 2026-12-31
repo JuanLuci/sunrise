@@ -947,23 +947,11 @@ impl mod_api::InsideEntityAccess for ProjectileInsideAccess<'_, '_> {
             // PowderSnowBlock.entityInside: the `mob_griefing` rule (a projectile
             // is no player) and the projectile's `mayInteract`.
             Action::PowderSnowMelt([x, y, z]) => {
-                if self.shot.burning()
-                    && self.game.can_entity_grief(&*self.lp, None)
-                    && self.game.projectile_may_interact(
-                        &*self.lp,
-                        self.shot,
-                        BlockPos::new(x, y, z),
-                    )
-                    && let Some(level) = self.game.level(&*self.lp, self.lp.common.lv.dim().id())
-                {
-                    self.game.level_destroy_block(
+                if self.shot.burning() {
+                    self.game.projectile_melts_powder_snow(
                         &mut *self.lp,
-                        level,
-                        [x, y, z],
-                        false,
-                        None,
-                        None,
-                        false,
+                        (self.shot.owner, self.shot.guest),
+                        BlockPos::new(x, y, z),
                     );
                 }
             }
@@ -1200,11 +1188,16 @@ impl sunrise_sim::block_contact::StepCollector for AwaitingBlocks {
     fn advance_step(&mut self, _step: i32) {}
 }
 
+/// Which blocks an [`AwaitingInside`] walk collects.
+type SoughtBlocks =
+    fn(&sunrise_world::level::Behaviours, sunrise_world::registry::BlockStateId) -> bool;
+
 /// The view of the shared inside walk that only collects [`AwaitingBlocks`].
 struct AwaitingInside<'a, 'g, B> {
     game: &'a crate::game::ServerGame<'g>,
     lp: &'a crate::game::server_side::ServerTurn,
     bounds_at: B,
+    sought: SoughtBlocks,
 }
 
 impl<B: Fn(Vec3) -> Aabb> sunrise_sim::block_contact::InsideWalk for AwaitingInside<'_, '_, B> {
@@ -1223,7 +1216,7 @@ impl<B: Fn(Vec3) -> Aabb> sunrise_sim::block_contact::InsideWalk for AwaitingIns
     }
     /// Every other block is passed over like air: it neither answers nor changes the step count.
     fn is_air(&self, state: sunrise_world::registry::BlockStateId) -> bool {
-        !self.game.common.res.behaviours().awaits_entities(state)
+        !(self.sought)(self.game.common.res.behaviours(), state)
     }
     /// `TripWireBlock` gives its outline; plates, buttons and detector rails keep the whole block.
     fn inside_shape(
@@ -1388,6 +1381,26 @@ impl crate::game::ServerGame<'_> {
         moves: &[sunrise_sim::entities::Movement],
         bounds_at: impl Fn(Vec3) -> Aabb,
     ) -> Vec<BlockPos> {
+        self.sought_blocks_along(lp, moves, bounds_at, |b, state| b.awaits_entities(state))
+    }
+
+    /// The flat big dripleaves that `moves` pass through, in the walk's order.
+    pub(in crate::game) fn flat_dripleaves_along(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        moves: &[sunrise_sim::entities::Movement],
+        bounds_at: impl Fn(Vec3) -> Aabb,
+    ) -> Vec<BlockPos> {
+        self.sought_blocks_along(lp, moves, bounds_at, |b, state| b.is_flat_dripleaf(state))
+    }
+
+    fn sought_blocks_along(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        moves: &[sunrise_sim::entities::Movement],
+        bounds_at: impl Fn(Vec3) -> Aabb,
+        sought: SoughtBlocks,
+    ) -> Vec<BlockPos> {
         let behaviours = self.common.res.behaviours();
         let world = &lp.common.lv.world;
         // Most moves meet none of these blocks, so the walk runs only when one is in reach.
@@ -1403,7 +1416,7 @@ impl crate::game::ServerGame<'_> {
             cells(a0.x.min(b0.x), a1.x.max(b1.x)).any(|x| {
                 cells(a0.z.min(b0.z), a1.z.max(b1.z)).any(|z| {
                     cells(a0.y.min(b0.y), a1.y.max(b1.y))
-                        .any(|y| behaviours.awaits_entities(world.block(x, y, z)))
+                        .any(|y| sought(behaviours, world.block(x, y, z)))
                 })
             })
         });
@@ -1421,6 +1434,7 @@ impl crate::game::ServerGame<'_> {
                 game: self,
                 lp,
                 bounds_at,
+                sought,
             };
             let _ = sunrise_sim::block_contact::sweep_movements(
                 &mut walk,
@@ -2313,6 +2327,38 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
+    /// A burning projectile put out inside `pos`, met as `state`: a filled
+    /// cauldron loses a level, powder snow melts.
+    pub(in crate::game) fn projectile_doused_at(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        owner: (Option<sunrise_sim::mobs::Who>, Option<u32>),
+        pos: BlockPos,
+        state: sunrise_world::registry::BlockStateId,
+    ) {
+        if &*self.common.res.facts().get(state).name == "minecraft:powder_snow" {
+            self.projectile_melts_powder_snow(lp, owner, pos);
+        } else if self.projectile_owner_may_interact(lp, owner, pos) {
+            self.cauldron_extinguish_at(lp, pos, state);
+        }
+    }
+
+    /// Powder snow a burning projectile goes out in melts under `mob_griefing`
+    /// (a projectile is no player) and the projectile's `mayInteract`.
+    fn projectile_melts_powder_snow(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        owner: (Option<sunrise_sim::mobs::Who>, Option<u32>),
+        pos: BlockPos,
+    ) {
+        if self.can_entity_grief(lp, None)
+            && self.projectile_owner_may_interact(lp, owner, pos)
+            && let Some(level) = self.level(lp, lp.common.lv.dim().id())
+        {
+            self.level_destroy_block(lp, level, [pos.x, pos.y, pos.z], false, None, None, false);
+        }
+    }
+
     /// `Projectile.mayInteract` as NeoForge has it: a player owner's
     /// `ServerPlayer.mayInteract` (inside the world border, not under spawn
     /// protection), yes with no owner (or one that is gone), else
@@ -2323,9 +2369,18 @@ impl crate::game::ServerGame<'_> {
         shot: &Projectile,
         pos: BlockPos,
     ) -> bool {
-        let guest = match self.resolved_projectile_owner(lp, shot.owner, shot.guest) {
+        self.projectile_owner_may_interact(lp, (shot.owner, shot.guest), pos)
+    }
+
+    fn projectile_owner_may_interact(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        (owner, shot_guest): (Option<sunrise_sim::mobs::Who>, Option<u32>),
+        pos: BlockPos,
+    ) -> bool {
+        let guest = match self.resolved_projectile_owner(lp, owner, shot_guest) {
             None => return true,
-            Some(sunrise_sim::mobs::Who::Player) => shot.guest,
+            Some(sunrise_sim::mobs::Who::Player) => shot_guest,
             Some(sunrise_sim::mobs::Who::Mob(id)) => match self.lan_guest_conn_by_id(id) {
                 Some(conn) => Some(conn),
                 None => return self.can_entity_grief(lp, Some(id)),

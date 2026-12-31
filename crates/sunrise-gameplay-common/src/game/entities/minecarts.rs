@@ -558,6 +558,12 @@ impl Minecart {
             .as_ref()
             .map(|text| sunrise_game_data::scoreboard::component_tag(&text.component_view()));
     }
+    /// Records immersion and reports a splash when a cart enters water after its first tick.
+    pub fn update_water_contact(&mut self, water_height: f64, first_tick: bool) -> bool {
+        let was_in_water = std::mem::replace(&mut self.in_water, water_height > 0.0);
+        self.in_water && !was_in_water && !first_tick
+    }
+
     /// `Entity.onGround`.
     pub fn on_ground(&self) -> bool {
         self.ground.on_ground
@@ -1336,3 +1342,14 @@ pub trait CartDismountGameExt<'g>: crate::game::SideGame<'g> {
     }
 }
 impl<'g, G: crate::game::SideGame<'g>> CartDismountGameExt<'g> for G {}
+
+#[cfg(test)]
+#[test]
+fn minecart_splashes_only_on_water_entry_after_its_first_tick() {
+    let mut cart = Minecart::new(CartKind::Rideable, Vec3::ZERO);
+    assert!(!cart.update_water_contact(0.5, true));
+    assert!(!cart.update_water_contact(0.5, false));
+    assert!(!cart.update_water_contact(0.0, false));
+    assert!(cart.update_water_contact(0.5, false));
+    assert!(!cart.update_water_contact(0.5, false));
+}

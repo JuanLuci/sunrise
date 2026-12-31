@@ -461,6 +461,7 @@ impl ServerGame<'_> {
                     let command = op["cmd"].as_str().unwrap_or("");
                     self.server.chat_capture = Some(Vec::new());
                     self.server.cmds.0.results = Some(Vec::new());
+                    self.server.cmds.0.capture_public_chat = true;
                     let earlier = self.common.adv.announced.len();
                     self.server.cmds.0.broadcast_announced = earlier;
                     self.harness_owner(lp, |g, lp| {
@@ -505,6 +506,7 @@ impl ServerGame<'_> {
                     }
                     let mut messages = earned;
                     messages.extend(self.server.chat_capture.take().unwrap_or_default());
+                    self.server.cmds.0.capture_public_chat = false;
                     let results = self.server.cmds.0.results.take().unwrap_or_default();
                     if op["record"].as_bool() != Some(false) || op["trace"].as_bool() == Some(true)
                     {
@@ -872,9 +874,11 @@ impl ServerGame<'_> {
                     };
                     let before = self.harness_owner(lp, count)?;
                     self.server.chat_capture = Some(Vec::new());
+                    self.server.cmds.0.capture_public_chat = true;
                     for _ in 0..ticks {
                         self.tick_server(lp, false)?;
                     }
+                    self.server.cmds.0.capture_public_chat = false;
                     let messages = self.server.chat_capture.take().unwrap_or_default();
                     let delta = self.harness_owner(lp, count)? - before;
                     if delta != ticks as i32 {
@@ -934,6 +938,7 @@ impl ServerGame<'_> {
                 }
                 "tick" => {
                     self.server.chat_capture = Some(Vec::new());
+                    self.server.cmds.0.capture_public_chat = true;
                     let paced_start = Instant::now();
                     for i in 0..op["n"].as_u64().unwrap_or(1) {
                         // The oracle's profile resolver answers at once; the
@@ -971,6 +976,7 @@ impl ServerGame<'_> {
                             paced_start.elapsed().as_millis()
                         );
                     }
+                    self.server.cmds.0.capture_public_chat = false;
                     let messages = self.server.chat_capture.take().unwrap_or_default();
                     if op["record"].as_bool() == Some(true) {
                         let record = json!({
@@ -1357,6 +1363,16 @@ impl ServerGame<'_> {
                         out.push_str(&record.to_string());
                         out.push('\n');
                     }
+                }
+                "move_in_world" => {
+                    let path = |key: &str| op[key].as_str().ok_or("move_in_world: a path");
+                    let (from, to) = (path("from")?, path("to")?);
+                    self.with_world_dir(|dir| {
+                        let to = dir.join(to);
+                        to.parent().map_or(Ok(()), std::fs::create_dir_all)?;
+                        std::fs::rename(dir.join(from), to)
+                    })
+                    .ok_or("move_in_world: the world is closed")??;
                 }
                 "map_files" => {
                     let state = self.harness_owner(lp, |g, _lp| {

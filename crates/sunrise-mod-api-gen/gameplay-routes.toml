@@ -4305,6 +4305,7 @@ server = [
     "PlayerExperienceBackend::player_exp_cooldown",
     "PlayerExperienceBackendMut::player_give_experience_points",
     "PlayerExperienceBackendMut::player_give_levels",
+    "PlayerExperienceBackendMut::player_increase_score",
     "PlayerExperienceBackendMut::player_repair_items_with_xp",
     "PlayerExperienceBackendMut::player_set_exp_cooldown",
     "PlayerExperienceBackendMut::player_set_experience_levels",

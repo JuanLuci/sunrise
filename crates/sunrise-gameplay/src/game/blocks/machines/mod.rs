@@ -378,6 +378,18 @@ impl ServerGame<'_> {
             self.notify_block_menu_slot_changed(lp, pos, |_, _| None);
         }
     }
+    /// The comparators beside `pos` read it again: its block entity's data was replaced whole.
+    pub(in crate::game::server_side) fn output_signal_changed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: Pos,
+    ) {
+        if self.output_signal_heard(lp, pos) {
+            self.with_level(lp, |b, level, ticks| {
+                b.container_changed(level, ticks, BlockPos::new(pos.0, pos.1, pos.2))
+            });
+        }
+    }
     /// Whether anything hears the output signal from `pos`: a comparator, or a mod's block.
     fn output_signal_heard(&self, lp: &crate::game::server_side::ServerTurn, pos: Pos) -> bool {
         use mod_api::__private::has_part_hook;

@@ -398,7 +398,10 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let Some((pos, mut stand, uuid, random)) =
-            self.common.armor_stand_spawn(&lp.common, hit, stack)
+            self.common
+                .armor_stand_spawn(&lp.common, hit, stack, |room| {
+                    self.server_entity_in(lp, room)
+                })
         else {
             return false;
         };

@@ -117,7 +117,7 @@ impl crate::game::ServerGame<'_> {
                 "minecraft:silverfish",
                 at,
                 false,
-                sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
+                sunrise_gameplay_common::game::creatures::SpawnSite::Raw,
                 None,
             ) {
                 mob.base.velocity = velocity;
@@ -623,7 +623,10 @@ impl crate::game::ServerGame<'_> {
         let (age, thrower, guest) = (p.age, p.owner, p.guest);
         let stack = match &p.kind {
             ProjectileKind::Potion(stack, _) => (**stack).clone(),
-            ProjectileKind::ExperienceBottle => ItemStack::new("minecraft:experience_bottle", 1),
+            ProjectileKind::ExperienceBottle => p.custom_thrown_item().map_or_else(
+                || ItemStack::new("minecraft:experience_bottle", 1),
+                ItemStack::clone,
+            ),
             _ => return,
         };
         let block = match hit {
@@ -653,10 +656,13 @@ impl crate::game::ServerGame<'_> {
             owner.guest = guest;
         }
         let silent = self.entity_silent(lp, id);
-        self.splash(lp, &stack, at, mob, block, age, id, &owner, silent, motion);
-        if &*stack.item != "minecraft:experience_bottle" {
-            self.native_potion_splash(lp, &stack.item, at.components());
+        if p.kind == ProjectileKind::ExperienceBottle {
+            let face = block.map(|(_, face)| face);
+            self.experience_bottle_splash(lp, &stack, at, face, silent, motion);
+            return;
         }
+        self.splash(lp, &stack, at, mob, block, age, id, &owner, silent);
+        self.native_potion_splash(lp, &stack.item, at.components());
     }
     /// `AreaEffectCloud.readAdditionalSaveData`: loaded clouds join the same
     /// simulation as lingering potions, with their own timing and potion data.
@@ -1288,21 +1294,19 @@ impl crate::game::ServerGame<'_> {
                 count = (limit - nearby.min(limit as usize) as i32).clamp(0, count);
             }
             for _ in 0..count {
-                // spawnSlimeOffspring: a size 2 slime half a block up.
-                if let Some(mob) = self.create_mob_reason(
+                // spawnSlimeOffspring: a size 2 slime half a block up, without `finalizeSpawn`.
+                if let Some(mut mob) = self.create_mob_reason(
                     lp,
                     "minecraft:slime",
                     [feet.x, feet.y + 0.5, feet.z],
                     false,
-                    sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
+                    sunrise_gameplay_common::game::creatures::SpawnSite::Raw,
                     None,
-                ) && let Some(joined) = self.insert_spawned_mob(lp, mob)
-                    && let Some(key) = mob_key_of(lp, joined.id)
-                {
-                    self.with_mob_turn(lp, key, |t| {
-                        sunrise_sim::mobs::cube::set_size(t.mob, t.synced, 2);
-                    });
-                    self.lan_add_joined(lp, key);
+                ) {
+                    sunrise_sim::mobs::cube::set_size(&mut mob.mob, &mut mob.synced, 2);
+                    if let Some(joined) = self.insert_spawned_mob(lp, mob) {
+                        self.lan_add_joined_batch(lp, &joined.keys);
+                    }
                 }
             }
         }
@@ -1566,10 +1570,38 @@ impl crate::game::ServerGame<'_> {
             },
         );
     }
+    /// `ThrownExperienceBottle.onHit` for the thrown `stack`: the water-coloured splash (level
+    /// event 2002, its sound 1053) and 3 to 11 experience, or what `exp_bottle` makes of it.
+    /// `face` is the block face it hit, `silent` its Silent flag, `motion` its motion as it hit.
+    pub fn experience_bottle_splash(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        stack: &ItemStack,
+        at: Vec3,
+        face: Option<Direction>,
+        silent: bool,
+        motion: Vec3,
+    ) {
+        let block = [at.x, at.y, at.z].map(|v| v.floor() as i32);
+        self.server_level_event_at(lp, 2002, block, 0xFF38_5DC6u32 as i32);
+        if !silent {
+            self.server_level_event_at(lp, 1053, block, 0);
+        }
+        let r = lp.common.lv.world.random.get_mut();
+        let mut value = 3 + r.next_int_bound(5).unwrap_or(0) + r.next_int_bound(5).unwrap_or(0);
+        self.native_exp_bottle(lp, [at.x, at.y, at.z], stack, &mut value);
+        // awardWithDirection: away from the face it hit, or back along
+        // its own motion when it hit an entity (#11388).
+        let roughly = match face {
+            Some(face) => face.normal().map(f64::from),
+            None => [-motion.x, -motion.y, -motion.z],
+        };
+        self.spawn_orbs_toward(lp, [at.x, at.y, at.z], roughly, value.max(0) as u32);
+    }
     /// `AbstractThrownPotion.onHit` with `ThrownSplashPotion.onHitAsPotion`, or
     /// `ThrownLingeringPotion.onHitAsPotion` for a lingering potion, read from
     /// the stack's `potion_contents`; `mob` is where it hit a mob, `hit` the
-    /// block and face it hit, `age` its age, `silent` its Silent flag, `motion` its motion as it hit.
+    /// block and face it hit, `age` its age, `silent` its Silent flag.
     pub fn splash(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -1581,28 +1613,8 @@ impl crate::game::ServerGame<'_> {
         potion_id: u32,
         owner: &PotionOwner,
         silent: bool,
-        motion: Vec3,
     ) {
         let block = [at.x, at.y, at.z].map(|v| v.floor() as i32);
-        if &*stack.item == "minecraft:experience_bottle" {
-            // ThrownExperienceBottle.onHit: the water-coloured splash (level
-            // event 2002, its sound 1053) and 3 to 11 experience.
-            self.server_level_event_at(lp, 2002, block, 0xFF38_5DC6u32 as i32);
-            if !silent {
-                self.server_level_event_at(lp, 1053, block, 0);
-            }
-            let r = lp.common.lv.world.random.get_mut();
-            let value = 3 + r.next_int_bound(5).unwrap_or(0) + r.next_int_bound(5).unwrap_or(0);
-            // awardWithDirection: away from the face it hit, or back along
-            // its own motion when it hit an entity (#11388).
-            let roughly = match hit {
-                Some((_, face)) => face.normal().map(f64::from),
-                None => [-motion.x, -motion.y, -motion.z],
-            };
-            self.spawn_orbs_toward(lp, [at.x, at.y, at.z], roughly, value as u32);
-            self.native_exp_bottle(lp, [at.x, at.y, at.z], value as u32);
-            return;
-        }
         // Projectile.onHit calls onHitBlock first, then the potion's
         // affectEntitiesAround; both read the stack's `potion_contents`.
         if let Some((cell, face)) = hit {

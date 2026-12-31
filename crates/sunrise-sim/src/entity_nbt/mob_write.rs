@@ -1003,7 +1003,7 @@ pub fn write_mob(
                     "CannotHunt".into(),
                     Tag::Byte(m.extra.piglin.cannot_hunt as i8),
                 );
-                crate::mobs::piglin::write_guarded_anger(m, map);
+                crate::mobs::piglin::write_memories(m, map);
                 // InventoryCarrier.writeInventoryToTag.
                 map.insert(
                     "Inventory".into(),
@@ -1044,9 +1044,7 @@ pub fn write_mob(
                     "LastPoseTick".into(),
                     Tag::Long(crate::mobs::camel::synced_pose_tick(m, entity, game_time)),
                 );
-                if let Some(memories) = crate::mobs::animal_brain::saved_memories(map) {
-                    crate::mobs::animal_brain::write_common_memories(m, memories);
-                }
+                write_animal_memories(m, map);
             }
             if id == "minecraft:horse" {
                 let loaded = map.get_str("Variant").and_then(int_value);
@@ -1266,6 +1264,7 @@ pub fn write_mob(
         // the state it is in, which is always written (`idle` when it is not
         // rolled up).
         "minecraft:armadillo" => {
+            write_animal_memories(m, map);
             map.insert(
                 "state".into(),
                 string(crate::mobs::armadillo::state_name(

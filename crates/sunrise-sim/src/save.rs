@@ -19,6 +19,7 @@ use compression_pool::{CompressedWrite, compress_records};
 pub mod biome_regions;
 pub mod block_entity_encode;
 mod block_entity_order;
+pub use block_entity_order::block_entity_save_order;
 pub mod carrier;
 pub mod handoff;
 mod horizon_names;
@@ -98,8 +99,9 @@ mod record;
 use record::{Encoding, Record};
 
 /// Snapshot live block entities and custom names for a save batch without
-/// mutating the world. Each map is visited once, retaining its iteration order
-/// within each chunk (including repeated chunk coordinates in the input).
+/// mutating the world. Each map is visited once (including repeated chunk
+/// coordinates in the input); chunk encoding (`column::encode_full`) puts
+/// block entities in Java's save order.
 /// An empty batch skips both maps; one chunk uses the direct filter path.
 pub fn chunks_with_block_entities<'a, E: std::hash::BuildHasher, N: std::hash::BuildHasher>(
     chunks: impl IntoIterator<Item = &'a Arc<Chunk>>,

@@ -2420,6 +2420,52 @@ mod avoid_entity_targeting_tests {
         ran.then_some(out).flatten()
     }
 
+    /// The speed follows where the threat is now; one that is gone counts from where it was last seen.
+    #[test]
+    #[ignore = "daily"]
+    fn the_speed_follows_the_threat_as_it_moves() {
+        crate::mobs::world::with_prepared_test_world(&[], |w, types| {
+            let mob = |id, name: &str, z| {
+                let kind = Arc::new(types.types[name].clone());
+                TestMob::new(id, kind, Vec3::new(0.5, 64.0, z), 0.0)
+            };
+            let mut m = mob(1, "minecraft:creeper", 0.5);
+            let mut goal = AvoidEntity::new(Avoid::Species(vec![Species::Cat]), 6.0, 1.0, 1.2);
+            goal.found = Some(2);
+            goal.from = Vec3::new(0.5, 64.0, 3.5);
+            let mut test_level = crate::health::TestLevel::new(0);
+            for (cat, speed) in [
+                (Some(3.5), 1.2),
+                (Some(12.5), 1.0),
+                (None, 1.0),
+                (Some(6.5), 1.2),
+                (None, 1.2),
+            ] {
+                let seen: Vec<Seen> = cat
+                    .map(|z| {
+                        mob(2, "minecraft:cat", z).seen(
+                            &crate::mobs::EmptyRides,
+                            None,
+                            &crate::items::Items::empty(),
+                        )
+                    })
+                    .into_iter()
+                    .collect();
+                let mut world = w.clone();
+                world.others = &seen;
+                let mut cx = Cx {
+                    base: &mut m.base,
+                    synced: &mut m.synced,
+                    w: &world,
+                    level: &mut test_level.level(),
+                    events: &mut Vec::new(),
+                };
+                goal.tick(&mut m.mob, &mut cx);
+                assert_eq!(m.ai.nav.speed_modifier, speed, "cat at {cat:?}");
+            }
+        });
+    }
+
     /// `Sensing.hasLineOfSight`: the player is ten blocks away, well inside the
     /// 20 block range, but the wall is between them, so the goal must not pick
     /// them (it did before: only the distance was checked).

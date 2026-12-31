@@ -1,0 +1,2 @@
+# Placing an armor stand or an end crystal into an entity of any kind (prepared resources).
+sunrise-gameplay game::server_side::armor_stand_placement_tests::any_entity_in_its_box_refuses_an_armor_stand_and_a_crystal lib daily resources

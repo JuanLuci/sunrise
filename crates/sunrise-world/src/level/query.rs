@@ -84,6 +84,10 @@ impl Behaviours {
             || data.is(Class::Button) && data.set_type.as_ref().is_some_and(|s| s.arrows);
         senses && !self.table.bool(state, self.props.powered)
     }
+    /// A big dripleaf nothing has tilted yet, the only one an entity on it tilts.
+    pub fn is_flat_dripleaf(&self, state: BlockStateId) -> bool {
+        self.data(state).is(Class::BigDripleaf) && self.table.text(state, self.props.tilt) == "none"
+    }
     /// `BasePressurePlateBlock.getSignalForState`.
     pub(crate) fn plate_signal_for_state(&self, state: BlockStateId) -> i32 {
         if self.instance_of(state, Class::WeightedPressurePlate) {

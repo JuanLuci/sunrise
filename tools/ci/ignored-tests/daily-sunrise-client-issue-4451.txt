@@ -1993,7 +1993,9 @@ sunrise-client cut_layout::game::server_side::persist::tests::resident_other_and
 sunrise-client cut_layout::game::server_side::persist::trader_llama_discard_tests::a_trader_llama_leaves_the_level_in_the_tick_its_delay_runs_out lib daily resources
 sunrise-client-gameplay game::client_side::perspective::preview_tests::player_render_transform_uses_vanilla_avatar_scale lib daily resources
 sunrise-client cut_layout::game::server_side::piglin_admire_tests::piglin_admire_hit_keeps_baby_gold_and_cancels_adult_barter lib daily resources
+sunrise-client cut_layout::game::server_side::piglin_admire_tests::piglin_admire_hit_puts_away_what_blocks lib daily resources
 sunrise-client cut_layout::game::server_side::piglin_admire_tests::piglin_admire_preserves_components_on_death_and_finish lib daily resources
+sunrise-client cut_layout::game::server_side::piglin_admire_tests::piglin_admire_without_griefing_forgets_what_it_saw lib daily resources
 sunrise-client cut_layout::game::server_side::piglins::tests::a_throw_swings_the_off_hand_once lib daily resources
 sunrise-client cut_layout::game::piston_carry::tests::a_save_mid_move_keeps_the_carried_block_entity_and_a_bad_key_is_left_out lib daily resources
 sunrise-client cut_layout::game::server_side::piston_push_server::h255_mob_piston_ground_tests::a_stuck_arrow_whose_push_a_wall_stops_falls_when_nothing_holds_it lib daily resources

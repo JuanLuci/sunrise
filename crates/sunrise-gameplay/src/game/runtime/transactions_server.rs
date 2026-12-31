@@ -2212,8 +2212,10 @@ impl crate::game::ServerGame<'_> {
         after: &mut [Tagged],
     ) {
         for tagged in after {
-            let (AfterAt::Level(key), After::BulkBlocks(publication, tracked, watched, _, steps)) =
-                (tagged.at, &mut tagged.after)
+            let (
+                AfterAt::Level(key),
+                After::BulkBlocks(publication, tracked, watched, _, steps, _),
+            ) = (tagged.at, &mut tagged.after)
             else {
                 continue;
             };
@@ -2288,7 +2290,10 @@ impl crate::game::ServerGame<'_> {
             After::Biome(column) if !run.biome_columns.insert(column) => {}
             After::ConnectionCell(pos, _) => self.publish_cell_once(lp, run, pos),
             After::Block(step) => self.publish_block_step(lp, run, step),
-            After::BulkBlocks(_, _, _, removed, steps) => {
+            After::BulkBlocks(_, _, _, removed, steps, mismatched) => {
+                for line in mismatched {
+                    log::warn!("{line}");
+                }
                 for (pos, step) in steps {
                     if step.clear_connection_group {
                         self.publish_cell_once(lp, run, pos);
@@ -2393,6 +2398,7 @@ impl crate::game::ServerGame<'_> {
             lp.lv.hoppers.extend(hopper.map(|hopper| (pos, hopper)));
             displaced = true;
         }
+        let put_back = displaced;
         let mut settle = |world: &mut World| {
             std::mem::take(&mut displaced).then(|| {
                 drop(PlacedRow::take(world, None, pos));
@@ -2409,6 +2415,9 @@ impl crate::game::ServerGame<'_> {
                 flags,
                 removal_updates.unwrap_or(0),
                 |level, at, _, state| {
+                    if put_back {
+                        level.warn_mismatched_entity(at, state);
+                    }
                     if let Some(hopper) = settle(level.world) {
                         level.positions.hoppers.remove(&pos);
                         level

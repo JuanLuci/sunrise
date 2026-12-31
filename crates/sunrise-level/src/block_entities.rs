@@ -32,6 +32,7 @@ use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
 };
+use sunrise_core::{java_hash_map::JavaKey, java_hash_set::JavaHashSet};
 use sunrise_mod_runtime::attachments::{Attachments, observer::AttachmentObserver};
 
 mod carry;
@@ -414,6 +415,24 @@ pub fn chunk_map_order(positions: impl IntoIterator<Item = Pos>) -> Vec<Pos> {
         }
     }
     slots.into_iter().rev().flatten().collect()
+}
+
+#[derive(PartialEq, Eq)]
+struct PosKey(Pos);
+impl JavaKey for PosKey {
+    fn java_hash(&self) -> i32 {
+        java_hash(self.0)
+    }
+    fn tie_break(&self, _: &Self) -> std::cmp::Ordering {
+        std::cmp::Ordering::Less
+    }
+}
+
+/// The order of `ChunkAccess.getBlockEntitiesPos` for positions put in the chunk's map in this order.
+pub fn chunk_save_order(positions: impl IntoIterator<Item = Pos>) -> Vec<Pos> {
+    let mut set = JavaHashSet::default();
+    set.extend(chunk_map_order(positions).into_iter().map(PosKey));
+    set.iter().map(|key| key.0).collect()
 }
 
 impl BlockEntities {
@@ -965,6 +984,19 @@ impl BlockEntities {
     /// The type of the block entity taken out at `pos`; `None` when none is out.
     pub fn taken_type(&self, pos: &Pos) -> Option<TakenType> {
         self.out.get(pos).map(|taken| taken.kind)
+    }
+    /// The type of the block entity at `pos`, one taken out included, as the log names it
+    /// (`Holder.getRegisteredName`); `None` where there is none.
+    pub fn type_at(&self, pos: &Pos) -> Option<&str> {
+        match (self.map.get(pos), self.taken_type(pos)) {
+            (Some(entity), _) => Some(entity.id()),
+            (None, Some(TakenType::Vanilla(id))) => Some(id),
+            (None, Some(TakenType::Mod(kind))) => Some(
+                kind.and_then(mod_api::__private::block_entity_type_name)
+                    .unwrap_or("[unregistered]"),
+            ),
+            (None, None) => None,
+        }
     }
     /// [`BlockEntity::fits`] of the block entity at `pos`, one taken out included.
     pub fn fits_at(&self, pos: &Pos, name: &str) -> bool {
@@ -2496,6 +2528,66 @@ mod tests {
         let many: Vec<Pos> = (0..100).map(|i| (i % 16, i / 16, 3)).collect();
         let order = chunk_map_order(many.iter().copied().chain(many.iter().copied()));
         assert_eq!(order.len(), 100);
+    }
+
+    /// The expected orders are a JVM's, over `BlockPos`.
+    #[test]
+    fn a_chunk_saves_its_block_entities_in_hash_set_order() {
+        let many: Vec<Pos> = (0..30)
+            .map(|i| ((i * 7) % 16, 60 + (i * i) % 23, (i * 5) % 16))
+            .collect();
+        let cases: [(&[Pos], &[Pos]); 7] = [
+            (&[], &[]),
+            (&[(4, 100, 4), (5, 100, 4)], &[(4, 100, 4), (5, 100, 4)]),
+            (&[(5, 100, 4), (4, 100, 4)], &[(4, 100, 4), (5, 100, 4)]),
+            (&[(0, 65, 0), (1, 65, 0)], &[(1, 65, 0), (0, 65, 0)]),
+            (
+                &[(4, 64, 4), (4, 80, 4), (4, 96, 4)],
+                &[(4, 80, 4), (4, 96, 4), (4, 64, 4)],
+            ),
+            (
+                &[(-1, -60, -1), (-16, 70, -16), (-7, 3, -9), (-2, 319, -3)],
+                &[(-7, 3, -9), (-1, -60, -1), (-16, 70, -16), (-2, 319, -3)],
+            ),
+            (
+                &many,
+                &[
+                    (2, 72, 6),
+                    (8, 78, 8),
+                    (6, 68, 2),
+                    (0, 60, 0),
+                    (12, 76, 4),
+                    (9, 78, 11),
+                    (11, 68, 1),
+                    (5, 76, 15),
+                    (13, 76, 7),
+                    (1, 60, 3),
+                    (3, 64, 9),
+                    (3, 62, 9),
+                    (4, 66, 12),
+                    (13, 66, 7),
+                    (4, 62, 12),
+                    (15, 72, 13),
+                    (14, 64, 10),
+                    (14, 62, 10),
+                    (15, 64, 13),
+                    (0, 63, 0),
+                    (7, 73, 5),
+                    (6, 69, 2),
+                    (11, 73, 1),
+                    (1, 63, 3),
+                    (12, 69, 4),
+                    (7, 61, 5),
+                    (10, 73, 14),
+                    (5, 69, 15),
+                    (8, 61, 8),
+                    (10, 61, 14),
+                ],
+            ),
+        ];
+        for (put, expected) in cases {
+            assert_eq!(chunk_save_order(put.iter().copied()), expected, "{put:?}");
+        }
     }
 
     /// A chunk loaded over a block entity already there: the new one replaces

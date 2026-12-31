@@ -97,6 +97,7 @@ cargo = [
   { package = "sunrise-gameplay-common", target = "lib", filter = "game::level_access::placed_block_entity_type_tests::" },
   { package = "sunrise-client", target = "lib", filter = "cut_layout::game::server_side::place_feature_tests::" },
   { package = "sunrise-gameplay", target = "lib", filter = "game::server_side::dispenser::tests::a_dispenser_keeps_the_egg_if_its_type_cannot_spawn_in_peaceful" },
+  { package = "sunrise-gameplay", target = "lib", filter = "game::server_side::falling_blocks::tests::" },
 ]
 harnesses = [
   "redstone*", "piston_*", "block_*", "blockstate_*", "client_redstone_preview", "dispenser", "crafter*", "sculk*",
@@ -137,6 +138,7 @@ cargo = [
   { package = "sunrise-client", target = "lib", filter = "game::server_side::stats::phantom_spawn_tests" },
   { package = "sunrise-client", target = "lib", filter = "game::server_side::wither_star_tests" },
   { package = "sunrise-client", target = "lib", filter = "cut_layout::game::server_side::trial_spawner_ominous_tests::" },
+  { package = "sunrise-gameplay", target = "lib", filter = "game::server_side::ominous_item_spawner::tests::" },
 ]
 harnesses = [
   "mob_*", "allay_*", "animal_love_cause", "armadillo_save_reload", "baby_pig_attachment", "breeze_hook",
@@ -312,6 +314,7 @@ cargo = [
   { package = "sunrise-gameplay", target = "lib", filter = "game::cart_block_hurt_tests::" },
   { package = "sunrise-gameplay", target = "lib", filter = "game::minecart_improvements_tests::" },
   { package = "sunrise-sim", target = "lib", filter = "entities::orb_lava_tests::" },
+  { package = "sunrise-gameplay", target = "lib", filter = "game::server_side::minecarts_server::new_cart::tests::" },
 ]
 harnesses = [
   "*motion*", "*move*", "*collision*", "collision", "climbing", "swimming", "auto_jump", "boat_*", "*vehicle*",

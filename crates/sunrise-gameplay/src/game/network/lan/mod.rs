@@ -4209,8 +4209,14 @@ impl crate::game::ServerGame<'_> {
         self.detect_rate_spam(conn, false);
     }
 
-    /// `MinecraftServer.logChatMessage`: public chat is logged, not captured as command feedback.
+    /// `MinecraftServer.logChatMessage`: public chat is logged, not captured as command feedback
+    /// (but for the command harness).
     pub(super) fn record_public_chat(&mut self, line: Text, secure: bool) {
+        if self.server.cmds.0.capture_public_chat
+            && let Some(capture) = self.server.chat_capture.as_mut()
+        {
+            capture.push(line.clone());
+        }
         let mark = if secure { "" } else { "[Not Secure] " };
         if self.common.is_dedicated_server() {
             super::dedicated::log_public_chat(&format!("{mark}{}", line.plain()));
@@ -4462,6 +4468,9 @@ mod admission_tests;
 #[cfg(test)]
 #[path = "living_flags_tests.rs"]
 mod living_flags_tests;
+#[cfg(test)]
+#[path = "player_score_tests.rs"]
+mod player_score_tests;
 
 #[cfg(test)]
 #[path = "join_admission_tests.rs"]

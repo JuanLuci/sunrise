@@ -455,6 +455,9 @@ impl crate::game::ServerGame<'_> {
                             .nbt
                             .as_deref()
                             .is_some_and(|nbt| self.load_block_entity_nbt(lp, [x, y, z], nbt));
+                    if loaded {
+                        self.output_signal_changed(lp, (x, y, z));
+                    }
                     if placed || loaded {
                         count += 1;
                         if !strict {
@@ -863,6 +866,9 @@ impl crate::game::ServerGame<'_> {
             };
             if !placed && !loaded {
                 return Err(err("commands.setblock.failed", &[]));
+            }
+            if loaded {
+                self.output_signal_changed(lp, (pos[0], pos[1], pos[2]));
             }
             if !ctx.has("strict") {
                 self.update_neighbours_on_block_set(lp, pos, old_state)?;

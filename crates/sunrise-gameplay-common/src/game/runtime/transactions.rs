@@ -2118,7 +2118,9 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             }
             match &tagged.after {
                 After::Block(step) => keep(step.pos),
-                After::BulkBlocks(_, _, _, _, steps) => steps.keys().copied().for_each(&mut keep),
+                After::BulkBlocks(_, _, _, _, steps, _) => {
+                    steps.keys().copied().for_each(&mut keep)
+                }
                 _ => {}
             }
         }
@@ -2156,7 +2158,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
                                         generation: Some(created),
                                     } if created == generation)
                             }
-                            After::BulkBlocks(_, _, _, _, steps) if !placement_only => steps
+                            After::BulkBlocks(_, _, _, _, steps, _) if !placement_only => steps
                                 .get(&pos)
                                 .is_some_and(|step| step.created_generation == Some(generation)),
                             _ => false,

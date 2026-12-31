@@ -5,7 +5,7 @@ use sunrise_core::{
     position::BlockPos,
 };
 use sunrise_gameplay_common::game::{FallStep, FallingBlock};
-use sunrise_sim::store::key::EntityKey;
+use sunrise_sim::store::{family::Family, key::EntityKey};
 use sunrise_world::registry::BlockStateId;
 
 /// Whether the falling block `key` still has its store row and its body.
@@ -59,7 +59,9 @@ impl ServerGame<'_> {
         mut velocity: Vec3,
         entities: &[Aabb],
     ) -> sunrise_game_data::Result<()> {
-        let Some(id) = lp.common.lv.store.base(key).map(|base| base.id.get()) else {
+        let Some((id, from)) =
+            (lp.common.lv.store.base(key)).map(|base| (base.id.get(), base.position()))
+        else {
             return Ok(());
         };
         let step = self.fall_step(lp, key, &mut f, &mut velocity, entities)?;
@@ -68,6 +70,7 @@ impl ServerGame<'_> {
         }
         self.put_falling_state(lp, key, &f);
         self.put_body_velocity(lp, key, velocity);
+        self.tilt_dripleaves_under(lp, key, Family::Falling, from, f.ground.on_ground)?;
         if matches!(step, FallStep::Falling) {
             self.store_falling_back(lp, key, f);
             return Ok(());

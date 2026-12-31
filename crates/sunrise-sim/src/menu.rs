@@ -5294,6 +5294,7 @@ pub(crate) mod tests {
     mod crafted_stat_tests;
     mod mod_container_tests;
     mod mod_grid_tests;
+    mod mod_smithing_tests;
     mod server_stonecutter_tests;
 
     /// Extra sources (`native_recipe_sources`) count as more inventory: the

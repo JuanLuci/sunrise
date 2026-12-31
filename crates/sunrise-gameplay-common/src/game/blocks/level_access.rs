@@ -37,6 +37,16 @@ fn with_block_entity_type(block: &str, nbt: &mut sunrise_core::nbt::Compound) {
 }
 
 impl LevelAccess for GameLevel<'_> {
+    fn construct_entity(&mut self) -> Option<sunrise_world::level::NewEntity> {
+        let id = self.entity_ids.as_deref_mut()?;
+        *id += 1;
+        let made = sunrise_sim::save::Constructed::fresh();
+        Some(sunrise_world::level::NewEntity {
+            id: *id,
+            random: (made.random.state(), made.random.cached_gaussian()),
+            uuid: made.uuid,
+        })
+    }
     #[inline]
     fn infiniburn(&self) -> Option<&sunrise_world::level::data::BlockSet> {
         self.world.infiniburn.as_deref()
@@ -112,7 +122,7 @@ impl LevelAccess for GameLevel<'_> {
             if self.world.keeps_block_entity_at(b, key, old, state) {
                 return;
             }
-            self.discard_entity(pos, old);
+            self.discard_entity(pos, old, state);
         } else if !self.world.block_entities.stateful_entity(state.0)
             || self.world.block_entities.get(&key).is_some()
         {

@@ -3,8 +3,6 @@
 use sunrise_core::geometry::Direction;
 use sunrise_core::geometry::Vec3;
 use sunrise_core::nbt::Tag;
-#[cfg(test)]
-use sunrise_gameplay::game::server_side::potions_server::PotionOwner;
 use sunrise_items::items::ItemStack;
 #[cfg(test)]
 use sunrise_level::brewing;
@@ -1701,12 +1699,7 @@ pub(crate) mod xp_bottle_tests {
                 let at = Vec3::new(8.5, 70.5, 8.5);
                 // (hit face, the bottle's motion, the axis and sign the orbs leave by)
                 for (face, motion, axis, sign) in [
-                    (
-                        Some(([9, 70, 8], Direction::West)),
-                        Vec3::new(1.0, 0.0, 0.0),
-                        0,
-                        -1.0,
-                    ),
+                    (Some(Direction::West), Vec3::new(1.0, 0.0, 0.0), 0, -1.0),
                     (None, Vec3::new(0.0, 0.0, 1.0), 2, -1.0),
                 ] {
                     let known: Vec<EntityKey> = lp
@@ -1717,18 +1710,7 @@ pub(crate) mod xp_bottle_tests {
                         .iter()
                         .map(|(key, _)| key)
                         .collect();
-                    game.splash(
-                        lp,
-                        &bottle,
-                        at,
-                        None,
-                        face,
-                        0,
-                        0,
-                        &PotionOwner::default(),
-                        false,
-                        motion,
-                    );
+                    game.experience_bottle_splash(lp, &bottle, at, face, false, motion);
                     let fresh: Vec<EntityKey> = lp
                         .common
                         .lv

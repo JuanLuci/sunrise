@@ -497,7 +497,9 @@ impl crate::game::ServerGame<'_> {
             return Ok(());
         }
         let driven = !self.server_boat_can_simulate_movement(lp, id);
-        if !driven {
+        if driven {
+            self.tick_passive_boat_water(lp, key, pos, vel);
+        } else {
             let from = pos;
             let Some(mut b) = lp.common.lv.bodies.boats.remove(key) else {
                 return Ok(());
@@ -541,6 +543,53 @@ impl crate::game::ServerGame<'_> {
         }
         self.boat_server_passes(lp, key, driven);
         Ok(())
+    }
+
+    /// `Entity.doWaterSplashEffect` for a boat. The first passenger controls it only if a player.
+    pub(in crate::game) fn server_boat_water_splash(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        pos: Vec3,
+        velocity: Vec3,
+    ) {
+        let Some(id) = lp.common.lv.store.base(key).map(|base| base.id.get()) else {
+            return;
+        };
+        let rider = lp
+            .common
+            .lv
+            .store
+            .riding()
+            .first_passenger(ServerOccupant::Entity(key))
+            .and_then(ServerOccupant::player)
+            .and_then(|player| self.live_player_velocity(lp, player));
+        let mut sound = None;
+        if let Some(random) = lp.common.lv.store.random_mut(key) {
+            sunrise_sim::entities::water_splash_effect_with_rider(
+                pos,
+                velocity,
+                sunrise_gameplay_common::game::boats_common::WIDTH as f32,
+                rider,
+                random,
+                &mut |effect| {
+                    if let sunrise_sim::entities::ItemSplash::Sound { .. } = effect {
+                        sound = Some(effect);
+                    }
+                },
+            );
+        }
+        if !self.entity_silent(lp, id)
+            && let Some(sound) = sound
+        {
+            self.server_apply_item_splash(sound);
+        }
+        self.entity_event_by(
+            lp,
+            "minecraft:splash",
+            pos.components(),
+            Some(super::commands::Target::Boat(id)),
+        );
     }
 
     /// Admits a boat the server built into the level's store, with its body in the boat column.
@@ -1252,10 +1301,14 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
     ) -> bool {
-        let Some((boat, at)) = self.boat_to_place(lp, stack) else {
+        let Some((boat, at)) = self.boat_at_hit(lp, stack) else {
             return false;
         };
+        // A boat that does not fit has taken its id already.
         let id = commit_next_entity_id(&mut self.server.next_entity);
+        if !self.boat_fits(lp, &boat, at) {
+            return false;
+        }
         let Some(entity_id) = mod_api::EntityId::new(id) else {
             return false;
         };

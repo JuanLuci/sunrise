@@ -255,6 +255,23 @@ def scenarios():
     for i, seed in enumerate([72, 73, 74]):
         add(f'sniffer_alone_{i}', 600, [f'mob minecraft:sniffer 0.5 -60 0.5 {90 * i} {seed} persistent'])
     add('sniffer_baby', 300, ['mob minecraft:sniffer 0.5 -60 0.5 0 75 persistent baby'])
+    add('armadillo_idle', 1000, ['mob minecraft:armadillo 0.5 -60 0.5 0 171 persistent'])
+    add('armadillo_scared', 500, [
+        'mob minecraft:armadillo 0.5 -60 0.5 0 172 persistent',
+        'mob minecraft:zombie 4.5 -60 0.5 0 173 persistent noai',
+    ], 'time=18000')
+    add('armadillo_love', 500, [
+        'mob minecraft:armadillo 0.5 -60 0.5 0 174 persistent inlove',
+        'mob minecraft:armadillo 1.5 -60 0.5 0 175 persistent inlove',
+    ])
+    add('armadillo_tempted', 500, [
+        'player 5.5 -60 0.5 hand=minecraft:spider_eye',
+        'mob minecraft:armadillo 0.5 -60 0.5 0 176 persistent',
+    ])
+    add('armadillo_baby_follow', 80, [
+        'mob minecraft:armadillo 0.5 -60 0.5 0 235 persistent baby',
+        'mob minecraft:armadillo 8.5 -60 0.5 0 177 persistent noai',
+    ])
     # Happy ghasts float above the grass; ghastlings follow players and adults.
     add('happy_ghast_player', 200, ['player 6.5 -60 0.5', 'mob minecraft:happy_ghast 0.5 -55 0.5 0 81 persistent'])
     add('happy_ghast_alone', 200, ['mob minecraft:happy_ghast 0.5 -55 0.5 90 82 persistent'])

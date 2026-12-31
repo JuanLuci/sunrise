@@ -10,6 +10,8 @@ use sunrise_world::registry::BlockStateId;
 
 /// `DropChances.DEFAULT_EQUIPMENT_DROP_CHANCE`.
 pub const DEFAULT_DROP_CHANCE: f32 = 0.085;
+/// `DropChances.PRESERVE_ITEM_DROP_CHANCE`, what `withGuaranteedDrop` records.
+pub const PRESERVE_DROP_CHANCE: f32 = 2.0;
 /// `EquipmentSlot.VALUES`.
 pub const SLOTS: [&str; 8] = [
     "mainhand", "offhand", "feet", "legs", "chest", "head", "body", "saddle",
@@ -396,8 +398,8 @@ pub fn finish_death(
             clear_slot(m, "mainhand");
         }
     }
-    // Piglin.dropCustomDeathLoot: everything in its inventory.
-    if s == Species::Piglin {
+    // Piglin.dropCustomDeathLoot: everything in its inventory, under the same rule as the table.
+    if table_rolled && s == Species::Piglin {
         out.extend(m.extra.inventory.take_all().into_iter().map(Drop::Item));
     }
     // dropEquipment: AbstractHorse's inventory, then a chested horse's chest.
@@ -419,6 +421,18 @@ pub fn finish_death(
         }
     }
     out
+}
+/// The body keeps nothing of what `finish_death` dropped off `dying`, its copy: what still acts on
+/// it afterwards (a killed piglin putting its off hand away) must not find the same stacks again.
+pub fn leave_drops(body: &mut Mob, dying: &Mob) {
+    for slot in SLOTS {
+        if slot_item(dying, slot).is_none() && slot_item(body, slot).is_some() {
+            clear_slot(body, slot);
+        }
+    }
+    if body.species() == Species::Piglin {
+        body.extra.inventory = dying.extra.inventory.clone();
+    }
 }
 
 /// `LivingEntity.dropExperience`: eligibility and reward do not require a loot table. Called after equipment drops, which may change the mob's experience reward.
@@ -541,6 +555,55 @@ mod tests {
     fn dropped(out: &[Drop], item: &str) -> bool {
         out.iter()
             .any(|d| matches!(d, Drop::Item(s) if &*s.item == item))
+    }
+
+    /// A killed piglin's body keeps only what did not fall, and its inventory falls with the loot
+    /// alone.
+    #[test]
+    fn what_a_dead_piglin_dropped_is_off_its_body() {
+        use sunrise_items::equipment::{HEAD, OFFHAND};
+        let mut body = mob("minecraft:piglin", Species::Piglin);
+        for (slot, item) in [
+            (OFFHAND, "minecraft:golden_sword"),
+            (HEAD, "minecraft:golden_helmet"),
+        ] {
+            body.extra
+                .set_slot_stack(slot, Some(ItemStack::new(item, 1)));
+        }
+        let mut chances = [0.0; 8];
+        chances[1] = 2.0;
+        body.extra.drop_chances = Some(chances.into());
+        body.extra.inventory = [ItemStack::new("minecraft:stone", 3)].into_iter().collect();
+        let full = body.clone();
+
+        let mut dying = body.clone();
+        let out = dies(&mut dying, true, &mut Plain(None, Vec::new()));
+        assert!(dropped(&out, "minecraft:golden_sword") && dropped(&out, "minecraft:stone"));
+        leave_drops(&mut body, &dying);
+        assert!(slot_item(&body, "offhand").is_none());
+        assert!(slot_item(&body, "head").is_some());
+        assert_eq!(body.extra.inventory, Default::default());
+
+        // With `mob_drops` off no table rolls.
+        let mut dying = full.clone();
+        let mut synced = MobSyncedWork::for_mob(&dying, None);
+        let prelude = death_prelude(&mut dying);
+        let mut plain = Plain(None, Vec::new());
+        let out = finish_death(
+            &mut dying,
+            &mut synced,
+            prelude,
+            Vec::new(),
+            false,
+            true,
+            false,
+            &mut plain,
+        );
+        assert!(out.is_empty(), "{out:?}");
+        let mut body = full.clone();
+        leave_drops(&mut body, &dying);
+        assert!(slot_item(&body, "offhand").is_some());
+        assert_eq!(body.extra.inventory, full.extra.inventory);
     }
 
     /// A wolf's armor is the body slot, with the durability it lost; a helmet beside it reads from the head slot.
