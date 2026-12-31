@@ -1,3 +1,4 @@
+sunrise-gameplay game::server_side::native_entity_riding::tests::a_horse_throws_a_mob_off_beside_where_it_stood lib daily resources
 sunrise-gameplay game::server_side::native_entity_riding::tests::a_living_vehicle_shows_its_health_and_a_boat_does_not lib daily resources
 sunrise-gameplay game::server_side::native_entity_riding::tests::a_mob_gets_off_where_the_query_says lib daily resources
 sunrise-gameplay game::server_side::native_entity_riding::tests::a_nested_tree_lists_passengers_depth_first_and_shares_its_root lib daily resources
