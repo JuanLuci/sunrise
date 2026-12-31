@@ -770,7 +770,7 @@ pub fn walk_target_value(m: &Mob, base: &EntityBase, w: &MobWorld, p: [i32; 3]) 
         };
     }
     // Animal.getWalkTargetValue, before the monsters: a zombie horse and a camel husk spawn as monsters, but their class is an animal's.
-    if is_animal(m.species()) {
+    if is_animal(m.species()) || m.species() == Species::Allay {
         if w.block_name(p[0], p[1] - 1, p[2]) == "minecraft:grass_block" {
             return 10.0;
         }

@@ -1824,7 +1824,6 @@ pub(crate) fn register_hoglin(m: &mut Mob) {
     // fight activity. Its `ATTACK_COOLING_DOWN` lives 40 brain ticks and
     // `MemorySlot.tick` erases it on the 41st, so hits come 41 (16) apart.
     g.add(2, InFight(MeleeAttack::new(1.0, true).intervals(41, 16)));
-    g.add(3, NotRetreating(super::goals::Breed::new(1.0)));
     g.add(3, HoglinAvoidRepellent);
     // `HoglinAi.initIdleActivity`: an adult keeps away from the nearest adult
     // piglin it sees, `SetWalkTargetAwayFrom.entity(NEAREST_VISIBLE_ADULT_PIGLIN, 0.4, 8, false)`.
