@@ -3073,7 +3073,6 @@ impl crate::game::ServerGame<'_> {
                 self.common.previous_position = at;
             }
         }
-        self.free_left_beds(lp);
     }
     /// A hit that got past the player's immunities wakes them, even one that armor,
     /// a shield, an effect or a totem then takes away. [`Self::finish_guest_damage`] does it;
