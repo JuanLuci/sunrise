@@ -161,7 +161,9 @@ fn camel_breeding_leaves_the_parent_stream_unchanged() {
         game.with_turn(|game, lp| {
             let kind = "minecraft:camel";
             let result = tick_breeding(game, lp, kind, kind, 42, false);
-            assert_eq!(result.next_random, -1_170_105_035); // Random(42).nextInt(), no inheritance.
+            // Random(42).nextInt() after AbstractHorse.aiStep's nextInt(900) and
+            // nextInt(300): a camel inherits nothing.
+            assert_eq!(result.next_random, -1_360_544_799);
             assert_eq!(result.child.attrs.max_health, result.child.kind.max_health);
             assert_eq!(result.child.attrs.speed, result.child.kind.speed);
         });

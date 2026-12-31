@@ -405,7 +405,7 @@ pub(in crate::game) fn apply(
                 m.extra.variant = by_id(ById::Clamp, *state, 4).unwrap_or_default();
             }
             // AbstractHorse.DATA_ID_FLAGS: eating 16 and standing 32, which `sync::client_tick` animates.
-            (s, slot::HORSE_FLAGS, Value::Byte(flags)) if equine::grazes(s) => {
+            (s, slot::HORSE_FLAGS, Value::Byte(flags)) if equine::is_equine(s) => {
                 equine::set_flags(m, *flags as u8);
             }
             // Zombie.DATA_DROWNED_CONVERSION_ID: the conversion's shaking.
