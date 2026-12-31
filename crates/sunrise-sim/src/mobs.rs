@@ -1883,10 +1883,12 @@ pub enum MobEvent {
         data: i32,
     },
     /// `InfestedBlock.infestedStateByHost` (`infested`) or `hostStateByInfested`
-    /// for the block there, keeping its axis.
+    /// for the block there, keeping its axis; `poof` is the silverfish that
+    /// hid in it (`spawnAnim`).
     Infest {
         pos: [i32; 3],
         infested: bool,
+        poof: Option<u32>,
     },
     /// `Level.destroyBlock(pos, drop)`: the block gives way to its fluid's
     /// block (air when it has none). Sheep eating grass becomes dirt via SetBlock.

@@ -292,7 +292,6 @@ fn a_silverfish_that_hides_in_stone_poofs_before_it_leaves() {
     with_resident_game(|game| {
         game.with_turn(|game, lp| {
             let rx = rig(game, lp);
-            summon(game, lp, "gamerule mob_griefing true");
             summon(game, lp, "fill 0 69 0 2 71 2 minecraft:stone");
             summon(game, lp, "setblock 1 70 1 minecraft:air");
             let (id, key) = spawn(game, lp, "minecraft:silverfish");
