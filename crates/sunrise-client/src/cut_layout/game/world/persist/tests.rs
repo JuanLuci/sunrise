@@ -1145,7 +1145,7 @@ fn deferred_zombie_finalization_keeps_unknown_profession_through_save_and_cure()
                 |_| None,
                 &Default::default(),
             );
-            let (_, restored, restored_synced) = entity_nbt::mob_from_nbt(
+            let (_, restored, _) = entity_nbt::mob_from_nbt(
                 &saved,
                 game.res.mob_types(),
                 id,
@@ -1160,23 +1160,7 @@ fn deferred_zombie_finalization_keeps_unknown_profession_through_save_and_cure()
                     .clone(),
                 0.0,
             );
-            let mut cured_base = sunrise_sim::store::base::EntityBase::new(
-                mod_api::EntityId::new(id + 1).unwrap(),
-                cured.kind.type_key,
-                [0, 0, 0, 1],
-                Vec3::ZERO,
-                sunrise_sim::store::base::DEFAULT_MAX_AIR,
-            );
-            let mut cured_synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&cured, None);
-            sunrise_gameplay::game::server_side::zombie_villagers::convert_to_villager(
-                &restored,
-                &zombie_base,
-                restored_synced.read(),
-                &mut cured,
-                &mut cured_base,
-                &mut cured_synced,
-                false,
-            );
+            sunrise_gameplay::game::server_side::zombie_villagers::hand_over(&restored, &mut cured);
             assert_eq!(cured.extra.profession.id(), "example:engineer");
         });
     });
