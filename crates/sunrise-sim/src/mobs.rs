@@ -4828,7 +4828,7 @@ impl Mob {
         }
         // Animal.actuallyHurt: damage taken ends love mode (`resetLove`);
         // Wolf.actuallyHurt does not call super.actuallyHurt when wolf armor absorbs.
-        if !absorbed && drops::is_animal(self.species()) {
+        if !absorbed && species::is_animal(self.species()) {
             self.extra.in_love = 0;
         }
         // A hit blocked whole is not a success: vanilla records the source and runs the
@@ -6540,10 +6540,7 @@ pub mod sensor_scan_tests {
             max_head_x_rot: 40.0,
             max_head_y_rot: 75.0,
             ambient_interval: 120,
-            flags: Flags {
-                animal: true,
-                ..Default::default()
-            },
+            flags: Flags::default(),
             brain: Brain::Passive,
             anim: Anim::Rabbit,
             sounds: [""; 3],
