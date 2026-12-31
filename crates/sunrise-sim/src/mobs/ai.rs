@@ -2157,6 +2157,9 @@ fn continue_ai_tail(
                     if super::equine::is_equine(m.species()) {
                         super::equine::ai_step(m, base, synced, w, events);
                     }
+                    if m.species() == Species::HappyGhast {
+                        super::happy_ghast::ai_step(m, base, synced, w);
+                    }
                     if m.species() == Species::Bee {
                         super::bee::ai_step(m, base, w);
                     }

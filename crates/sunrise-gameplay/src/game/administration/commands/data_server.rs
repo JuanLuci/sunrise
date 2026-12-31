@@ -332,6 +332,10 @@ impl crate::game::ServerGame<'_> {
                     if made_at_birth(slot.species()) {
                         slot.extra.animal_brain = old.extra.animal_brain;
                         sunrise_sim::mobs::animal_brain::read_common_memories(slot, &tag);
+                        if slot.species() == sunrise_sim::mobs::Species::HappyGhast {
+                            slot.extra.scratch = old.extra.scratch;
+                            slot.extra.counter2 = old.extra.counter2;
+                        }
                         if was_baby {
                             sunrise_sim::mobs::happy_ghast::forget_if_grown(slot);
                         }

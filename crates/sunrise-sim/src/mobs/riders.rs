@@ -448,7 +448,8 @@ pub fn drive(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWo
         } else {
             0
         };
-    if disabled {
+    if base.tick_count <= 1 || (base.tick_count - 1) % 5 != 0 {
+    } else if disabled {
         m.ai.goals.disabled |= flags;
     } else {
         m.ai.goals.disabled &= !flags;
