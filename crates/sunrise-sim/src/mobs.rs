@@ -68,6 +68,7 @@ pub mod neutral_anger;
 pub use mob_slot::MobSlot;
 pub use mob_state::{MobFluids, MobGround};
 mod push;
+pub use push::rides_on;
 mod type_attributes;
 pub use neutral_anger::{
     adopt_anger_end, anger_left, loaded_anger_target, name_loaded_target, persistent_anger,
