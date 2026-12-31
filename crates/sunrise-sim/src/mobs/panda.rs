@@ -1042,7 +1042,7 @@ impl Goal for PandaLook {
             return false;
         }
         if st(m).look_at.is_none() {
-            let seen = m.can_see_player(cx.base, cx.w, 6.0);
+            let seen = m.can_look_at_player(cx.base, cx.w, 6.0);
             st(m).look_at = seen.then_some(Who::Player);
         }
         acts(m, cx.w) && st(m).look_at.is_some()
