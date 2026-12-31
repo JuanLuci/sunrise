@@ -723,6 +723,8 @@ fn depart_mob(
     if m.extra.leash_pending.is_some() {
         *tick_count = 0;
     }
+    // The arrival is a new entity: no goal of it is held.
+    m.ai.goals.disabled = 0;
     holder
 }
 
@@ -3387,6 +3389,7 @@ mod tests {
         m.extra.leash = Some(holder);
         m.extra.leash_knot_id = Some(9);
         m.rider = Some(Rider::default());
+        m.ai.goals.disabled = 7;
         (m, 250)
     }
 
@@ -3425,6 +3428,17 @@ mod tests {
             assert!(m.rider.is_none(), "{holder:?}");
             assert_eq!(tick_count, if pending.is_some() { 0 } else { 250 });
         }
+    }
+
+    /// `Entity.teleport` makes a new mob, so no goal is held, and restores it from what the old one saves: a hit 25 ticks before the trip is 25 ticks old after it.
+    #[test]
+    fn a_departing_mob_holds_no_goal_and_keeps_the_age_of_a_hit() {
+        let (mut m, mut tick_count) = led_mob(Holder::Player);
+        m.extra.leash = None;
+        m.ai.last_hurt_by_time = 225;
+        depart_mob(&mut m, &mut tick_count, Some(HOST), uuid_of);
+        assert_eq!(m.ai.goals.disabled, 0);
+        assert_eq!(tick_count as i32 - m.ai.last_hurt_by_time, 25);
     }
 
     #[test]
