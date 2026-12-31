@@ -109,8 +109,8 @@ public final class VanillaCommandExecOracle {
         final Path script;
         final Path output;
         final LocalSampleLogger sampleLogger = new LocalSampleLogger(4);
-        final boolean tickEmbeddedPlayer = System.getProperty("sunrise.stateTranscript") != null;
-        boolean ran;
+        final boolean tickEmbeddedPlayer = System.getProperty("sunrise.stateTranscript") != null || Boolean.getBoolean("sunrise.tickPlayer");
+        boolean ran, settled;
         StateTranscript transcript;
 
         static Server create(Thread thread, LevelStorageSource.LevelStorageAccess access, PackRepository packs, long seed, Path script, Path output) throws Exception {
@@ -1004,6 +1004,7 @@ public final class VanillaCommandExecOracle {
                         var mob = level.getEntity(UUID.fromString(op.get("uuid").getAsString()));
                         if (!(mob instanceof net.minecraft.world.entity.Mob) || !mob.isAlive())
                             throw new IllegalStateException("mob click: missing live mob");
+                        ready(player, mob);
                         player.connection.handleInteract(new net.minecraft.network.protocol.game.ServerboundInteractPacket(
                             mob.getId(), net.minecraft.world.InteractionHand.MAIN_HAND,
                             net.minecraft.world.phys.Vec3.ZERO, false));
@@ -1012,6 +1013,7 @@ public final class VanillaCommandExecOracle {
                         // The player's real Interact packet on any entity, by UUID.
                         var entity = level.getEntity(UUID.fromString(op.get("uuid").getAsString()));
                         if (entity == null) throw new IllegalStateException("entity click: missing entity");
+                        ready(player, entity);
                         player.connection.handleInteract(new net.minecraft.network.protocol.game.ServerboundInteractPacket(
                             entity.getId(), op.has("off_hand") ? net.minecraft.world.InteractionHand.OFF_HAND
                                 : net.minecraft.world.InteractionHand.MAIN_HAND,
@@ -1304,8 +1306,62 @@ public final class VanillaCommandExecOracle {
                         var hit = new net.minecraft.world.phys.BlockHitResult(
                             new net.minecraft.world.phys.Vec3(pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5),
                             net.minecraft.core.Direction.from3DDataValue(face), pos, false);
-                        player.gameMode.useItemOn(player, player.level(), player.getMainHandItem(),
-                            net.minecraft.world.InteractionHand.MAIN_HAND, hit);
+                        var hand = op.has("off_hand") ? net.minecraft.world.InteractionHand.OFF_HAND : net.minecraft.world.InteractionHand.MAIN_HAND;
+                        player.gameMode.useItemOn(player, player.level(), player.getItemInHand(hand), hand, hit);
+                    }
+                    case "blocks" -> {
+                        // Every block that is not air in a box, as BlockStateParser.serialize writes it.
+                        JsonArray lo = op.getAsJsonArray("from"), hi = op.getAsJsonArray("to");
+                        JsonObject state = new JsonObject();
+                        for (int y = lo.get(1).getAsInt(); y <= hi.get(1).getAsInt(); y++)
+                            for (int z = lo.get(2).getAsInt(); z <= hi.get(2).getAsInt(); z++)
+                                for (int x = lo.get(0).getAsInt(); x <= hi.get(0).getAsInt(); x++) {
+                                    var at = player.level().getBlockState(new BlockPos(x, y, z));
+                                    if (!at.isAir()) state.addProperty(x + " " + y + " " + z,
+                                        net.minecraft.commands.arguments.blocks.BlockStateParser.serialize(at));
+                                }
+                        JsonObject record = new JsonObject();record.addProperty("cmd", "#blocks " + op.get("label").getAsString());
+                        record.add("messages", new JsonArray());record.add("results", new JsonArray());record.add("state", state);
+                        out.append(gson.toJson(record)).append('\n');
+                    }
+                    case "sent" -> {
+                        // The sounds, particles and events sent to the player since the last `sent`, as wire bytes.
+                        settled = true;
+                        if (!player.isAlive() || !((ServerLevel) player.level()).players().contains(player) || !player.connection.hasClientLoaded())
+                            throw new IllegalStateException("the player is gone: alive " + player.isAlive() + ", removed " + player.getRemovalReason()
+                                + ", loaded " + player.connection.hasClientLoaded() + ", last hurt by " + player.getLastDamageSource() + ", at " + player.position());
+                        channel.runPendingTasks();
+                        channel.flushOutbound();
+                        JsonArray state = new JsonArray();
+                        var codec = net.minecraft.network.protocol.game.GameProtocols.CLIENTBOUND_TEMPLATE.bind(
+                            net.minecraft.network.RegistryFriendlyByteBuf.decorator(this.registryAccess())).codec();
+                        var queue = new java.util.ArrayDeque<Object>();
+                        for (Object sent = channel.readOutbound(); sent != null; sent = channel.readOutbound()) {
+                            queue.add(sent);
+                            while (!queue.isEmpty()) {
+                                Object packet = queue.poll();
+                                if (packet instanceof net.minecraft.network.protocol.game.ClientboundBundlePacket bundle)
+                                    for (var part : bundle.subPackets()) queue.add(part);
+                                else if (packet instanceof net.minecraft.network.protocol.game.ClientboundSoundPacket
+                                    || packet instanceof net.minecraft.network.protocol.game.ClientboundSoundEntityPacket
+                                    || packet instanceof net.minecraft.network.protocol.game.ClientboundLevelEventPacket
+                                    || packet instanceof net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket
+                                    || packet instanceof net.minecraft.network.protocol.game.ClientboundBlockEventPacket
+                                    || packet instanceof net.minecraft.network.protocol.game.ClientboundEntityEventPacket) {
+                                    var bytes = io.netty.buffer.Unpooled.buffer();
+                                    @SuppressWarnings("unchecked")
+                                    var raw = (net.minecraft.network.codec.StreamCodec<io.netty.buffer.ByteBuf, Object>)
+                                        (net.minecraft.network.codec.StreamCodec<?, ?>) codec;
+                                    raw.encode(bytes, packet);
+                                    state.add(io.netty.buffer.ByteBufUtil.hexDump(bytes));
+                                }
+                            }
+                        }
+                        if (!op.has("record") || op.get("record").getAsBoolean()) {
+                            JsonObject record = new JsonObject();record.addProperty("cmd", "#sent " + op.get("label").getAsString());
+                            record.add("messages", new JsonArray());record.add("results", new JsonArray());record.add("state", state);
+                            out.append(gson.toJson(record)).append('\n');
+                        }
                     }
                     case "random_tick" -> {
                         // A sampled single-position tickChunk kernel: no scheduling, selection or precipitation.
@@ -1488,6 +1544,14 @@ public final class VanillaCommandExecOracle {
             value.add(stack.getCount());return value;
         }
 
+        /** With sunrise.tickPlayer: the click must not be dropped for a client still loading or for its reach. */
+        static void ready(ServerPlayer player, net.minecraft.world.entity.Entity entity) {
+            if (!Boolean.getBoolean("sunrise.tickPlayer")) return;
+            if (!player.connection.hasClientLoaded() || !player.isWithinEntityInteractionRange(entity.getBoundingBox(), 3.0))
+                throw new IllegalStateException("click dropped: loaded " + player.connection.hasClientLoaded() + ", reach "
+                    + player.entityInteractionRange() + ", player " + player.getEyePosition() + " " + player.getRemovalReason() + ", entity " + entity.getBoundingBox());
+        }
+
         /** One iteration of MinecraftServer.runServer: the delayed tick profiler start, then the tick. */
         void tick() {
             tick(false);
@@ -1495,7 +1559,20 @@ public final class VanillaCommandExecOracle {
 
         @Override protected void tickConnection() {
             super.tickConnection();
-            if (tickEmbeddedPlayer && player != null) player.connection.tick();
+            if (!tickEmbeddedPlayer || player == null) return;
+            if (Boolean.getBoolean("sunrise.tickPlayer")) {
+                // Until the first `sent` the player is still where the world put it, maybe under water.
+                if (!settled) return;
+                try {
+                    // Nobody answers the keep-alives of the embedded channel.
+                    var pending = net.minecraft.server.network.ServerCommonPacketListenerImpl.class.getDeclaredField("keepAlivePending");
+                    pending.setAccessible(true);
+                    pending.setBoolean(player.connection, false);
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+            player.connection.tick();
         }
 
         void tick(boolean allowChunkIo) {
