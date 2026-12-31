@@ -1037,19 +1037,9 @@ impl Goal for Breed {
         }
         let llama = super::llama::is_llama(species);
         let equine = matches!(species, Species::Horse | Species::Donkey) || llama;
-        // Camel.canMate asks AbstractHorse.canParent of both sides: not a
-        // vehicle or a passenger and at full health (a camel is always tame).
-        let camel = species == Species::Camel;
-        // AbstractHorse.canParent: tame, an adult, not a vehicle or passenger
-        // and at full health.
-        if (equine || camel)
-            && (!m.extra.tame
-                || m.is_baby()
-                || m.rider.is_some()
-                || cx.w.rides.first_passenger(id).is_some()
-                || cx.w.rides.vehicle(id).is_some()
-                || cx.synced.health() < m.attrs.max_health)
-        {
+        // Camel.canMate asks it of both sides too (a camel is always tame).
+        let asks_parents = equine || species == Species::Camel;
+        if asks_parents && !super::equine::can_parent(m, cx.base, cx.synced.read(), cx.w) {
             return false;
         }
         self.partner =
@@ -1064,8 +1054,7 @@ impl Goal for Breed {
                     && (!tamable || s.tame)
                     // Wolf.canMate: a sitting wolf is no partner.
                     && !(species == Species::Wolf && s.sitting)
-                    // AbstractHorse.canParent of the partner.
-                    && (!(equine || camel) || s.tame && !s.ridden && s.health >= s.max_health)
+                    && (!asks_parents || super::equine::partner_can_parent(s))
                     && (!sniffer || super::sniffer::can_mate_state(s.variant))
                     // BreedGoal.getFreePartner: `!potentialPartner.isPanicking()`.
                     && !s.panicking

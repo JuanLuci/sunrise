@@ -635,6 +635,7 @@ public final class VanillaMobAiOracle {
                             }
                         }
                         case "inlove" -> ((net.minecraft.world.entity.animal.Animal) mob).setInLoveTime(600);
+                        case "fire" -> mob.setRemainingFireTicks(Integer.parseInt(v));
                         case "nectar" -> method(net.minecraft.world.entity.animal.bee.Bee.class, "setHasNectar", boolean.class).invoke(mob, true);
                         case "tame" -> { if (mob instanceof net.minecraft.world.entity.animal.equine.AbstractHorse horse) horse.setTamed(true); }
                         // TamableAnimal.tame without the player entity: tamed (with its side effects) by the scenario's player.
@@ -646,6 +647,14 @@ public final class VanillaMobAiOracle {
                         case "strength" -> method(net.minecraft.world.entity.animal.equine.Llama.class, "setStrength", int.class)
                             .invoke(mob, Integer.parseInt(v));
                         case "dead" -> mob.setHealth(0.0F);
+                        // A camel standing (pose) or sitting (posesit) for N ticks.
+                        case "pose", "posesit" -> {
+                            var camel = (net.minecraft.world.entity.animal.camel.Camel) mob;
+                            long since = level.getGameTime() - Long.parseLong(v);
+                            boolean sits = kv[0].equals("posesit");
+                            if (sits) camel.setPose(net.minecraft.world.entity.Pose.SITTING);
+                            camel.resetLastPoseChangeTick(sits ? -since : since);
+                        }
                         // effect=<name>:<amplifier>, never running out.
                         case "effect" -> {
                             String[] ea = v.split(":");
