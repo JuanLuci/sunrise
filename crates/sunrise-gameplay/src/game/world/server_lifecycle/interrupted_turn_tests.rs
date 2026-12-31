@@ -1367,7 +1367,6 @@ mod exit_contract {
             total: n + 8,
         };
         lp.common.pl.player_score = n + 9;
-        lp.common.pl.death_cause = Some(format!("sunrise:reason_{n}"));
         lp.common.pl.craft_grid[0] = diamond(n as u32);
         lp.common.pl.offhand = diamond(n as u32 + 10);
         lp.common.pl.carried = diamond(n as u32 + 11);
@@ -1427,10 +1426,6 @@ mod exit_contract {
             (n + 7, 0.25, n + 8)
         );
         assert_eq!(lp.common.pl.player_score, n + 9);
-        assert_eq!(
-            lp.common.pl.death_cause,
-            Some(format!("sunrise:reason_{n}"))
-        );
         assert_eq!(lp.common.pl.offhand, diamond(n as u32 + 10));
         assert_eq!(lp.common.pl.carried, diamond(n as u32 + 11));
         assert_eq!(lp.common.pl.potion_effects.tick_count, n + 10);

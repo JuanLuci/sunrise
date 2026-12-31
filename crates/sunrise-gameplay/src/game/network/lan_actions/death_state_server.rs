@@ -78,9 +78,6 @@ impl crate::game::ServerGame<'_> {
         let accepted = body
             .and_then(|body| body.health.accepted_hit.as_ref())
             .or(parts.and_then(|parts| parts.carry.carried_hit.as_ref()))
-            .filter(|hit| {
-                damage_type != "minecraft:generic_kill" || hit.source().damage_type == damage_type
-            })
             .cloned();
         FatalSource {
             accepted,

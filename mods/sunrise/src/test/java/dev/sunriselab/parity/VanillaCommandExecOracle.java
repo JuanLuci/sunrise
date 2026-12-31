@@ -1313,6 +1313,23 @@ public final class VanillaCommandExecOracle {
                         player.gameMode.useItemOn(player, player.level(), player.getMainHandItem(),
                             net.minecraft.world.InteractionHand.MAIN_HAND, hit);
                     }
+                    case "answer_teleport" -> {
+                        // This player has no client: until a teleport to another dimension is answered, nothing hurts them.
+                        var pending = net.minecraft.server.network.ServerGamePacketListenerImpl.class.getDeclaredField("awaitingTeleport");
+                        pending.setAccessible(true);
+                        player.connection.handleAcceptTeleportPacket(new net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket(
+                            pending.getInt(player.connection), player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot()));
+                    }
+                    case "revive" -> {
+                        // This player has no client to respawn with: they live again where they died, loaded.
+                        var dead = net.minecraft.world.entity.LivingEntity.class.getDeclaredField("dead");
+                        dead.setAccessible(true);
+                        dead.setBoolean(player, false);
+                        player.deathTime = 0;
+                        player.setHealth(player.getMaxHealth());
+                        player.setPose(net.minecraft.world.entity.Pose.STANDING);
+                        player.connection.handleAcceptPlayerLoad(new net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket());
+                    }
                     case "random_tick" -> {
                         // A sampled single-position tickChunk kernel: no scheduling, selection or precipitation.
                         var tickLevel = player.level();

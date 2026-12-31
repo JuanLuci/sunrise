@@ -1,0 +1,11 @@
+# Daily rows for a sleeper who gets up for a death, a mod or a spectator teleport; on the guest fixture with real packs.
+# PACKAGE TEST TARGET daily REASON; exact logical libtest identities, sorted.
+sunrise-gameplay game::server_side::lan_actions_server::guest_body::sleeper_dies_tests::a_player_killed_by_a_command_is_told_who_they_were_fighting lib daily resources
+sunrise-gameplay game::server_side::lan_actions_server::guest_body::sleeper_dies_tests::a_sleeper_a_mod_wakes_leaves_the_bed_free_at_once lib daily resources
+sunrise-gameplay game::server_side::lan_actions_server::guest_body::sleeper_dies_tests::a_sleeper_killed_by_a_command_dies_beside_the_bed_at_once lib daily resources
+sunrise-gameplay game::server_side::lan_actions_server::guest_body::sleeper_dies_tests::a_sleeper_put_in_spectator_mode_gets_up_in_their_next_tick lib daily resources
+sunrise-gameplay game::server_side::lan_actions_server::guest_body::sleeper_dies_tests::a_sleeper_who_burns_to_death_leaves_everything_beside_the_bed lib daily resources
+sunrise-gameplay game::server_side::lan_actions_server::guest_body::sleeper_dies_tests::a_sleeper_who_gets_up_stands_beside_a_free_bed_at_once lib daily resources
+sunrise-gameplay game::server_side::lan_actions_server::guest_body::sleeper_dies_tests::a_sleeping_spectator_who_goes_to_a_player_gets_up lib daily resources
+sunrise-gameplay game::server_side::lan_actions_server::guest_body::sleeper_dies_tests::a_survived_kill_command_does_not_name_the_next_death lib daily resources
+sunrise-gameplay game::server_side::lan_actions_server::guest_body::sleeper_dies_tests::the_bed_rule_gets_a_sleeping_spectator_up_before_their_mode_does lib daily resources

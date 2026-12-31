@@ -188,8 +188,7 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
-        let guest = &host.hub.guests[gi];
-        let (conn, from) = (guest.conn, Dim::try_from_id(&guest.dimension));
+        let conn = host.hub.guests[gi].conn;
         let Some((dim, target)) = Dim::all().into_iter().find_map(|dim| {
             self.level_target_by_uuid(lp, dim, uuid)
                 .map(|target| (dim, target))
@@ -208,7 +207,13 @@ impl crate::game::ServerGame<'_> {
         let Some(at) = at else {
             return;
         };
-        // ServerPlayer.teleportTo resets the spectator's camera before traveling.
+        // ServerPlayer.teleportTo gets a sleeper up and resets the camera before traveling.
+        self.wake_teleported(lp, crate::game::commands::Target::Guest(conn));
+        let Some(gi) = self.guest_index(conn) else {
+            return;
+        };
+        let from = (self.server.lan.as_ref())
+            .and_then(|host| Dim::try_from_id(&host.hub.guests[gi].dimension));
         self.guest_set_camera(lp, gi, None);
         if from != Some(dim) {
             if !self.server_player_travel_allowed(

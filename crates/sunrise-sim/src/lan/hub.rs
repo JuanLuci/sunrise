@@ -4017,10 +4017,9 @@ impl Hub {
     ) {
         let position = self.body_of(i, players).body.position();
         let mode = players.mode_parts(self.guests[i].player).expect(NO_RECORD);
-        let Some(head) = mode.sleeping.take() else {
+        if mode.sleeping.take().is_none() {
             return;
-        };
-        *mode.woke_from = Some(head);
+        }
         *mode.sleep_timer = if wake_immediately { 0 } else { 100 };
         let id = self.guests[i].entity_id;
         // ClientboundAnimatePacket.WAKE_UP.

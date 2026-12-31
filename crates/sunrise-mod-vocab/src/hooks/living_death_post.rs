@@ -7,7 +7,8 @@ pub trait Hooks {
     /// dropped (the ender dragon emits its experience orbs later during its
     /// death tick) and the death message went out. `entity` and `kind` identify the
     /// victim. `player` is the victim's UUID for a player death, and `message_key`
-    /// is present when the player death recorded a known translation key.
+    /// is the translation key of the death message a player's death sent (none with the
+    /// `show_death_messages` game rule off).
     /// `damage_type` names the killing blow and `attacker` is the recorded
     /// numeric attacker (0 when absent). `credited_player` is the UUID of the
     /// player credited for a mob kill; it may differ from the source entity. It only

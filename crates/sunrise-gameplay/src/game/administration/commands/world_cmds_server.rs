@@ -559,7 +559,10 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             if !skip {
-                self.teleport_to(lp, t, to, None, false);
+                // A sleeper gets up first, but lands turned as they lay.
+                let lay = self.target_rotation(lp, t);
+                let turned = self.wake_teleported(lp, t).map(|_| lay);
+                self.teleport_to(lp, t, to, turned, false);
                 self.teleport_stops(lp, t);
             }
             let closest = points

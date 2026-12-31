@@ -392,7 +392,6 @@ fn nested_guest_turns_keep_the_player_boxes_and_restore_the_outer_values() {
             lp.common.pl.yaw = 33.0;
             lp.pl.shield_cooldown = 7;
             lp.common.pl.adv_last_inventory = 77;
-            lp.common.pl.death_cause = Some("host".into());
             lp.common.pl.potion_effects.changes = 5;
             let in_game =
                 |_game: &sunrise_gameplay::game::ServerGame<'_>,
@@ -423,7 +422,6 @@ fn nested_guest_turns_keep_the_player_boxes_and_restore_the_outer_values() {
                 assert_eq!(game.server.players.actor_conn(), Some(12));
                 assert_ne!(lp.pl.shield_cooldown, 7);
                 assert_ne!(lp.common.pl.adv_last_inventory, 77);
-                assert_ne!(lp.common.pl.death_cause.as_deref(), Some("host"));
                 assert_ne!(lp.common.pl.potion_effects.changes, 5);
                 game.as_player(lp, 13, |game, lp| {
                     assert_eq!(in_game(game, lp), slot13);
@@ -444,7 +442,6 @@ fn nested_guest_turns_keep_the_player_boxes_and_restore_the_outer_values() {
             assert_eq!(lp.common.pl.yaw, 33.0);
             assert_eq!(lp.pl.shield_cooldown, 7);
             assert_eq!(lp.common.pl.adv_last_inventory, 77);
-            assert_eq!(lp.common.pl.death_cause.as_deref(), Some("host"));
             assert_eq!(lp.common.pl.potion_effects.changes, 5);
             assert_eq!(game.server.players.actor_conn(), None);
         });

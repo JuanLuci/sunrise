@@ -1560,8 +1560,6 @@ pub struct ServerPlayer {
     pub data: sunrise_sim::lan::PlayerData,
     /// Their persistent permission level: an op's above 0 (`PlayerList.isOp`).
     pub permission: u8,
-    /// The bed they last woke from, until they sleep again.
-    pub woke_from: Option<[i32; 3]>,
     pub out: ActionOutbox,
     pub action: ActionScope,
     pub combat: ServerOnly<combat::PlayerCombat>,
@@ -1783,7 +1781,6 @@ impl ServerState {
             death: Default::default(),
             data: Default::default(),
             permission: 0,
-            woke_from: None,
             out: ActionOutbox::default(),
             action: ActionScope::default(),
             combat: ws.combat,

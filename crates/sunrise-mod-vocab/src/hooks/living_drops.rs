@@ -16,8 +16,7 @@ pub trait Hooks {
     /// out, change or add drops) or set `cancel` for no drops at all; empty
     /// stacks don't drop. `source` is the killing blow (`causing` and `direct`
     /// entity ids, 0 when none or not known); a player who dies with no
-    /// recorded blow gets the source `living_death` heard (`generic_kill` for
-    /// `/kill`). `recently_hit` is whether a player hurt it within 100
+    /// recorded blow gets the source `living_death` heard. `recently_hit` is whether a player hurt it within 100
     /// ticks, which is what lets a mob drop its equipment. An armor stand fires it from `brokenByAnything` with an
     /// empty list (its stand item and its equipment pop outside the list, as
     /// in vanilla). Experience orbs are not in the list

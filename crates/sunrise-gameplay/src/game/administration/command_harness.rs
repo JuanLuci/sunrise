@@ -1601,7 +1601,42 @@ impl ServerGame<'_> {
                         Ok(())
                     })?;
                 }
+                // The connected client answers its own teleports.
+                "answer_teleport" => {}
+                // A dead owner lives again where they died, with a client that has loaded.
+                "revive" => self.harness_owner(lp, |g, lp| {
+                    use sunrise_sim::lan::PlayerBodies as _;
+                    let conn = g.server.players.actor_conn().ok_or("revive: no actor")?;
+                    let host = g.server.lan.as_mut().ok_or("revive: no hub")?;
+                    let update = host.hub.update_guest(conn, |guest| {
+                        guest.loaded = true;
+                        guest.load_timeout = 0;
+                        guest.player
+                    });
+                    let key = update.ok_or("revive: no guest")?;
+                    let p = lp.common.pl.player.as_mut().ok_or("revive: no body")?;
+                    p.set_health(20.0, false)?;
+                    p.health.dead = false;
+                    let mut players = crate::game::server_side::players::ServerPlayers::new(
+                        &mut g.server.players,
+                        &mut lp.common.pl,
+                        &mut lp.pl,
+                    );
+                    let death = players.body_parts(key).ok_or("revive: no record")?.death;
+                    (death.dead, death.death_time) = (false, 0);
+                    Ok(())
+                })?,
                 "use_block" => {
+                    // Clicks are refused until the client has answered a teleport: let it, without a tick.
+                    while self.server.lan.as_ref().is_some_and(|h| {
+                        (h.hub.guests.iter()).any(|g| g.awaiting_teleport.is_some() || g.landing)
+                    }) {
+                        self.harness_paused_tick(lp)?;
+                        if Instant::now() > deadline {
+                            return Err("use block: the teleport was not answered".into());
+                        }
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
                     // Exercise the connected owner's normal server packet route.
                     let pos = std::array::from_fn(|i| op["pos"][i].as_i64().unwrap_or(0) as i32);
                     let sequence = op["sequence"].as_i64().unwrap_or(0) as i32;

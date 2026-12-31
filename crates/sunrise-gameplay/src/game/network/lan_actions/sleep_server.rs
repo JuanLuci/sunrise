@@ -1,4 +1,3 @@
-use super::*;
 use crate::game::lan_crafting::NO_RECORD;
 use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
 use sunrise_sim::lan::{PlayerBodies as _, PlayerRecords as _};
@@ -132,7 +131,7 @@ impl crate::game::ServerGame<'_> {
                     .is_some_and(|host| host.sleep_ignored.contains(&g.uuid)))
     }
     /// `Player.tick`'s sleep counter, and `LivingEntity.tick`'s wake-up of a
-    /// sleeper who died or whose bed is gone.
+    /// sleeper who died, is in spectator mode or whose bed is gone.
     pub fn guest_sleep_tick(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -146,7 +145,7 @@ impl crate::game::ServerGame<'_> {
         let uuid = host.hub.guests[gi].uuid;
         let mut players =
             ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-        let (bed, deep_sleep) = {
+        let (bed, deep_sleep, spectator) = {
             let mode = players.mode_parts(key).expect(NO_RECORD);
             let was_deep = *mode.sleep_timer >= 100;
             if body {
@@ -156,18 +155,18 @@ impl crate::game::ServerGame<'_> {
                 );
             }
             let deep_sleep = !was_deep && *mode.sleep_timer >= 100 && mode.sleeping.is_some();
-            (*mode.sleeping, deep_sleep)
+            (*mode.sleeping, deep_sleep, mode.view().spectator())
         };
         let gone = {
             let body = players.body_view(key).expect(NO_RECORD);
-            body.death.dead || body.body.health() <= 0.0
+            spectator || body.death.dead || body.body.health() <= 0.0
         };
         let identity = deep_sleep.then(|| (uuid, host.hub.guests[gi].name.clone()));
         if let Some(head) = bed {
             let block = lp.common.lv.world.block(head[0], head[1], head[2]);
             let bed_exists = self.common.res.facts().get(block).name.ends_with("_bed");
             let modded = !mod_api::__private::mods().is_empty();
-            let name = if modded && !gone {
+            let name = if modded {
                 self.server
                     .lan
                     .as_ref()
@@ -175,10 +174,11 @@ impl crate::game::ServerGame<'_> {
             } else {
                 None
             };
-            let mut keep_sleeping = !gone;
-            let mut wake_immediately = gone;
-            // Player.tick's bed-rule check precedes living-entity continuation.
-            if keep_sleeping && bed_exists {
+            let mut keep_sleeping = true;
+            let mut wake_immediately = false;
+            // Player.tick's bed-rule check precedes living-entity continuation,
+            // for a dead player and a spectator too.
+            if bed_exists {
                 let problem = self.sleep_problem(lp, true, true);
                 let mut may_continue = None;
                 if let Some(name) = name.as_deref() {
@@ -194,7 +194,10 @@ impl crate::game::ServerGame<'_> {
                 }
                 keep_sleeping = may_continue.unwrap_or(problem.is_none());
             }
-            if keep_sleeping {
+            if keep_sleeping && gone {
+                keep_sleeping = false;
+                wake_immediately = true;
+            } else if keep_sleeping {
                 let problem = self.sleep_problem(lp, bed_exists, false);
                 let mut may_continue = None;
                 if let Some(name) = name.as_deref() {
@@ -285,8 +288,7 @@ impl crate::game::ServerGame<'_> {
         }
         needed
     }
-    /// `ServerPlayer.stopSleepInBed` for guest `gi`, with the caller's flags.
-    /// The mods hear it first, while the guest still lies in the bed.
+    /// [`Self::wake_up`] for guest `gi`, with the caller's flags, in that guest's own turn.
     pub(in crate::game) fn wake_guest(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -299,111 +301,25 @@ impl crate::game::ServerGame<'_> {
         };
         let g = &host.hub.guests[gi];
         let conn = g.conn;
-        let player = g.uuid;
-        let bed = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+        let asleep = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
             .mode_view(g.player)
             .expect(NO_RECORD)
-            .sleeping;
-        if let Some(head) = bed
-            && mod_api::__private::listened(mod_api::HookId::PlayerBedLeave)
-        {
-            let name = g.name.clone();
-            self.native_player_bed_leave(lp, player, &name, head, wake_immediately, update_level);
-        }
-        // The list may have changed, and a reconnect can share the departing guest's UUID.
-        // Find the same connection; `wake` does nothing if the listener already woke it.
-        let Some(host) = self.server.lan.as_mut() else {
-            return;
-        };
-        let Some(gi) = host.hub.guests.connection_index(conn) else {
-            return;
-        };
-        let level = lp.lv.hub_level();
-        let mut players =
-            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-        host.hub.wake(level, gi, wake_immediately, &mut players);
-        let woke = if host.hub.here(level, &host.hub.guests[gi]) {
-            let key = host.hub.guests[gi].player;
-            players.mode_parts(key).and_then(|m| m.woke_from.take())
-        } else {
-            None
-        };
-        if let Some(head) = woke {
-            self.wake_guest_from(lp, gi, head);
+            .is_sleeping();
+        if asleep {
+            self.as_player_here(lp, conn, |game, lp| {
+                game.wake_up(lp, wake_immediately, update_level);
+            });
         }
     }
-    /// `LivingEntity.stopSleeping` and `ServerPlayer.stopSleepInBed` for a
-    /// guest who woke up from `head`: stand beside the bed facing it, and
-    /// teleport the client there.
-    pub(in crate::game::server_side) fn wake_guest_from(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        gi: usize,
-        head: [i32; 3],
-    ) {
-        let Some(host) = self.server.lan.as_ref() else {
-            return;
-        };
-        let key = host.hub.guests[gi].player;
-        let yaw = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
-            .body_view(key)
-            .expect(NO_RECORD)
-            .yaw;
-        let Some((stand, yaw)) = self.bed_wake_pose(lp, head, yaw) else {
-            return;
-        };
-        let at = [stand.x, stand.y, stand.z];
-        let Some(host) = self.server.lan.as_mut() else {
-            return;
-        };
-        host.hub.guests.update(gi, |g| g.moves.clear());
-        let mut players =
-            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-        let mut body = players.body_parts(key).expect(NO_RECORD);
-        body.seed(at);
-        *body.yaw = yaw;
-        *body.pitch = 0.0;
-        if let Some(m) = body.body.motion_mut() {
-            m.velocity = Vec3::ZERO;
-            m.yaw = yaw;
-            m.pitch = 0.0;
-            let _ = m.set_sleeping(false);
-        }
-        let alive = !body.death.dead;
-        if alive {
-            host.hub.teleport(gi, Some(at), &mut players);
-        }
-    }
-    /// `ServerLevel.wakeUpAllPlayers` for the guests.
+    /// `ServerLevel.wakeUpAllPlayers` for the guests of this level.
     pub fn wake_guests(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        let Some(host) = self.server.lan.as_ref() else {
-            return;
-        };
-        let count = host.hub.guests.len();
-        for i in 0..count {
-            self.wake_guest(lp, i, false, false);
-        }
-    }
-    pub fn wake_woken_guests(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        let Some(host) = self.server.lan.as_ref() else {
-            return;
-        };
-        let count = host.hub.guests.len();
         let level = lp.lv.hub_level();
+        let count = self.server.lan.as_ref().map_or(0, |h| h.hub.guests.len());
         for gi in 0..count {
-            let Some(host) = self.server.lan.as_ref() else {
-                return;
-            };
-            let woke = if host.hub.here(level, &host.hub.guests[gi]) {
-                let key = host.hub.guests[gi].player;
-                let mut players =
-                    ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-                players.mode_parts(key).and_then(|m| m.woke_from.take())
-            } else {
-                None
-            };
-            if let Some(head) = woke {
-                self.wake_guest_from(lp, gi, head);
+            let here = (self.server.lan.as_ref())
+                .is_some_and(|h| (h.hub.guests.get(gi)).is_some_and(|g| h.hub.here(level, g)));
+            if here {
+                self.wake_guest(lp, gi, false, false);
             }
         }
     }

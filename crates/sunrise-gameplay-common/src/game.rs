@@ -1874,8 +1874,6 @@ pub struct CommonPlayer {
     /// The inventory last seen by `inventory_changed`.
     pub adv_last_inventory: u64,
     pub potion_effects: sunrise_level::effects::PlayerEffects,
-    /// Death message key set by the cause of death (e.g. /kill).
-    pub death_cause: Option<String>,
 }
 
 /// A player with nothing in it: what a guest's boxes hold before their first turn, where every
@@ -1923,7 +1921,6 @@ impl Default for CommonPlayer {
             adv_loaded: Default::default(),
             adv_last_inventory: Default::default(),
             potion_effects: Default::default(),
-            death_cause: Default::default(),
         }
     }
 }
@@ -3955,7 +3952,6 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             adv_loaded: Default::default(),
             adv_last_inventory: Default::default(),
             potion_effects: Default::default(),
-            death_cause: Default::default(),
         });
         let game = CommonGame {
             world_biomes: None,

@@ -5,7 +5,7 @@ use sunrise_sim::health::AcceptedHit;
 
 /// The source a player's death hooks hear (`living_death`, `living_drops`,
 /// `living_death_post`): the accepted hit retained on the body, else the
-/// death's own source, `generic_kill` for `/kill`.
+/// combat record's last blow.
 pub struct FatalSource {
     pub accepted: Option<Arc<AcceptedHit>>,
     pub damage_type: String,

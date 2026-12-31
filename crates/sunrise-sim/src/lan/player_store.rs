@@ -85,7 +85,6 @@ pub struct TestRecord {
     pub permission: u8,
     pub sleeping: Option<[i32; 3]>,
     pub sleep_timer: i32,
-    pub woke_from: Option<[i32; 3]>,
     pub spawn: Option<Vec3>,
     pub respawn_saved: Option<SavedRespawn>,
 }
@@ -124,7 +123,6 @@ impl std::fmt::Debug for TestRecord {
             .field("permission", &self.permission)
             .field("sleeping", &self.sleeping)
             .field("sleep_timer", &self.sleep_timer)
-            .field("woke_from", &self.woke_from)
             .field("spawn", &self.spawn)
             .field("respawn_saved", &self.respawn_saved)
             .finish_non_exhaustive()
@@ -169,7 +167,6 @@ impl TestRecord {
             permission: 0,
             sleeping: None,
             sleep_timer: 0,
-            woke_from: None,
             spawn: None,
             respawn_saved: None,
         }
@@ -296,7 +293,6 @@ impl TestRecord {
             &mut self.permission,
             &mut self.sleeping,
             &mut self.sleep_timer,
-            &mut self.woke_from,
             &mut self.spawn,
             &mut self.respawn_saved,
         )
@@ -310,7 +306,6 @@ impl TestRecord {
             permission: self.permission,
             sleeping: self.sleeping,
             sleep_timer: self.sleep_timer,
-            woke_from: self.woke_from,
             spawn: self.spawn,
             respawn_saved: self.respawn_saved.as_ref(),
         }
@@ -366,7 +361,6 @@ impl TestRecord {
                 &mut self.permission,
                 &mut self.sleeping,
                 &mut self.sleep_timer,
-                &mut self.woke_from,
                 &mut self.spawn,
                 &mut self.respawn_saved,
             ),

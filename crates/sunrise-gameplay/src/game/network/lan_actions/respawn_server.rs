@@ -230,22 +230,10 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         conn: u32,
     ) -> (String, u32) {
-        let cause = if self.server.players.actor_conn() == Some(conn) {
-            lp.common.pl.death_cause.as_deref()
-        } else {
-            self.server
-                .lan
-                .as_ref()
-                .and_then(|host| self.server.players.by_conn(host, conn))
-                .and_then(|p| p.common.death_cause.as_deref())
-        };
-        let (damage_type, attacker) = match cause {
-            Some("death.attack.genericKill") => ("minecraft:generic_kill", 0),
-            _ => self
-                .guest_combat_record(lp, conn)
-                .and_then(|tracker| tracker.last_blow())
-                .unwrap_or(("minecraft:generic", 0)),
-        };
+        let (damage_type, attacker) = self
+            .guest_combat_record(lp, conn)
+            .and_then(|tracker| tracker.last_blow())
+            .unwrap_or(("minecraft:generic", 0));
         (damage_type.to_owned(), attacker)
     }
     /// `ServerPlayer.die`'s message from a guest's own `CombatTracker`, which
@@ -384,24 +372,19 @@ impl crate::game::ServerGame<'_> {
             if let Some(hook_id) = hook_id {
                 self.remove_fishing_hook(lp, hook_id);
             }
-            let cause = if acting {
+            if acting {
                 lp.common.pl.mining = None;
                 lp.pl.destroy_delay = 0;
                 self.clear_using_item(lp);
                 lp.pl.data.last_death = last_death;
-                lp.common.pl.death_cause.take()
             } else {
                 self.guest_forget_digging(lp, conn);
-                self.server.lan.as_ref().and_then(|host| {
-                    self.server
-                        .players
-                        .by_conn_mut(host, conn)
-                        .and_then(|play| {
-                            play.server.data.last_death = last_death;
-                            play.common.death_cause.take()
-                        })
-                })
-            };
+                if let Some(host) = self.server.lan.as_ref()
+                    && let Some(play) = self.server.players.by_conn_mut(host, conn)
+                {
+                    play.server.data.last_death = last_death;
+                }
+            }
             ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl)
                 .body_parts(player)
                 .expect(NO_RECORD)
@@ -436,6 +419,7 @@ impl crate::game::ServerGame<'_> {
             // ServerPlayer.die: with showDeathMessages, the message goes to
             // the dying player's death screen and to everyone the team lets
             // see it; without it, the death screen gets an empty one.
+            let mut message_key = None;
             let message = if self
                 .common
                 .ui
@@ -443,13 +427,13 @@ impl crate::game::ServerGame<'_> {
                 .bool_at(sunrise_game_data::gamerules::vanilla::SHOW_DEATH_MESSAGES)
             {
                 let me = self.common.player_text(&name, uuid);
-                let text = match cause.as_deref() {
-                    Some(key) => sunrise_game_data::text::Text::translate(key, &[me]),
-                    None if at[1] < lp.common.lv.world.below_world_y() => {
-                        sunrise_game_data::text::Text::translate("death.attack.outOfWorld", &[me])
-                    }
-                    None => self.guest_death_message(lp, conn, me),
-                };
+                let text = self.guest_death_message(lp, conn, me);
+                message_key = text.translation_key().map(str::to_owned);
+                if self.server.cmds.0.capture_public_chat
+                    && let Some(capture) = self.server.chat_capture.as_mut()
+                {
+                    capture.push(text.clone());
+                }
                 let message = sunrise_sim::lan::data::component_nbt(&text.written_component());
                 let board = &self.common.score.board;
                 let Some(host) = self.server.lan.as_ref() else {
@@ -489,8 +473,8 @@ impl crate::game::ServerGame<'_> {
             );
             // LivingEntity.die: the death animation, the dying player included.
             host.hub.entity_event(lp.lv.hub_level(), id, 3);
-            // LivingDropsEvent: the source living_death heard, even with no
-            // combat entry (`/kill`), and the last-hurt-by-player memory.
+            // LivingDropsEvent: the source living_death heard and the
+            // last-hurt-by-player memory.
             let recently_hit = self
                 .guest_combat_record(lp, conn)
                 .is_some_and(|c| c.recently_hit_by_player(self.level_data.game_time));
@@ -586,7 +570,7 @@ impl crate::game::ServerGame<'_> {
                         attacker: fatal.causing,
                         player: Some(uuid),
                         credited_player: None,
-                        message_key: cause.as_deref(),
+                        message_key: message_key.as_deref(),
                     },
                 );
             }
