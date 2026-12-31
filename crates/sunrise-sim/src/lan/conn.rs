@@ -1061,6 +1061,7 @@ impl PlayerSender {
         if matches!(self.to, To::Disabled) {
             return false;
         }
+        super::sent_tap::note(&body);
         let cost = io_pool::charge(body.retained());
         let body = match transaction_packets::capture(self, body, cost) {
             Ok(admitted) => return admitted,
@@ -1130,6 +1131,7 @@ impl PlayerSender {
         if bodies.is_empty() {
             return;
         }
+        bodies.iter().for_each(|body| super::sent_tap::note(body));
         let cost = bodies
             .iter()
             .map(|body| io_pool::charge(body.retained()))
