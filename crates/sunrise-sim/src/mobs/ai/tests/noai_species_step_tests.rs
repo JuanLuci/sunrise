@@ -104,6 +104,44 @@ fn noai_mobs_still_run_their_own_ai_step() {
     );
 }
 
+/// A mob that its own step discards is out of the level when its tick ends, with AI and without: the
+/// one whose time is up goes, the one with a tick to spare stays.
+#[test]
+#[ignore = "daily"]
+fn a_mob_its_own_step_discards_leaves_with_its_tick() {
+    crate::mobs::world::with_prepared_test_world(&[], |w, types| {
+        for (id, left) in [
+            ("minecraft:wandering_trader", 2),
+            ("minecraft:trader_llama", 2),
+            ("minecraft:endermite", 2398),
+        ] {
+            for no_ai in [false, true] {
+                let mut mob = Mob::new(Arc::new(types.types[id].clone()), 0.0);
+                match mob.species() {
+                    Species::WanderingTrader => mob.extra.ints[5] = left,
+                    Species::TraderLlama => mob.extra.ints[0] = left,
+                    _ => mob.extra.counter = left,
+                }
+                let mut base = crate::mobs::living::test_base(&mob, 1, Vec3::new(4.5, 200.0, 4.5));
+                let mut synced = MobSyncedWork::for_mob(&mob, None);
+                synced.set_no_ai(no_ai);
+                synced.set_no_gravity(true);
+                let (mut level, mut events) = (crate::health::TestLevel::new(0), Vec::new());
+                let kept = [(); 2].map(|()| {
+                    let old_pos = mob.server_old().pos;
+                    let mut turn = MobTurn {
+                        mob: &mut mob,
+                        base: &mut base,
+                        synced: &mut synced,
+                    };
+                    tick(&mut turn, old_pos, w, &mut level.level(), &mut events)
+                });
+                assert_eq!(kept, [true, false], "{id}, without AI: {no_ai}");
+            }
+        }
+    });
+}
+
 /// A saved NoAI bee with an extreme hive and anger deadline ticks without overflowing.
 #[test]
 #[ignore = "daily"]
