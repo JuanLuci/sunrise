@@ -669,6 +669,8 @@ fn mob_from_nbt_at(
         m.extra.camel_sitting = tick < 0;
         // Camels are always tame (`Camel.register` in Sunrise).
         m.extra.tame = true;
+    }
+    if crate::mobs::animal_brain::made_at_birth(m.species()) {
         crate::mobs::animal_brain::read_common_memories(&mut m, tag);
     }
     if crate::mobs::nautilus::is_nautilus(m.species()) {
