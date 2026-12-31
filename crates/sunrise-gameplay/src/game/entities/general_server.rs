@@ -1,5 +1,8 @@
 use super::{
-    actors::ActorRef, entity_server::ServerEntity, persist::ChunkKey, ride_transitions::RideCause,
+    actors::ActorRef,
+    entity_server::{PortalMoves, ServerEntity},
+    persist::ChunkKey,
+    ride_transitions::RideCause,
 };
 use crate::game::server_side::lan_entities::commit_next_entity_id;
 use std::collections::HashSet;
@@ -392,6 +395,7 @@ impl crate::game::ServerGame<'_> {
             horizontal_collision: false,
             vertical_collision: false,
             vertical_collision_below: false,
+            walks_z_first: None,
             fluids: Default::default(),
             under_water: false,
             payload_version: record.envelope.payload_version,
@@ -456,6 +460,14 @@ impl ServerEntity for GeneralRow {
     #[inline(always)]
     fn type_key(&self) -> mod_api::EntityTypeKey {
         general_type_catalog().type_key(self.type_slot)
+    }
+
+    fn portal_moves(&self, from: Vec3, to: Vec3) -> PortalMoves {
+        let ground = sunrise_world::ground_support::GroundState {
+            walks_z_first: self.walks_z_first,
+            ..Default::default()
+        };
+        smallvec::smallvec![ground.walked(from, to)]
     }
 
     fn save_nbt(

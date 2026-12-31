@@ -745,6 +745,8 @@ pub struct GeneralRow {
     pub vertical_collision: bool,
     /// `Entity.verticalCollisionBelow` of the last collided move.
     pub vertical_collision_below: bool,
+    /// [`sunrise_world::ground_support::GroundState::walks_z_first`] of the last collided move.
+    pub walks_z_first: Option<bool>,
     /// The fluids the last base tick found it in (`Entity.updateFluidInteraction`).
     pub fluids: sunrise_sim::mobs::living::Fluids,
     /// `Entity.isUnderWater`: the eye was in water at the start of the base tick, and the
@@ -871,6 +873,7 @@ impl GeneralRow {
         self.vertical_collision = wanted.y != moved.y;
         self.vertical_collision_below = self.vertical_collision && wanted.y < 0.0;
         self.on_ground = self.vertical_collision_below;
+        self.walks_z_first = Some(wanted.x.abs() < wanted.z.abs());
         // `Entity.checkFallDamage`: the distance grows by a downward move (as a float) outside
         // water, and landing forgets it.
         if !self.fluids.in_water && moved.y < 0.0 {

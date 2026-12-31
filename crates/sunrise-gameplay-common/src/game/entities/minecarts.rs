@@ -222,6 +222,8 @@ pub struct Minecart {
     pub fire_ticks: i32,
     /// `Entity::movementThisTick`: the moves `Entity::move` recorded since the cart's last `applyEffectsFromBlocks`, which sweeps them.
     pub recorded_moves: Vec<sunrise_sim::entities::Movement>,
+    /// The moves the `NewMinecartBehavior` passes of its last tick swept, in order.
+    pub walked_moves: Vec<sunrise_sim::entities::Movement>,
     pub items: Vec<Option<ItemStack>>,
     /// Furnace minecarts: fuel ticks and `MinecartFurnace.push`. Its y part
     /// stays between ticks (it sets the push's length), only saving drops it.
@@ -601,6 +603,7 @@ impl Minecart {
             ticks_frozen: 0,
             fire_ticks: 0,
             recorded_moves: Vec::new(),
+            walked_moves: Vec::new(),
             items: vec![None; kind.slots()],
             fuel: 0,
             push: Vec3::ZERO,

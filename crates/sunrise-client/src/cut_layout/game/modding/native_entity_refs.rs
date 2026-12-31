@@ -83,6 +83,7 @@ pub(crate) mod general_handle_tests {
             horizontal_collision: false,
             vertical_collision: false,
             vertical_collision_below: false,
+            walks_z_first: None,
             fluids: Default::default(),
             under_water: false,
             payload_version: 1,

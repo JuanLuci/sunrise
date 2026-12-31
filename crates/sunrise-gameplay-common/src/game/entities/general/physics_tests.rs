@@ -24,6 +24,7 @@ fn row() -> GeneralRow {
         horizontal_collision: false,
         vertical_collision: false,
         vertical_collision_below: false,
+        walks_z_first: None,
         fluids: Fluids::default(),
         under_water: false,
         payload_version: 1,

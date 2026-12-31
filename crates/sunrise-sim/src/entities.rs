@@ -2858,6 +2858,7 @@ impl ArmorStand {
         ) {
             *pos = Vec3::new(pos.x + moved.x, pos.y + moved.y, pos.z + moved.z);
             self.ground.on_ground = wanted.y < 0.0 && moved.y != wanted.y;
+            self.ground.walks_z_first = Some(wanted.x.abs() < wanted.z.abs());
             if (wanted.x - moved.x).abs() >= f64::from(1.0e-5_f32) {
                 horizontal_collision = true;
                 velocity.x = 0.0;

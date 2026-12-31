@@ -970,7 +970,7 @@ impl crate::game::ServerGame<'_> {
         effects.apply_and_clear(&mut access);
         let alive = mod_api::InsideEntityAccess::is_alive(&access);
         self.cart_pass_finish(lp, key, c, before, was_freezing);
-        swept.clear();
+        c.walked_moves.append(&mut swept);
         c.recorded_moves = swept;
         alive
     }
@@ -2558,6 +2558,7 @@ impl crate::game::ServerGame<'_> {
         c.consumed_item = false;
         c.tick_count += 1;
         c.previous = cart_position(lp, key);
+        c.walked_moves.clear();
         c.previous_yaw = c.yaw;
         c.previous_pitch = c.pitch;
         if c.hurt_time > 0 {
