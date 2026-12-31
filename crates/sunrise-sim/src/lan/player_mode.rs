@@ -16,7 +16,6 @@ pub struct ModeParts<'a> {
     pub permission: &'a mut u8,
     pub sleeping: &'a mut Option<[i32; 3]>,
     pub sleep_timer: &'a mut i32,
-    pub woke_from: &'a mut Option<[i32; 3]>,
     pub spawn: &'a mut Option<Vec3>,
     pub respawn_saved: &'a mut Option<SavedRespawn>,
 }
@@ -29,7 +28,6 @@ pub struct ModePartsRef<'a> {
     pub permission: u8,
     pub sleeping: Option<[i32; 3]>,
     pub sleep_timer: i32,
-    pub woke_from: Option<[i32; 3]>,
     pub spawn: Option<Vec3>,
     pub respawn_saved: Option<&'a SavedRespawn>,
 }
@@ -45,7 +43,6 @@ impl<'a> ModeParts<'a> {
         permission: &'a mut u8,
         sleeping: &'a mut Option<[i32; 3]>,
         sleep_timer: &'a mut i32,
-        woke_from: &'a mut Option<[i32; 3]>,
         spawn: &'a mut Option<Vec3>,
         respawn_saved: &'a mut Option<SavedRespawn>,
     ) -> Self {
@@ -62,7 +59,6 @@ impl<'a> ModeParts<'a> {
             permission,
             sleeping,
             sleep_timer,
-            woke_from,
             spawn,
             respawn_saved,
         }
@@ -96,7 +92,6 @@ impl<'a> ModeParts<'a> {
             permission: *self.permission,
             sleeping: *self.sleeping,
             sleep_timer: *self.sleep_timer,
-            woke_from: *self.woke_from,
             spawn: *self.spawn,
             respawn_saved: self.respawn_saved.as_ref(),
         }
@@ -111,7 +106,6 @@ impl<'a> ModeParts<'a> {
             permission: &mut *self.permission,
             sleeping: &mut *self.sleeping,
             sleep_timer: &mut *self.sleep_timer,
-            woke_from: &mut *self.woke_from,
             spawn: &mut *self.spawn,
             respawn_saved: &mut *self.respawn_saved,
         }

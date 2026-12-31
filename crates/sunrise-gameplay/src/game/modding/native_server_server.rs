@@ -2805,7 +2805,6 @@ fn swap_kept(a: &mut PlayerRecord, b: &mut PlayerRecord) {
     std::mem::swap(&mut a.server.permission, &mut b.server.permission);
     std::mem::swap(&mut a.common.sleeping, &mut b.common.sleeping);
     std::mem::swap(&mut a.common.sleep_timer, &mut b.common.sleep_timer);
-    std::mem::swap(&mut a.server.woke_from, &mut b.server.woke_from);
     std::mem::swap(&mut a.common.spawn, &mut b.common.spawn);
     std::mem::swap(&mut a.server.respawn, &mut b.server.respawn);
     std::mem::swap(&mut a.common.experience, &mut b.common.experience);

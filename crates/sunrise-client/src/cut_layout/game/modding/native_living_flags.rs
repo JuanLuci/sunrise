@@ -687,7 +687,6 @@ pub(crate) mod tests {
                         assert!(game.living_clear_sleeping_pos(lp, living));
                     })
                     .unwrap();
-                    game.wake_woken_guests(lp);
                     assert_eq!(game.living_is_sleeping(lp, living), Some(false));
                     assert_eq!(
                         game.command_guest_read(lp, 12).unwrap().pose(),
@@ -798,7 +797,6 @@ pub(crate) mod tests {
                     let foreign_before = SleepState::guest(game, lp, 13);
                     let foreign_bed = lp.common.lv.world.block(5, 64, 5);
                     let outer_bed = lp.common.lv.world.block(7, 64, 7);
-                    game.wake_woken_guests(lp);
                     game.free_left_beds(lp);
                     assert_eq!(SleepState::guest(game, lp, 13), foreign_before);
                     assert_eq!(lp.common.lv.world.block(5, 64, 5), foreign_bed);
@@ -859,7 +857,6 @@ pub(crate) mod tests {
         bed: Option<[i32; 3]>,
         timer: i32,
         spawn: Option<Vec3>,
-        woke_from: Option<[i32; 3]>,
         awaiting_teleport: Option<(i32, [f64; 3])>,
         teleport_counter: i32,
     }
@@ -878,7 +875,6 @@ pub(crate) mod tests {
                 bed: lp.common.pl.sleeping,
                 timer: lp.common.pl.sleep_timer,
                 spawn: lp.common.pl.spawn,
-                woke_from: None,
                 awaiting_teleport: None,
                 teleport_counter: 0,
             }
@@ -899,7 +895,6 @@ pub(crate) mod tests {
                 bed: g.mode.sleeping,
                 timer: g.mode.sleep_timer,
                 spawn: g.mode.spawn,
-                woke_from: g.mode.woke_from,
                 awaiting_teleport: g.awaiting_teleport,
                 teleport_counter: g.teleport_counter,
             }

@@ -129,7 +129,6 @@ pub fn turn_mode_parts<'a>(
         &mut server.permission,
         &mut common.sleeping,
         &mut common.sleep_timer,
-        &mut server.woke_from,
         &mut common.spawn,
         &mut server.respawn.saved,
     )
@@ -143,7 +142,6 @@ pub fn turn_mode_view<'a>(common: &'a CommonPlayer, server: &'a ServerPlayer) ->
         permission: server.permission,
         sleeping: common.sleeping,
         sleep_timer: common.sleep_timer,
-        woke_from: server.woke_from,
         spawn: common.spawn,
         respawn_saved: server.respawn.saved.as_ref(),
     }
@@ -236,7 +234,6 @@ pub fn turn_all<'a>(
         &mut server.permission,
         &mut common.sleeping,
         &mut common.sleep_timer,
-        &mut server.woke_from,
         &mut common.spawn,
         &mut server.respawn.saved,
     );

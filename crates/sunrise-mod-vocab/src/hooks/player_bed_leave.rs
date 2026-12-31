@@ -21,10 +21,12 @@ counter to 0, otherwise it becomes 100 for the fade-out.
 | Missing bed / living-entity continuation failure | `(true, true)` |
 | Death or missing acting body | `(true, true)` |
 | Mod `LivingRef::stop_sleeping`, acting player or guest | `(true, true)` |
+| Hit that gets past the player's immunities | `(true, true)` |
+| `/tp`, `/spreadplayers` or a spectator's teleport to an entity | `(true, true)` |
+| Spectator mode, in the player's next tick, where the bed rule still lets them sleep | `(true, true)` |
 
-A nested wake of the same player does not emit a second notice. Plain position
-teleports and transition-based dimension changes do not acquire a new blanket
-wake. A distinct level-and-position wake, if added, uses `(true, true)`; a
+A nested wake of the same player does not emit a second notice. Other position
+teleports and transition-based dimension changes do not wake the player. A
 disconnect wake, if added, uses `(true, false)`. Direct metadata clearing is not
 stop-sleeping, and client metadata resets do not emit this server hook.
 "#]
